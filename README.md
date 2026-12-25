@@ -19,7 +19,7 @@ If Android greys out the accessibility switch, open the app's page in Android se
 
 ## Build
 
-`./gradlew assembleDebug` needs JDK 17 and the Android SDK. GitHub runs the tests on every push. `scripts/release.sh` builds and signs a release, using a signing key that is kept outside this repository.
+`./gradlew assembleDebug` needs JDK 17 and the Android SDK. GitHub runs the tests on every push. On `main` it also publishes a signed release, using the key saved as `SIGNING_KEY` in the Actions secrets.
 
 ## Credits
 
