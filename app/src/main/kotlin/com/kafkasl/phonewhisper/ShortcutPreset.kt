@@ -39,8 +39,8 @@ object AppPrefs {
     const val DEFAULT_CLEANUP_MODEL = "gemini-3.5-flash-lite"
 
     fun sttProvider(prefs: SharedPreferences): String =
-        prefs.getString(KEY_STT_PROVIDER, PROVIDER_ELEVENLABS)?.trim()
-            ?.takeIf { it == PROVIDER_ELEVENLABS || it == PROVIDER_GEMINI } ?: PROVIDER_ELEVENLABS
+        prefs.getString(KEY_STT_PROVIDER, PROVIDER_GEMINI)?.trim()
+            ?.takeIf { it == PROVIDER_ELEVENLABS || it == PROVIDER_GEMINI } ?: PROVIDER_GEMINI
 
     fun isElevenLabs(prefs: SharedPreferences): Boolean =
         sttProvider(prefs) == PROVIDER_ELEVENLABS
@@ -140,12 +140,12 @@ object ShortcutStore {
     fun defaults(): List<ShortcutPreset> = listOf(
         ShortcutPreset(
             id = "default",
-            slotLabel = "Default tap",
+            slotLabel = "Language and cleanup",
             badge = "EN",
             name = "English",
             languageCode = "en",
             postProcess = true,
-            screenContext = true,
+            screenContext = false,
             enabled = true,
             isDefault = true
         ),

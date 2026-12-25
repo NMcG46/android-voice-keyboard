@@ -3,12 +3,15 @@ package com.kafkasl.phonewhisper
 import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RectF
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioFormat
@@ -29,6 +32,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -41,11 +45,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.sin
 
 class WhisperAccessibilityService : AccessibilityService() {
 
@@ -62,8 +62,6 @@ class WhisperAccessibilityService : AccessibilityService() {
         private const val MARGIN_DP = 8
         private const val TAP_THRESHOLD_DP = 10
         private const val LONG_PRESS_MS = 280L
-        private const val RADIAL_RADIUS_DP = 86f
-        private const val RADIAL_HIT_DP = 42f
 
         private const val COLOR_IDLE = 0xDE1C1C1E.toInt()
         private const val COLOR_RECORDING = 0xE6EF4444.toInt()
@@ -109,9 +107,6 @@ class WhisperAccessibilityService : AccessibilityService() {
     private var liveActionsRow: LinearLayout? = null
     private var usePartialBtn: TextView? = null
 
-    private var radialView: RadialMenuView? = null
-    private var radialOpen = false
-
     private var feedbackView: LinearLayout? = null
     private var feedbackParams: WindowManager.LayoutParams? = null
     private var feedbackText: TextView? = null
@@ -136,6 +131,22 @@ class WhisperAccessibilityService : AccessibilityService() {
     private var lastRawForUndo: String? = null
     private var lastSavedClipId: String? = null
     private var recordingStartMs = 0L
+    private var targetPackage = ""
+    private var pendingRaw: String? = null
+    private var lastInserted: String? = null
+    private var imeTop = 0
+    private var preferredY = 0
+
+    private val refreshDock = Runnable { updateDockForKeyboard() }
+
+    /** Installs a downloaded update once the screen is off, so it never interrupts typing. */
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (state == State.IDLE && Updater.hasDownloaded(this@WhisperAccessibilityService)) {
+                Updater.install(this@WhisperAccessibilityService)
+            }
+        }
+    }
 
     // Rolling recent dictation history (in-memory per app package)
     private var lastHistoryPkg = ""
@@ -150,6 +161,10 @@ class WhisperAccessibilityService : AccessibilityService() {
             if (state == State.RECORDING) {
                 val sec = ((System.currentTimeMillis() - recordingStartMs) / 1000L).toInt().coerceAtLeast(0)
                 liveTimerText?.text = formatDuration(sec)
+                if (sec >= DictationPrefs.maxSeconds(prefs())) {
+                    stopRecordingAndFinalize()
+                    return
+                }
                 handler.postDelayed(this, 500L)
             }
         }
@@ -168,15 +183,61 @@ class WhisperAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         showOverlays()
-        thread { initLocalModel() }
+        registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        scheduleDockRefresh()
+        if (prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)) thread { initLocalModel() }
+        Updater.checkIfDue(this)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = scheduleDockRefresh()
+
+    private fun scheduleDockRefresh() {
+        handler.removeCallbacks(refreshDock)
+        handler.postDelayed(refreshDock, 60L)
+    }
+
+    /** Shows the bubble only while the keyboard is up in an app where dictation is allowed. */
+    private fun updateDockForKeyboard() {
+        val dock = dockView ?: return
+        val params = dockParams ?: return
+        if (state != State.IDLE) return
+        val ime = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        if (ime == null || !isDictationAllowedHere()) {
+            dock.visibility = View.GONE
+            return
+        }
+        val bounds = Rect().also { ime.getBoundsInScreen(it) }
+        // A floating or full-screen keyboard reports bounds that say nothing useful about free space.
+        imeTop = if (bounds.top > screenH / 4) bounds.top else 0
+        val y = clampAboveKeyboard(preferredY)
+        if (params.y != y) {
+            params.y = y
+            (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(dock, params)
+        }
+        if (dock.visibility != View.VISIBLE) {
+            dock.visibility = View.VISIBLE
+            Updater.checkIfDue(this)
+        }
+    }
+
+    private fun clampAboveKeyboard(y: Int): Int {
+        val limit = (if (imeTop > 0) imeTop else screenH) - ((RING_DP + MARGIN_DP) * dp).toInt()
+        return y.coerceIn(statusBarHeight(), limit.coerceAtLeast(statusBarHeight()))
+    }
+
+    private fun isDictationAllowedHere(): Boolean {
+        val node = findFocusedEditableNode() ?: return true
+        val pkg = node.packageName?.toString().orEmpty()
+        return !node.isPassword && pkg !in DictationPrefs.blockedApps(prefs())
+    }
+
     override fun onInterrupt() {}
 
     override fun onDestroy() {
         cancelActiveSession(silent = true)
         instance = null
+        handler.removeCallbacksAndMessages(null)
+        try { unregisterReceiver(screenOffReceiver) } catch (_: Exception) {}
         removeOverlays()
         super.onDestroy()
     }
@@ -288,6 +349,8 @@ class WhisperAccessibilityService : AccessibilityService() {
             y = savedY.coerceIn(statusBarHeight() + margin, (screenH - ringSize * 2).coerceAtLeast(margin))
         }
 
+        preferredY = params.y
+        dock.visibility = View.GONE
         attachMicGestures(micWrap, dock, params, wm)
 
         wm.addView(dock, params)
@@ -313,16 +376,15 @@ class WhisperAccessibilityService : AccessibilityService() {
         var startY = 0
         var downRawX = 0f
         var downRawY = 0f
-        var gestureMode = 0 // 0=none, 1=pending, 2=dragging, 3=radial
+        // 0=none, 1=pressed, 2=dragging, 3=holding to talk
+        var gestureMode = 0
+        // True when this press started the recording, so a quick tap locks it on instead of stopping it.
+        var startedByPress = false
 
         val holdRunnable = Runnable {
-            if (gestureMode == 1 && state == State.IDLE) {
-                val longPresets = ShortcutStore.activeLongPressPresets(prefs())
-                if (longPresets.isNotEmpty()) {
-                    gestureMode = 3
-                    micWrap.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    openRadialMenu(params, longPresets)
-                }
+            if (gestureMode == 1 && startedByPress && state == State.RECORDING) {
+                gestureMode = 3
+                micWrap.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             }
         }
 
@@ -334,9 +396,15 @@ class WhisperAccessibilityService : AccessibilityService() {
                     downRawX = ev.rawX
                     downRawY = ev.rawY
                     gestureMode = 1
+                    startedByPress = false
                     if (state == State.IDLE) {
-                        holdRing?.visibility = View.VISIBLE
-                        handler.postDelayed(holdRunnable, LONG_PRESS_MS)
+                        // Listen from the first touch so the opening word is never clipped.
+                        startRecording(ShortcutStore.defaultPreset(prefs()))
+                        startedByPress = state == State.RECORDING
+                        if (startedByPress) {
+                            holdRing?.visibility = View.VISIBLE
+                            handler.postDelayed(holdRunnable, LONG_PRESS_MS)
+                        }
                     }
                     true
                 }
@@ -347,16 +415,12 @@ class WhisperAccessibilityService : AccessibilityService() {
                         handler.removeCallbacks(holdRunnable)
                         holdRing?.visibility = View.GONE
                         gestureMode = 2
+                        if (startedByPress) cancelActiveSession(silent = true)
                     }
                     if (gestureMode == 2) {
                         params.x = (startX + dx.toInt()).coerceIn(margin, screenW - ringSize - margin)
-                        params.y = (startY + dy.toInt()).coerceIn(statusBarHeight(), screenH - ringSize - margin)
+                        params.y = clampAboveKeyboard(startY + dy.toInt())
                         wm.updateViewLayout(dock, params)
-                    } else if (gestureMode == 3) {
-                        val changed = radialView?.updatePointer(ev.rawX, ev.rawY) == true
-                        if (changed) {
-                            micWrap.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        }
                     }
                     true
                 }
@@ -367,62 +431,28 @@ class WhisperAccessibilityService : AccessibilityService() {
                     gestureMode = 0
 
                     when (finished) {
-                        1 -> if (ev.actionMasked == MotionEvent.ACTION_UP) onMicTap()
+                        1 -> when {
+                            startedByPress && ev.actionMasked == MotionEvent.ACTION_CANCEL ->
+                                cancelActiveSession(silent = true)
+                            !startedByPress && ev.actionMasked == MotionEvent.ACTION_UP -> onMicTap()
+                        }
                         2 -> {
                             val snapLeft = (params.x + ringSize / 2) < screenW / 2
                             params.x = if (snapLeft) margin else screenW - ringSize - margin
+                            preferredY = params.y
                             wm.updateViewLayout(dock, params)
                             prefs().edit()
                                 .putBoolean(AppPrefs.KEY_OVERLAY_EDGE_LEFT, snapLeft)
                                 .putInt(AppPrefs.KEY_OVERLAY_Y, params.y)
                                 .apply()
                         }
-                        3 -> {
-                            val picked = if (ev.actionMasked == MotionEvent.ACTION_UP) {
-                                radialView?.hoveredPreset
-                            } else null
-                            closeRadialMenu()
-                            if (picked != null) {
-                                startRecording(picked)
-                            }
-                        }
+                        3 -> if (state == State.RECORDING) stopRecordingAndFinalize()
                     }
                     true
                 }
                 else -> false
             }
         }
-    }
-
-    private fun openRadialMenu(bubbleParams: WindowManager.LayoutParams, presets: List<ShortcutPreset>) {
-        if (radialOpen) return
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val ringSize = (RING_DP * dp).toInt()
-        val centerX = bubbleParams.x + ringSize / 2f
-        val centerY = bubbleParams.y + ringSize / 2f
-        val fanLeft = centerX > screenW / 2f
-
-        val view = RadialMenuView(this, centerX, centerY, fanLeft, presets)
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-            PixelFormat.TRANSLUCENT
-        )
-        wm.addView(view, params)
-        radialView = view
-        radialOpen = true
-    }
-
-    private fun closeRadialMenu() {
-        if (!radialOpen) return
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        radialView?.let {
-            try { wm.removeView(it) } catch (_: Exception) {}
-        }
-        radialView = null
-        radialOpen = false
     }
 
     private fun createLiveBarOverlay(wm: WindowManager) {
@@ -668,7 +698,6 @@ class WhisperAccessibilityService : AccessibilityService() {
     }
 
     private fun removeOverlays() {
-        closeRadialMenu()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         dockView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         liveBarView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
@@ -862,6 +891,16 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     private fun onCancelClicked() {
         if (state == State.IDLE) return
+        val raw = pendingRaw
+        if (raw != null && activeCleanupCall != null) {
+            // Cancelling during cleanup keeps the words exactly as spoken.
+            sessionGen.incrementAndGet()
+            activeCleanupCall?.cancel()
+            activeCleanupCall = null
+            finishAndInject(raw, rawTextForUndo = null, badge = activePreset.badge, polished = false,
+                customFeedback = "Inserted as spoken")
+            return
+        }
         cancelActiveSession(silent = false)
     }
 
@@ -881,6 +920,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         activeRestCall = null
         activeCleanupCall?.cancel()
         activeCleanupCall = null
+        pendingRaw = null
 
         wavRecorder?.abortAndDelete()
         wavRecorder = null
@@ -891,6 +931,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         state = State.IDLE
         updateDockVisuals()
         updateLiveBar(visible = false)
+        scheduleDockRefresh()
         if (!silent) showFeedback("Dictation cancelled", allowUndoRaw = false, durationMs = 1500L)
     }
 
@@ -898,7 +939,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
             != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            toast("Grant audio permission in Phone Whisper")
+            toast("Allow the microphone in Hold to Talk")
             return
         }
 
@@ -906,11 +947,18 @@ class WhisperAccessibilityService : AccessibilityService() {
         val useElevenLabs = AppPrefs.isElevenLabs(prefs())
         val sttKey = AppPrefs.activeSttApiKey(prefs())
         if (!useLocal && sttKey.isBlank()) {
-            toast(if (useElevenLabs) "Set ElevenLabs API key in Phone Whisper" else "Set Gemini API key in Phone Whisper")
+            toast(if (useElevenLabs) "Add your ElevenLabs key in Hold to Talk" else "Add your Gemini key in Hold to Talk")
+            return
+        }
+
+        if (!isDictationAllowedHere()) {
+            toast("Dictation is off for this field")
             return
         }
 
         val gen = sessionGen.incrementAndGet()
+        targetPackage = rootInActiveWindow?.packageName?.toString().orEmpty()
+        lastInserted = null
         activePreset = preset
         activeClipId = RecordingStore.newClipId()
         streamFailedDuringRecording = false
@@ -1118,8 +1166,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         updateDockVisuals()
 
         val useLocal = prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)
-        val local = localTranscriber
-        if (useLocal && local != null) {
+        if (useLocal) {
             updateLiveBar(
                 visible = true,
                 dotColor = COLOR_PRIMARY_LIGHT,
@@ -1127,7 +1174,17 @@ class WhisperAccessibilityService : AccessibilityService() {
                 committed = "",
                 interim = "Processing..."
             )
-            transcribeLocalFromWav(gen, wavFile, local, activePreset)
+            // On-phone mode never falls back to the cloud, even if the model is still loading.
+            val preset = activePreset
+            thread(name = "pw-local-start") {
+                if (localTranscriber == null) initLocalModel()
+                val local = localTranscriber
+                handler.post {
+                    if (gen != sessionGen.get()) return@post
+                    if (local != null) transcribeLocalFromWav(gen, wavFile, local, preset)
+                    else resetToIdle("Download an on-phone model in Hold to Talk")
+                }
+            }
             return
         }
 
@@ -1272,12 +1329,17 @@ class WhisperAccessibilityService : AccessibilityService() {
             return
         }
 
+        val words = DictationPrefs.words(prefs())
+        val offlineText = Cleanup.offline(rawText, words)
         val cleanupKey = AppPrefs.effectiveCleanupApiKey(prefs())
-        if (cleanupKey.isBlank()) {
-            saveClipRecord(wavPath, durationSec, preset, rawText, rawText, RecordingStore.STATUS_COMPLETED)
-            finishAndInject(rawText, rawTextForUndo = null, badge = preset.badge, polished = false)
+        // On-phone mode keeps everything on the phone, cleanup included.
+        if (cleanupKey.isBlank() || prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)) {
+            saveClipRecord(wavPath, durationSec, preset, rawText, offlineText, RecordingStore.STATUS_COMPLETED)
+            finishAndInject(offlineText, rawTextForUndo = rawText.takeIf { it != offlineText },
+                badge = preset.badge, polished = true)
             return
         }
+        pendingRaw = rawText
 
         updateLiveBar(
             visible = true,
@@ -1289,7 +1351,7 @@ class WhisperAccessibilityService : AccessibilityService() {
 
         activeCleanupCall = PostProcessor.process(
             rawText = rawText,
-            prompt = AppPrefs.cleanupPrompt(prefs()),
+            prompt = Cleanup.prompt(AppPrefs.cleanupPrompt(prefs()), words, DictationPrefs.style(prefs())),
             apiKey = cleanupKey,
             baseUrl = AppPrefs.cleanupBaseUrl(prefs()),
             model = AppPrefs.cleanupModel(prefs()),
@@ -1310,14 +1372,14 @@ class WhisperAccessibilityService : AccessibilityService() {
                         polished = undoAvailable
                     )
                 } else {
-                    Log.w(TAG, "Cleanup fallback to raw: ${result.error}")
-                    saveClipRecord(wavPath, durationSec, preset, rawText, rawText, RecordingStore.STATUS_COMPLETED)
+                    Log.w(TAG, "Cleanup fell back to offline rules: ${result.error}")
+                    saveClipRecord(wavPath, durationSec, preset, rawText, offlineText, RecordingStore.STATUS_COMPLETED)
                     finishAndInject(
-                        text = rawText,
-                        rawTextForUndo = null,
+                        text = offlineText,
+                        rawTextForUndo = rawText.takeIf { it != offlineText },
                         badge = preset.badge,
-                        polished = false,
-                        customFeedback = "${preset.badge} · Inserted raw (cleanup skipped)"
+                        polished = true,
+                        customFeedback = "Inserted with basic cleanup"
                     )
                 }
             }
@@ -1332,6 +1394,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         customFeedback: String? = null
     ) {
         lastRawForUndo = rawTextForUndo
+        pendingRaw = null
         recordHistory(text)
         wavRecorder = null
         failedClip = null
@@ -1339,8 +1402,8 @@ class WhisperAccessibilityService : AccessibilityService() {
         updateDockVisuals()
         updateLiveBar(visible = false)
 
-        val msg = customFeedback ?: if (polished) "$badge · Polished & inserted" else "$badge · Inserted"
-        injectText(text, feedback = msg, allowUndoRaw = rawTextForUndo != null, allowFlag = lastSavedClipId != null)
+        val msg = customFeedback ?: "Inserted"
+        injectText(text, feedback = msg, allowUndoRaw = rawTextForUndo != null)
     }
 
     private fun handleOutOfCreditsFallback(
@@ -1476,7 +1539,11 @@ class WhisperAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(hideFeedback)
         feedbackView?.visibility = View.GONE
         setFeedbackTouchable(false)
-        val clip = ClipData.newPlainText("phonewhisper", raw)
+        if (replaceLastInserted(raw)) {
+            showFeedback("Replaced with your exact words", durationMs = 1800L)
+            return
+        }
+        val clip = ClipData.newPlainText("dictation", raw)
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
         showFeedback("Raw transcript copied to clipboard", allowUndoRaw = false, durationMs = 2200L)
     }
@@ -1531,6 +1598,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         updateDockVisuals()
         updateLiveBar(visible = false)
         showFeedback(msg, allowUndoRaw = false, durationMs = 2000L)
+        scheduleDockRefresh()
     }
 
     // --- Text Injection (Standard Android Editable Fields, Termux removed) ---
@@ -1550,94 +1618,32 @@ class WhisperAccessibilityService : AccessibilityService() {
         allowUndoRaw: Boolean = false,
         allowFlag: Boolean = false
     ) {
-        val clip = ClipData.newPlainText("phonewhisper", text)
-        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
-        feedback?.let { showFeedback(it, allowUndoRaw = allowUndoRaw, allowFlag = allowFlag) }
-
-        val candidates = findInjectionCandidates()
-        var injected = false
-        try {
-            for (candidate in candidates) {
-                if (tryInjectIntoNode(candidate, text)) {
-                    injected = true
-                    break
-                }
-            }
-        } finally {
-            candidates.forEach { it.recycle() }
+        // Only ever type into the field that has focus, in the app where dictation started.
+        val node = findFocusedEditableNode()?.takeIf {
+            val pkg = it.packageName?.toString().orEmpty()
+            it.isEditable && !it.isPassword && pkg !in DictationPrefs.blockedApps(prefs()) &&
+                (targetPackage.isEmpty() || pkg == targetPackage)
         }
+        val existing = node?.takeUnless { it.isShowingHintText }?.text
+        val insert = Cleanup.withLeadingSpace(existing, node?.textSelectionStart ?: -1, text)
+        val clip = ClipData.newPlainText("dictation", insert)
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+        val injected = node != null && tryInjectIntoNode(node, insert)
+        lastInserted = insert.takeIf { injected }
+        if (injected) {
+            feedback?.let { showFeedback(it, allowUndoRaw = allowUndoRaw, allowFlag = allowFlag) }
+        } else {
+            showFeedback("Copied. Long-press the text box to paste.", allowUndoRaw = allowUndoRaw, durationMs = 3500L)
+        }
+        scheduleDockRefresh()
         Log.i(TAG, if (injected) "Text injected" else "Clipboard fallback only")
     }
 
-    private fun findInjectionCandidates(): List<AccessibilityNodeInfo> {
-        val candidates = mutableListOf<AccessibilityNodeInfo>()
-        rootInActiveWindow?.let { root ->
-            collectInjectionCandidates(root, candidates)
-            root.recycle()
-        }
-        windows?.filter { it.isActive || it.isFocused }?.forEach { window ->
-            val root = window.root ?: return@forEach
-            collectInjectionCandidates(root, candidates)
-            root.recycle()
-        }
-        return candidates.sortedByDescending(::candidateScore)
-    }
-
-    private fun collectInjectionCandidates(
-        root: AccessibilityNodeInfo,
-        out: MutableList<AccessibilityNodeInfo>
-    ) {
-        root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { out += it }
-        root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)?.let { out += it }
-        collectPotentialTargets(root, out)
-    }
-
-    private fun collectPotentialTargets(
-        node: AccessibilityNodeInfo,
-        out: MutableList<AccessibilityNodeInfo>
-    ) {
-        if (isPotentialInjectionTarget(node)) {
-            out += AccessibilityNodeInfo.obtain(node)
-        }
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            try {
-                collectPotentialTargets(child, out)
-            } finally {
-                child.recycle()
-            }
-        }
-    }
-
-    private fun isPotentialInjectionTarget(node: AccessibilityNodeInfo): Boolean {
-        val className = node.className?.toString().orEmpty()
-        return node.isFocused ||
-            node.isEditable ||
-            className.contains("EditText") ||
-            findCustomPasteAction(node) != null
-    }
-
-    private fun candidateScore(node: AccessibilityNodeInfo): Int {
-        val className = node.className?.toString().orEmpty()
-        var score = 0
-        if (findCustomPasteAction(node) != null) score += 100
-        if (node.isEditable) score += 60
-        if (node.isFocused) score += 40
-        if (className.contains("EditText")) score += 20
-        return score
-    }
-
     private fun tryInjectIntoNode(node: AccessibilityNodeInfo, text: String): Boolean {
-        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-
-        findCustomPasteAction(node)?.let { action ->
-            if (node.performAction(action.id)) return true
-        }
-
         if (node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return true
 
         if (node.isEditable || node.className?.toString()?.contains("EditText") == true) {
-            val current = node.text?.toString().orEmpty()
+            val current = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
             val start = if (node.textSelectionStart >= 0) node.textSelectionStart else current.length
             val end = if (node.textSelectionEnd >= 0) node.textSelectionEnd else start
             val lo = minOf(start, end)
@@ -1651,12 +1657,26 @@ class WhisperAccessibilityService : AccessibilityService() {
         return false
     }
 
-    private fun findCustomPasteAction(node: AccessibilityNodeInfo): AccessibilityNodeInfo.AccessibilityAction? =
-        node.actionList.firstOrNull { action ->
-            action.label?.toString()?.contains("paste", ignoreCase = true) == true
+    /** Swaps the text just inserted for [raw]. Fails safely if the field has changed since. */
+    private fun replaceLastInserted(raw: String): Boolean {
+        val inserted = lastInserted ?: return false
+        val node = findFocusedEditableNode()?.takeIf { it.isEditable && !it.isPassword } ?: return false
+        if (node.packageName?.toString().orEmpty() != targetPackage) return false
+        val current = node.text?.toString().orEmpty()
+        val at = current.lastIndexOf(inserted)
+        if (at < 0) return false
+        val replacement = if (inserted.startsWith(" ")) " $raw" else raw
+        val args = Bundle().apply {
+            putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                current.replaceRange(at, at + inserted.length, replacement)
+            )
         }
+        lastInserted = null
+        return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
 
-    // --- Custom Views for Radial Menu & Cancel Icon ---
+    // --- Custom Views ---
 
     private inner class CancelCrossView(ctx: Context) : View(ctx) {
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE61C1C1E.toInt() }
@@ -1680,170 +1700,6 @@ class WhisperAccessibilityService : AccessibilityService() {
             val arm = 5.5f * dp
             canvas.drawLine(cx - arm, cy - arm, cx + arm, cy + arm, crossPaint)
             canvas.drawLine(cx + arm, cy - arm, cx - arm, cy + arm, crossPaint)
-        }
-    }
-
-    private data class ShortcutRowRect(val preset: ShortcutPreset, val rect: RectF, val anchorX: Float, val anchorY: Float)
-
-    private inner class RadialMenuView(
-        ctx: Context,
-        private val originX: Float,
-        private val originY: Float,
-        private val fanLeft: Boolean,
-        private val presets: List<ShortcutPreset>
-    ) : View(ctx) {
-
-        private val rows: List<ShortcutRowRect>
-        var hoveredPreset: ShortcutPreset? = null
-            private set
-
-        private val scrimPaint = Paint().apply { color = 0x52000000 }
-        private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val pillBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1.4f * dp
-        }
-        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        private val originDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_PRIMARY_LIGHT }
-        private val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_TEXT_PRIMARY
-            textAlign = Paint.Align.CENTER
-            textSize = 12.5f * dp
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_TEXT_PRIMARY
-            textSize = 15.5f * dp
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_TEXT_MUTED
-            textSize = 12f * dp
-        }
-        private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xCCFFFFFF.toInt()
-            textSize = 12f * dp
-            textAlign = Paint.Align.CENTER
-        }
-
-        private val rowW = minOf(232f * dp, screenW - 96f * dp)
-        private val rowH = 56f * dp
-        private val rowGap = 10f * dp
-        private val pillLeft: Float
-        private val pillRight: Float
-        private val stackTop: Float
-        private val stackBottom: Float
-
-        init {
-            val gapFromMic = 36f * dp
-            if (fanLeft) {
-                pillRight = (originX - gapFromMic).coerceAtMost(screenW - 74f * dp)
-                pillLeft = (pillRight - rowW).coerceAtLeast(12f * dp)
-            } else {
-                pillLeft = (originX + gapFromMic).coerceAtLeast(74f * dp)
-                pillRight = (pillLeft + rowW).coerceAtMost(screenW - 12f * dp)
-            }
-
-            val totalH = presets.size * rowH + (presets.size - 1).coerceAtLeast(0) * rowGap
-            val minTop = statusBarHeight() + 42f * dp
-            val maxBottom = screenH - 48f * dp
-            val rawTop = originY - totalH / 2f
-            stackTop = rawTop.coerceIn(minTop, (maxBottom - totalH).coerceAtLeast(minTop))
-            stackBottom = stackTop + totalH
-
-            rows = presets.mapIndexed { idx, preset ->
-                val top = stackTop + idx * (rowH + rowGap)
-                val rect = RectF(pillLeft, top, pillRight, top + rowH)
-                val anchorX = if (fanLeft) rect.right else rect.left
-                val anchorY = rect.centerY()
-                ShortcutRowRect(preset, rect, anchorX, anchorY)
-            }
-        }
-
-        fun updatePointer(rawX: Float, rawY: Float): Boolean {
-            // Require sliding away from the mic button toward the pill column so releasing on mic cancels
-            val distFromOrigin = hypot((rawX - originX).toDouble(), (rawY - originY).toDouble()).toFloat()
-            val movedTowardPills = if (fanLeft) rawX < originX - 24f * dp else rawX > originX + 24f * dp
-            var best: ShortcutPreset? = null
-            if (distFromOrigin >= 28f * dp && movedTowardPills) {
-                val slop = rowGap / 2f + 4f * dp
-                for (r in rows) {
-                    if (rawY >= r.rect.top - slop && rawY <= r.rect.bottom + slop &&
-                        rawX >= r.rect.left - 24f * dp && rawX <= r.rect.right + 28f * dp
-                    ) {
-                        best = r.preset
-                        break
-                    }
-                }
-            }
-            if (best != hoveredPreset) {
-                hoveredPreset = best
-                invalidate()
-                return true
-            }
-            return false
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
-
-            val hovered = hoveredPreset
-
-            // Draw connector lines from mic center to each pill row (inactive first, active on top)
-            for (r in rows) {
-                val active = r.preset == hovered
-                if (!active) {
-                    linePaint.color = 0x38FFFFFF
-                    linePaint.strokeWidth = 1.5f * dp
-                    canvas.drawLine(originX, originY, r.anchorX, r.anchorY, linePaint)
-                }
-            }
-            rows.firstOrNull { it.preset == hovered }?.let { r ->
-                linePaint.color = COLOR_PRIMARY_LIGHT
-                linePaint.strokeWidth = 3f * dp
-                canvas.drawLine(originX, originY, r.anchorX, r.anchorY, linePaint)
-            }
-            canvas.drawCircle(originX, originY, 5f * dp, originDotPaint)
-
-            // Subtle top hint centered above the pill stack
-            val hintText = if (hovered != null) "Release to start ${hovered.name}" else "Slide onto a row · Release on mic to cancel"
-            canvas.drawText(hintText, (pillLeft + pillRight) / 2f, stackTop - 12f * dp, hintPaint)
-
-            // Draw wide horizontal pills (badge + name + mode kept cleanly on the left side away from right-edge thumb)
-            for (r in rows) {
-                val active = r.preset == hovered
-                pillPaint.color = if (active) COLOR_PRIMARY else 0xF51C1C1E.toInt()
-                pillBorderPaint.color = if (active) 0xFFD2E3FC.toInt() else 0x33FFFFFF
-                canvas.drawRoundRect(r.rect, 15f * dp, 15f * dp, pillPaint)
-                canvas.drawRoundRect(r.rect, 15f * dp, 15f * dp, pillBorderPaint)
-
-                // Badge chip on left
-                val badgeW = 46f * dp
-                val badgeH = 28f * dp
-                val badgeLeft = r.rect.left + 12f * dp
-                val badgeTop = r.rect.centerY() - badgeH / 2f
-                val badgeRect = RectF(badgeLeft, badgeTop, badgeLeft + badgeW, badgeTop + badgeH)
-                badgeBgPaint.color = if (active) 0x38000000 else 0x268AB4F8
-                canvas.drawRoundRect(badgeRect, 8f * dp, 8f * dp, badgeBgPaint)
-                badgeTextPaint.color = if (active) COLOR_TEXT_PRIMARY else COLOR_PRIMARY_LIGHT
-                val badgeY = badgeRect.centerY() - (badgeTextPaint.descent() + badgeTextPaint.ascent()) / 2f
-                canvas.drawText(r.preset.badge, badgeRect.centerX(), badgeY, badgeTextPaint)
-
-                // Title + compact mode subtitle
-                val textX = badgeRect.right + 12f * dp
-                val modeStr = buildString {
-                    append(if (r.preset.postProcess) "Polish" else "Raw")
-                    append(" · ")
-                    append(if (r.preset.screenContext) "Context" else "No context")
-                }
-                subPaint.color = if (active) 0xE6FFFFFF.toInt() else COLOR_TEXT_MUTED
-                canvas.drawText(r.preset.name, textX, r.rect.centerY() - 3f * dp, titlePaint)
-                canvas.drawText(modeStr, textX, r.rect.centerY() + 14f * dp, subPaint)
-            }
         }
     }
 

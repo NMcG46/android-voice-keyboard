@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "phone-whisper"
+rootProject.name = "hold-to-talk"
 include(":app")
 include(":voice")

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -51,6 +52,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioRowSub: TextView
     private lateinit var accRowSub: TextView
 
+    private lateinit var wordsSub: TextView
+    private lateinit var styleSub: TextView
+    private lateinit var limitSub: TextView
+    private lateinit var blockedSub: TextView
+    private lateinit var updateSub: TextView
+
     private val modelRows = mutableMapOf<String, ModelRowViews>()
 
     private data class ModelRowViews(
@@ -66,7 +73,7 @@ class MainActivity : AppCompatActivity() {
         val root = vertical(0, 0)
 
         val header = TextView(this).apply {
-            text = "Phone Whisper"
+            text = getString(R.string.app_name)
             textSize = 32f
             setTextColor(attrColor(android.R.attr.textColorPrimary))
             setPadding(dp(24), dp(56), dp(24), dp(20))
@@ -78,10 +85,27 @@ class MainActivity : AppCompatActivity() {
         statusSubtitle = statusRow.findViewWithTag("subtitle")
         root.addView(statusRow)
 
-        // --- Shortcuts Section (Default tap + Long-press 1..4) ---
-        root.addView(sectionHeader("Shortcuts"))
+        root.addView(sectionHeader("Dictation"))
         shortcutsContainer = vertical(0)
         root.addView(shortcutsContainer)
+        wordsSub = addTextRow(root, "Words to recognize", DictationPrefs.KEY_WORDS,
+            "One per line, such as a name or business term.\nAdd mishearings after an equals sign:\nName = misheard one, misheard two")
+        styleSub = addTextRow(root, "Writing style", DictationPrefs.KEY_STYLE,
+            "How you write, such as: short, friendly sentences, no emoji")
+        val limitRow = settingsRow("Longest dictation", "") {
+            promptTextSetting("Longest dictation, in seconds (10 to 600)", "120",
+                DictationPrefs.maxSeconds(prefs()).toString(), DictationPrefs.KEY_MAX_SECONDS, "120")
+        }
+        limitSub = limitRow.findViewWithTag("subtitle")
+        root.addView(limitRow)
+        val blockedRow = settingsRow("Blocked apps", "") { promptBlockedApps() }
+        blockedSub = blockedRow.findViewWithTag("subtitle")
+        root.addView(blockedRow)
+
+        root.addView(sectionHeader("App updates"))
+        val updateRow = settingsRow("Version ${BuildConfig.VERSION_NAME}", "") { onUpdateRow() }
+        updateSub = updateRow.findViewWithTag("subtitle")
+        root.addView(updateRow)
 
         // --- Recovery Section ---
         root.addView(sectionHeader("Recovery"))
@@ -113,6 +137,7 @@ class MainActivity : AppCompatActivity() {
             val newCloud = !cloudSwitch.isChecked
             prefs().edit().putBoolean(AppPrefs.KEY_USE_LOCAL, !newCloud).apply()
             cloudSwitch.isChecked = newCloud
+            if (!newCloud) WhisperAccessibilityService.instance?.reloadModel()
             refresh()
         }
         cloudSub = cloudRow.findViewWithTag("subtitle")
@@ -251,7 +276,78 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        Updater.onStatus = { runOnUiThread { refreshUpdateRow() } }
         refresh()
+    }
+
+    override fun onPause() {
+        Updater.onStatus = null
+        super.onPause()
+    }
+
+    private fun addTextRow(root: LinearLayout, title: String, key: String, hint: String): TextView {
+        val row = settingsRow(title, "") {
+            val input = EditText(this).apply {
+                this.hint = hint
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                minLines = 4
+                gravity = Gravity.TOP or Gravity.START
+                setText(prefs().getString(key, ""))
+                setPadding(dp(24), dp(12), dp(24), dp(12))
+            }
+            AlertDialog.Builder(this).setTitle(title).setView(input)
+                .setPositiveButton("Save") { _, _ ->
+                    prefs().edit().putString(key, input.text.toString().trim()).apply()
+                    refresh()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        root.addView(row)
+        return row.findViewWithTag("subtitle")
+    }
+
+    private fun promptBlockedApps() {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(launcher, 0)
+            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
+            .distinctBy { it.first }
+            .sortedBy { it.second.lowercase() }
+        val blocked = DictationPrefs.blockedApps(prefs()).toMutableSet()
+        AlertDialog.Builder(this).setTitle("Never show the bubble in")
+            .setMultiChoiceItems(
+                apps.map { it.second }.toTypedArray(),
+                BooleanArray(apps.size) { apps[it].first in blocked }
+            ) { _, i, on -> if (on) blocked.add(apps[i].first) else blocked.remove(apps[i].first) }
+            .setPositiveButton("Save") { _, _ ->
+                prefs().edit().putStringSet(DictationPrefs.KEY_BLOCKED_APPS, blocked).apply()
+                refresh()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun onUpdateRow() {
+        val confirm = Updater.confirmIntent
+        when {
+            !packageManager.canRequestPackageInstalls() -> startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            )
+            confirm != null -> {
+                Updater.confirmIntent = null
+                startActivity(confirm)
+            }
+            Updater.hasDownloaded(this) -> Updater.install(this)
+            else -> Updater.check(this) { ready -> if (ready) Updater.install(this) }
+        }
+    }
+
+    private fun refreshUpdateRow() {
+        updateSub.text = when {
+            !packageManager.canRequestPackageInstalls() -> "Tap to allow this app to update itself"
+            Updater.status.isNotBlank() -> Updater.status
+            else -> "Updates install by themselves. Tap to check now."
+        }
     }
 
     override fun onRequestPermissionsResult(c: Int, p: Array<String>, r: IntArray) {
@@ -263,7 +359,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshShortcuts() {
         shortcutsContainer.removeAllViews()
-        val presets = ShortcutStore.load(prefs())
+        val presets = listOf(ShortcutStore.defaultPreset(prefs()))
         val primary = attrColor(com.google.android.material.R.attr.colorPrimary)
         val muted = attrColor(android.R.attr.textColorSecondary)
 
@@ -540,7 +636,8 @@ class MainActivity : AppCompatActivity() {
                     if (preset.postProcess && cleanupKey.isNotBlank()) {
                         PostProcessor.process(
                             rawText = raw,
-                            prompt = AppPrefs.cleanupPrompt(prefs()),
+                            prompt = Cleanup.prompt(AppPrefs.cleanupPrompt(prefs()),
+                                DictationPrefs.words(prefs()), DictationPrefs.style(prefs())),
                             apiKey = cleanupKey,
                             baseUrl = AppPrefs.cleanupBaseUrl(prefs()),
                             model = AppPrefs.cleanupModel(prefs()),
@@ -746,7 +843,7 @@ class MainActivity : AppCompatActivity() {
         val engineReady = if (useLocal) hasModel else sttKey.isNotBlank()
         val ready = audio && acc && engineReady
         statusSubtitle.text = if (ready) {
-            "Ready — tap to dictate or hold for shortcuts"
+            "Ready. Hold the bubble to talk, or tap it to lock the mic on."
         } else if (!audio || !acc) {
             "Grant permissions below"
         } else if (!useLocal) {
@@ -758,6 +855,14 @@ class MainActivity : AppCompatActivity() {
             if (ready) attrColor(com.google.android.material.R.attr.colorPrimary)
             else attrColor(android.R.attr.textColorSecondary)
         )
+
+        val words = DictationPrefs.words(prefs())
+        wordsSub.text = if (words.isEmpty()) "Add names and business terms" else words.joinToString(", ") { it.canonical }
+        styleSub.text = DictationPrefs.style(prefs()).ifEmpty { "Add a short note about how you write" }
+        limitSub.text = "${DictationPrefs.maxSeconds(prefs())} seconds"
+        val blockedCount = DictationPrefs.blockedApps(prefs()).size
+        blockedSub.text = if (blockedCount == 0) "None. Password fields are always skipped." else "$blockedCount blocked"
+        refreshUpdateRow()
 
         refreshShortcuts()
         refreshAllCards()
