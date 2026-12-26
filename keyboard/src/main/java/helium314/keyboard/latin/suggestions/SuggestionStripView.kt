@@ -636,7 +636,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             clear()
             isExternalSuggestionVisible = false
             updateSplitToolbarState()
-            setToolbarVisibility(isToolbarManuallyOpen)
+            setToolbarVisibility(isToolbarOpenWhenEmpty)
             return
         }
         if (isVoiceActive) return
@@ -948,6 +948,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         updateSplitToolbarState()
     }
 
+    private val isToolbarOpenWhenEmpty get() = isToolbarManuallyOpen || Settings.getValues().mAutoShowToolbarNoSuggestions
+
     fun hideVoiceStatus() {
         if (!isVoiceActive) return
         voiceBars = null
@@ -956,7 +958,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         isVoiceError = false
         isExternalSuggestionVisible = false
         clear()
-        setToolbarVisibility(isToolbarManuallyOpen, saveState = false)
+        setToolbarVisibility(isToolbarOpenWhenEmpty, saveState = false)
         updateSplitToolbarState()
     }
 
