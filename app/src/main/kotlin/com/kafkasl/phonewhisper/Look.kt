@@ -1,7 +1,9 @@
 package com.kafkasl.phonewhisper
 
+import android.app.UiModeManager
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Matrix
@@ -16,10 +18,12 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.view.View
 import android.view.animation.Interpolator
 import android.view.animation.PathInterpolator
 import android.widget.LinearLayout
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.PathParser
 import com.google.android.material.button.MaterialButton
@@ -31,18 +35,64 @@ import com.google.android.material.materialswitch.MaterialSwitch
  * dialogs need, so change both together.
  */
 object Look {
-    const val BACKGROUND = 0xFFF4F5F8.toInt()
-    const val CARD = 0xFFFFFFFF.toInt()
-    const val LINE = 0xFFE1E4EC.toInt()
-    const val INK = 0xFF12131A.toInt()
-    const val MUTED = 0xFF606675.toInt()
-    const val ACCENT = 0xFF1459E0.toInt()
-    const val TINT = 0xFFE2EBFF.toInt()
+    /** Whether the app is dark right now. Every color below follows it, so read colors when drawing, not before. */
+    @Volatile var dark = false
+        private set
+
+    enum class Mode(val label: String) { AUTO("Same as your phone"), LIGHT("Light"), DARK("Dark") }
+    private const val KEY_MODE = "look_mode"
+
+    fun mode(ctx: Context) = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_MODE, null)
+        .let { saved -> Mode.entries.firstOrNull { it.name == saved } } ?: Mode.AUTO
+
+    fun setMode(ctx: Context, mode: Mode) {
+        ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_MODE, mode.name).apply()
+        apply(ctx)
+    }
+
+    /** Tells Android the choice, so its splash screen and the keyboard follow too. */
+    fun apply(ctx: Context) {
+        val mode = mode(ctx)
+        if (Build.VERSION.SDK_INT >= 31) {
+            ctx.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(when (mode) {
+                Mode.AUTO -> UiModeManager.MODE_NIGHT_AUTO
+                Mode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                Mode.DARK -> UiModeManager.MODE_NIGHT_YES
+            })
+        } else {
+            AppCompatDelegate.setDefaultNightMode(when (mode) {
+                Mode.AUTO -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+                Mode.LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
+                Mode.DARK -> AppCompatDelegate.MODE_NIGHT_YES
+            })
+        }
+    }
+
+    /** Reads the current choice and the phone's setting. True when it changed, so what is on screen needs new colors. */
+    fun follow(ctx: Context): Boolean {
+        val now = when (mode(ctx)) {
+            Mode.AUTO -> ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            Mode.LIGHT -> false
+            Mode.DARK -> true
+        }
+        return (now != dark).also { dark = now }
+    }
+
+    private fun pick(light: Long, night: Long) = (if (dark) night else light).toInt()
+
+    val BACKGROUND get() = pick(0xFFF4F5F8, 0xFF1E1F21)
+    val CARD get() = pick(0xFFFFFFFF, 0xFF38393B)
+    val LINE get() = pick(0xFFE1E4EC, 0xFF4B4D50)
+    val INK get() = pick(0xFF12131A, 0xFFE8EAED)
+    val MUTED get() = pick(0xFF606675, 0xFFBDC1C6)
+    val ACCENT get() = pick(0xFF1459E0, 0xFFA8C8FB)
+    val TINT get() = pick(0xFFE2EBFF, 0xFF45526B)
     const val ON_FILL = 0xFFFFFFFF.toInt()
-    const val WARNING = 0xFFA85400.toInt()
-    const val DANGER = 0xFFD42C48.toInt()
-    /** A switch that is off: dark enough to see on a white card. */
-    const val OFF = 0xFFC3C9D6.toInt()
+    val WARNING get() = pick(0xFFA85400, 0xFFFFB870)
+    val WARNING_TINT get() = pick(0xFFFFEBD3, 0xFF5A4630)
+    val DANGER get() = pick(0xFFD42C48, 0xFFFF8A9B)
+    /** A switch that is off: clear to see on its card. */
+    val OFF get() = pick(0xFFC3C9D6, 0xFF6B6E73)
 
     /** The ring around the mic. It ends where it starts, so it has no seam. */
     val RING get() = intArrayOf(0xFF1769FF.toInt(), 0xFF19C3D0.toInt(), 0xFF7D5CFF.toInt(), 0xFF1769FF.toInt())
@@ -62,14 +112,14 @@ object Look {
     const val KEY_SIDE = 0xFFD3D8E4.toInt()
 
     /** Corner sizes, in dp. */
-    const val CARD_CORNER = 28f
+    const val CARD_CORNER = 26f
     const val BUTTON_CORNER = 26f
     const val KEY_CORNER = 16f
 
     /** Motion: quick to start, soft to land. */
     const val QUICK_MS = 180L
     const val GLIDE_MS = 420L
-    val EASE: Interpolator get() = PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
+    val EASE: Interpolator get() = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     fun regular(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.look_regular) ?: Typeface.DEFAULT
     fun strong(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.look_strong) ?: Typeface.DEFAULT_BOLD
@@ -148,9 +198,9 @@ object Look {
     }
 
     /** An icon in a soft tile, for the start of a row. */
-    fun tile(ctx: Context, icon: Icon) = View(ctx).apply {
-        background = box(ctx, TINT, 14f)
-        foreground = IconDrawable(icon, ACCENT)
+    fun tile(ctx: Context, icon: Icon, color: Int = ACCENT, back: Int = TINT) = View(ctx).apply {
+        background = box(ctx, back, 14f)
+        foreground = IconDrawable(icon, color)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
@@ -159,6 +209,7 @@ object Look {
         MIC("M12,3a3,3 0 0 1 3,3v5a3,3 0 0 1 -6,0v-5a3,3 0 0 1 3,-3zM5.5,11.500a6.500,6.500 0 0 0 13,0M12,18v3"),
         KEY("M4,15a4,4 0 1 0 8,0a4,4 0 1 0 -8,0M11,12l8,-8M16,7l3,3"),
         DONE("M5,12.500l4.500,4.500l9.500,-10"),
+        BACK("M15,5l-7,7l7,7"),
         CLOSE("M6.500,6.500l11,11M17.500,6.500l-11,11"),
         CHAT("M4,5h16v11h-10l-4,4v-4h-2z"),
         BOOK("M5,4h11a3,3 0 0 1 3,3v13h-11a3,3 0 0 1 -3,-3zM9,9h6"),
@@ -176,6 +227,8 @@ object Look {
         GUIDE("M9,6h11M9,12h11M9,18h11M4,6h0.010M4,12h0.010M4,18h0.010"),
         PLAY("M8,5l11,7l-11,7z"),
         BATTERY("M5,8h12a2,2 0 0 1 2,2v4a2,2 0 0 1 -2,2h-12a2,2 0 0 1 -2,-2v-4a2,2 0 0 1 2,-2M21.500,11v2M7,12h4"),
+        MOON("M20,14.500a8.500,8.500 0 1 1 -10.500,-10.500a7,7 0 0 0 10.500,10.500z"),
+        ALERT("M12,4l9,16h-18zM12,10v4M12,17v0.010"),
         MORE("M4,7h9M18,7h2M4,17h2M11,17h9M13,7a2.500,2.500 0 1 0 5,0a2.500,2.500 0 1 0 -5,0M6,17a2.500,2.500 0 1 0 5,0a2.500,2.500 0 1 0 -5,0"),
     }
 
@@ -205,9 +258,9 @@ object Look {
         @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
-    /** A white disc with a gradient ring and a soft shadow. */
+    /** A disc, white in light mode, with a gradient ring and a soft shadow. */
     class MicDrawable(private val ring: IntArray) : Drawable() {
-        private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CARD }
+        private val disc = Paint(Paint.ANTI_ALIAS_FLAG)
         private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val seam = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = ring[0] }
         private var radius = 0f
@@ -227,6 +280,10 @@ object Look {
         }
 
         override fun draw(canvas: Canvas) {
+            // Read each time, because light and dark can change while this is on screen.
+            val alpha = disc.alpha
+            disc.color = CARD
+            disc.alpha = alpha
             canvas.save()
             canvas.translate(bounds.exactCenterX(), bounds.exactCenterY())
             if (!ringOnly) canvas.drawCircle(0f, 0f, radius, disc)

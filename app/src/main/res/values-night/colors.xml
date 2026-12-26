@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The dark colors in Look.kt. Change both together. -->
+<resources>
+    <color name="look_background">#1E1F21</color>
+    <color name="look_card">#38393B</color>
+    <color name="look_line">#4B4D50</color>
+    <color name="look_ink">#E8EAED</color>
+    <color name="look_muted">#BDC1C6</color>
+    <color name="look_accent">#A8C8FB</color>
+    <color name="look_tint">#45526B</color>
+    <color name="look_on_accent">#062D6E</color>
+    <bool name="look_light">false</bool>
+</resources>
