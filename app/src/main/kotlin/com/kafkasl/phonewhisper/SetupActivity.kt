@@ -2,12 +2,16 @@ package com.kafkasl.phonewhisper
 
 import android.Manifest
 import android.app.Activity
+import android.app.AppOpsManager
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -34,20 +38,30 @@ import java.io.IOException
 object SetupLinks {
     const val GEMINI_KEYS = "https://aistudio.google.com/api-keys"
 
-    fun open(activity: Activity, intent: Intent) {
-        try {
-            activity.startActivity(intent)
-        } catch (_: Exception) {
-            activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+    /** Opens the first of [intents] that this phone allows. */
+    fun open(activity: Activity, vararg intents: Intent) {
+        for (intent in intents) {
+            try {
+                activity.startActivity(intent)
+                return
+            } catch (_: Exception) {
+                // Missing on this phone, or reserved for system apps. Try the next one.
+            }
         }
+        activity.startActivity(Intent(Settings.ACTION_SETTINGS))
     }
 
-    fun accessibility(ctx: Context): Intent {
-        val service = "${ctx.packageName}/${WhisperAccessibilityService::class.java.name}"
-        // Settings highlights this app's row when it understands these extras, and ignores them otherwise.
-        return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            .putExtra(":settings:fragment_args_key", service)
-            .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", service) })
+    /** Closest first: this app's own switch, Samsung's list of installed apps, then the general screen. */
+    fun accessibility(ctx: Context): Array<Intent> {
+        val service = ComponentName(ctx, WhisperAccessibilityService::class.java).flattenToString()
+        return arrayOf(
+            Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, service),
+            Intent("com.samsung.accessibility.installed_service"),
+            // Settings highlights this app's row when it understands these extras, and ignores them otherwise.
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .putExtra(":settings:fragment_args_key", service)
+                .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", service) })
+        )
     }
 
     fun appInfo(ctx: Context) =
@@ -55,6 +69,37 @@ object SetupLinks {
 
     fun allowUpdates(ctx: Context) =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+}
+
+/**
+ * Android 13 and later block accessibility for apps installed from outside a store until the person
+ * allows it on the app's info page. That option appears there only after Android has blocked the app once.
+ */
+object RestrictedSettings {
+    enum class Stage { TURN_ON, GET_BLOCKED_FIRST, ALLOW }
+
+    /** True or false when Android tells us, null when it doesn't. */
+    fun isBlocked(ctx: Context): Boolean? {
+        if (Build.VERSION.SDK_INT < 33) return false
+        return try {
+            val ops = ctx.getSystemService(AppOpsManager::class.java)
+            ops.unsafeCheckOpRawNoThrow("android:access_restricted_settings", Process.myUid(), ctx.packageName) !=
+                AppOpsManager.MODE_ALLOWED
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * [triedSwitch]: the person has been to the accessibility screen and come back with the switch still off.
+     * [triedAllow]: they have also been to the app info page since.
+     */
+    fun stage(blocked: Boolean?, triedSwitch: Boolean, triedAllow: Boolean): Stage = when {
+        blocked == false -> Stage.TURN_ON
+        blocked == true -> if (triedSwitch) Stage.ALLOW else Stage.GET_BLOCKED_FIRST
+        triedSwitch && !triedAllow -> Stage.ALLOW
+        else -> Stage.TURN_ON
+    }
 }
 
 /** Walks a new user through setup, one task per screen. Each task has a button that opens the right place. */
@@ -66,6 +111,8 @@ class SetupActivity : AppCompatActivity() {
         const val KEY_DONE = "setup_done"
         const val EXTRA_STEP = "step"
         private const val STATE_STEP = "step"
+        private const val STATE_TRIED_SWITCH = "tried_switch"
+        private const val STATE_TRIED_ALLOW = "tried_allow"
 
         fun isDone(ctx: Context) =
             ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_DONE, false)
@@ -77,11 +124,15 @@ class SetupActivity : AppCompatActivity() {
     private var askedForMic = false
     /** Turns true once the person has left for a settings screen, so coming back can move setup along. */
     private var waitingForReturn = false
+    private var triedSwitch = false
+    private var triedAllow = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val requested = savedInstanceState?.getString(STATE_STEP) ?: intent.getStringExtra(EXTRA_STEP)
         step = requested?.let { name -> Step.entries.firstOrNull { it.name == name } } ?: Step.WELCOME
+        triedSwitch = savedInstanceState?.getBoolean(STATE_TRIED_SWITCH) ?: false
+        triedAllow = savedInstanceState?.getBoolean(STATE_TRIED_ALLOW) ?: false
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         render()
     }
@@ -89,6 +140,8 @@ class SetupActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_STEP, step.name)
+        outState.putBoolean(STATE_TRIED_SWITCH, triedSwitch)
+        outState.putBoolean(STATE_TRIED_ALLOW, triedAllow)
     }
 
     override fun onResume() {
@@ -135,9 +188,9 @@ class SetupActivity : AppCompatActivity() {
         finish()
     }
 
-    private fun leaveFor(intent: Intent) {
+    private fun leaveFor(vararg intents: Intent) {
         waitingForReturn = true
-        SetupLinks.open(this, intent)
+        SetupLinks.open(this, *intents)
     }
 
     // --- Screens ---
@@ -211,13 +264,42 @@ class SetupActivity : AppCompatActivity() {
         page.addView(title("Turn on the bubble"))
         page.addView(body("Android calls this an accessibility service. It lets the bubble sit over your keyboard and type for you."))
         if (isComplete(Step.BUBBLE)) return done(page, footer)
-        page.addView(numbered(1, "Tap \"Open accessibility settings\" below."))
-        page.addView(numbered(2, "Tap \"Installed apps\", then \"Hold to Talk\"."))
-        page.addView(numbered(3, "Turn the switch on and tap \"Allow\"."))
-        page.addView(numbered(4, "Come back to this app."))
-        page.addView(note("Does it say \"Restricted setting\", or is the switch grey? That's normal for apps from outside the Play Store. Tap the button here, tap the three dots in the top corner, and tap \"Allow restricted settings\". Then do steps 1 to 4 again."))
-        page.addView(secondary("Fix \"Restricted setting\"") { leaveFor(SetupLinks.appInfo(this)) })
-        footer.addView(primary("Open accessibility settings") { leaveFor(SetupLinks.accessibility(this)) })
+        when (RestrictedSettings.stage(RestrictedSettings.isBlocked(this), triedSwitch, triedAllow)) {
+            RestrictedSettings.Stage.GET_BLOCKED_FIRST -> {
+                page.addView(note("Your phone will block this the first time. That's expected for an app from outside the Play Store, and the next screen fixes it."))
+                page.addView(numbered(1, "Tap the button below."))
+                page.addView(numbered(2, "Tap \"Hold to Talk\". If you don't see it, tap \"Installed apps\" first."))
+                page.addView(numbered(3, "When \"App was denied access\" pops up, tap \"Close\"."))
+                page.addView(numbered(4, "Come back to this app."))
+                footer.addView(primary("Open accessibility settings") { openSwitch() })
+            }
+            RestrictedSettings.Stage.ALLOW -> {
+                page.addView(note("Did your phone say \"App was denied access\"? Do this once to allow it."))
+                page.addView(numbered(1, "Tap the button below to open this app's info page."))
+                page.addView(numbered(2, "Tap the three dots in the top right corner."))
+                page.addView(numbered(3, "Tap \"Allow restricted settings\" and confirm it's you."))
+                page.addView(numbered(4, "Come back to this app."))
+                page.addView(body("No three dots? Tap \"Try the switch again\", tap \"Hold to Talk\" so the popup shows, then come back here.", muted = true, top = 16))
+                footer.addView(primary("Open app info") {
+                    triedAllow = true
+                    leaveFor(SetupLinks.appInfo(this))
+                })
+                footer.addView(quiet("Try the switch again") { openSwitch() })
+            }
+            RestrictedSettings.Stage.TURN_ON -> {
+                page.addView(numbered(1, "Tap the button below."))
+                page.addView(numbered(2, "Tap \"Hold to Talk\". If you don't see it, tap \"Installed apps\" first."))
+                page.addView(numbered(3, "Turn the switch on and tap \"Allow\"."))
+                page.addView(numbered(4, "Come back to this app."))
+                footer.addView(primary("Open accessibility settings") { openSwitch() })
+            }
+        }
+    }
+
+    private fun openSwitch() {
+        triedSwitch = true
+        triedAllow = false
+        leaveFor(*SetupLinks.accessibility(this))
     }
 
     private fun key(page: LinearLayout, footer: LinearLayout) {

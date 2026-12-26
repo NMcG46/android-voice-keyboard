@@ -1,10 +1,13 @@
 package com.kafkasl.phonewhisper
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
+import android.os.Process
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -72,14 +75,55 @@ class ScreensTest {
             a.tap(label)
             return shadowOf(a).nextStartedActivity
         }
-        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS,
-            opened(SetupActivity.Step.BUBBLE, "Open accessibility settings").action)
-        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            opened(SetupActivity.Step.BUBBLE, "Fix \"Restricted setting\"").action)
         assertEquals(SetupLinks.GEMINI_KEYS, opened(SetupActivity.Step.KEY, "Get my free key").dataString)
         val updates = opened(SetupActivity.Step.UPDATES, "Allow updates")
         assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, updates.action)
         assertEquals("package:${ctx.packageName}", updates.dataString)
+    }
+
+    private fun setBlocked(blocked: Boolean) = shadowOf(ctx.getSystemService(AppOpsManager::class.java)).setMode(
+        "android:access_restricted_settings", Process.myUid(), ctx.packageName,
+        if (blocked) AppOpsManager.MODE_ERRORED else AppOpsManager.MODE_ALLOWED)
+
+    @Test fun `bubble step walks through the restricted settings block`() {
+        setBlocked(true)
+        val controller = Robolectric.buildActivity(SetupActivity::class.java,
+            Intent(ctx, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_STEP, SetupActivity.Step.BUBBLE.name)).setup()
+        val a = controller.get()
+        fun shows(text: String) = texts(a.window.decorView).any { it.text.contains(text) }
+        fun comeBack() { controller.pause().resume(); shadowOf(Looper.getMainLooper()).idle() }
+
+        assertTrue(shows("will block this the first time"))
+        shoot(a.window.decorView, "2a-blocked-first")
+        a.tap("Open accessibility settings")
+        comeBack()
+        assertTrue(shows("Allow restricted settings"))
+        shoot(a.window.decorView, "2b-allow")
+        a.tap("Open app info")
+        val opened = shadowOf(a).peekNextStartedActivity()
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, opened.action)
+        setBlocked(false)
+        comeBack()
+        assertTrue(shows("Turn the switch on"))
+        shoot(a.window.decorView, "2c-turn-on")
+    }
+
+    @Test fun `accessibility button falls back when a phone lacks the closer screens`() {
+        shadowOf(ctx as android.app.Application).checkActivities(true)
+        shadowOf(ctx.packageManager).addResolveInfoForIntent(
+            SetupLinks.accessibility(ctx).last(), android.content.pm.ResolveInfo().apply {
+                activityInfo = android.content.pm.ActivityInfo().apply { packageName = "com.android.settings"; name = "A" }
+            })
+        val a = setup(SetupActivity.Step.WORDS)
+        SetupLinks.open(a, *SetupLinks.accessibility(a))
+        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(a).nextStartedActivity.action)
+    }
+
+    @Test fun `stage works without an answer from Android`() {
+        fun stage(switch: Boolean, allow: Boolean) = RestrictedSettings.stage(null, switch, allow)
+        assertEquals(RestrictedSettings.Stage.TURN_ON, stage(false, false))
+        assertEquals(RestrictedSettings.Stage.ALLOW, stage(true, false))
+        assertEquals(RestrictedSettings.Stage.TURN_ON, stage(true, true))
     }
 
     @Test fun `finishing setup opens a working main screen`() {
