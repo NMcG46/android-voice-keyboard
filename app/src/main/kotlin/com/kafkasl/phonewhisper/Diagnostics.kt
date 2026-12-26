@@ -20,8 +20,13 @@ import kotlin.math.abs
 
 /** Turns raw service errors into a sentence that says what to do. */
 object Problem {
-    enum class Fix { NONE, KEY, MICROPHONE }
+    enum class Fix { NONE, KEY, MICROPHONE, BACKUP }
     data class Explained(val text: String, val fix: Fix = Fix.NONE)
+
+    fun isLimit(raw: String?): Boolean {
+        val m = raw.orEmpty().lowercase()
+        return listOf("quota", "resource_exhausted", "resource exhausted", "rate limit", "429").any { it in m }
+    }
 
     fun explain(raw: String?): Explained {
         val m = raw.orEmpty().lowercase()
@@ -32,15 +37,15 @@ object Problem {
             has("api key missing") -> Explained("Your Google key isn't saved yet.", Fix.KEY)
             has("api key", "api_key", "unauthenticated", "permission denied", "permission_denied", "401", "403") ->
                 Explained("Google didn't accept your key. Paste a new one.", Fix.KEY)
-            has("quota", "resource_exhausted", "resource exhausted", "rate limit", "429") ->
-                Explained("You've hit Google's free limit for now. Wait a minute and try again.")
+            isLimit(raw) ->
+                Explained("You've reached Google's free limit for now.", Fix.BACKUP)
             has("location is not supported") -> Explained("Google doesn't offer this service where you are.")
             has("unable to resolve host", "failed to connect", "timeout", "timed out", "network", "connection reset",
                 "software caused connection abort", "unreachable") ->
-                Explained("Can't reach Google. Check your internet connection.")
+                Explained("Can't reach Google. Check your internet connection.", Fix.BACKUP)
             has("not found", "not supported") -> Explained("Google changed its speech service. Send a report so it can be fixed.")
             has("overloaded", "unavailable", "internal error", "http 5") ->
-                Explained("Google's speech service is having trouble. Try again in a minute.")
+                Explained("Google's speech service is having trouble. Try again in a minute.", Fix.BACKUP)
             m.isBlank() -> Explained("Something went wrong and Google didn't say why.")
             else -> Explained("Google's speech service said: ${Diag.redact(raw.orEmpty()).take(140)}")
         }

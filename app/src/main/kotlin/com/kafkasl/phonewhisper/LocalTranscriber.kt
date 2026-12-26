@@ -65,8 +65,8 @@ class LocalTranscriber private constructor(private val recognizer: OfflineRecogn
                 ?: return null
             val threads = 4
 
-            // Moonshine v2 (encoder + merged_decoder, no preprocess.onnx)
-            val mergedDecoder = findFile(p, "merged_decoder")
+            // Moonshine v2 (encoder + one merged decoder file, no preprocess.onnx)
+            val mergedDecoder = findFile(p, "merged")
             if (mergedDecoder != null) {
                 return OfflineRecognizerConfig(
                     modelConfig = OfflineModelConfig(

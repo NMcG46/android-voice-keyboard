@@ -55,6 +55,8 @@ class LiveTyper(private val box: TextBox, private val clock: () -> Long = System
     private var wroteAt = 0L
     private var typed = ""
 
+    /** True once this box can't be written to, so the words have to be shown somewhere else. */
+    val hasStopped get() = stopped
     val isTyping get() = typed.isNotEmpty() && !stopped
 
     fun update(words: String) {

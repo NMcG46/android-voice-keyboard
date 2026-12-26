@@ -54,7 +54,8 @@ class DictationSession internal constructor(
     private val prefs = app.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
     private val preset = ShortcutStore.defaultPreset(prefs)
-    private val onPhone = prefs.getBoolean(AppPrefs.KEY_USE_LOCAL, false)
+    /** True when this dictation stays on the phone, by choice or because Google can't be used. */
+    private var onPhone = prefs.getBoolean(AppPrefs.KEY_USE_LOCAL, false) || PhoneBackup.shouldUseNow(app)
     private val elevenLabs = AppPrefs.isElevenLabs(prefs)
     private val key = AppPrefs.activeSttApiKey(prefs)
 
@@ -194,7 +195,7 @@ class DictationSession internal constructor(
             onMain {
                 call = null
                 val text = result.text?.trim().orEmpty()
-                if (text.isNotEmpty()) clean(text) else fail(Problem.explain(result.error), canRetry = true)
+                if (text.isNotEmpty()) clean(text) else googleFailed(result.error ?: "Connection timeout")
             }
         }
         call = if (elevenLabs) {
@@ -204,12 +205,23 @@ class DictationSession internal constructor(
         }
     }
 
+    /** Lets the phone finish the job if it can, else explains. */
+    private fun googleFailed(error: String) {
+        val problem = Problem.explain(error)
+        if (Problem.isLimit(error)) PhoneBackup.googleHitLimit()
+        if (problem.fix == Problem.Fix.BACKUP && PhoneBackup.isReady(app)) {
+            Diag.log(app, "session using the phone instead: $error")
+            onPhone = true
+            transcribeOnPhone()
+        } else {
+            fail(problem, canRetry = true)
+        }
+    }
+
     private fun transcribeOnPhone() {
         thread(name = "dictation-on-phone") {
             val text = try {
-                val saved = prefs.getString(AppPrefs.KEY_LOCAL_MODEL, "").orEmpty()
-                val model = saved.ifBlank { LocalTranscriber.availableModels(app).firstOrNull().orEmpty() }
-                if (model.isEmpty()) null else LocalTranscriber.create(app, model)?.transcribe(floats(recording()))
+                PhoneBackup.load(app)?.transcribe(floats(recording()))
             } catch (e: Exception) {
                 Diag.log(app, "session on-phone error: ${e.javaClass.simpleName}")
                 null

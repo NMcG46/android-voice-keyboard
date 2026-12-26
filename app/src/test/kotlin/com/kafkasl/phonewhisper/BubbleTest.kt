@@ -106,13 +106,15 @@ class BubbleTest {
         touch(MotionEvent.ACTION_UP); idle(200)
         assertEquals("IDLE", state())
         assertTrue("Hold the bubble while you talk" in shown("feedbackView"))
+        idle(1000)
+        assertFalse(field<OrbStage>("stage").isOut)
     }
 
     @Test fun `a tap locks recording on by default`() {
         ready()
         touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP); idle(200)
         assertEquals(Diag.recent(ctx), "RECORDING", state())
-        assertEquals(View.VISIBLE, field<View>("bubbleWave").visibility)
+        assertTrue(field<OrbStage>("stage").isOut)
         assertEquals(View.VISIBLE, field<View>("panelWave").visibility)
         shootListening()
     }
@@ -123,13 +125,12 @@ class BubbleTest {
         field<java.util.concurrent.atomic.AtomicBoolean>("recordingActive").set(false)
         Thread.sleep(200)
         for (level in listOf(0f, 0.9f)) {
-            for (name in listOf("liveBarView", "dockView")) {
+            for (name in listOf("liveBarView")) {
                 val v = field<View>(name)
                 val w = if (name == "liveBarView") View.MeasureSpec.makeMeasureSpec(1092, View.MeasureSpec.EXACTLY) else 0
                 v.measure(w, 0)
                 v.layout(0, 0, v.measuredWidth, v.measuredHeight)
                 val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-                field<WaveView>("bubbleWave").level = level
                 field<WaveView>("panelWave").level = level
                 repeat(12) { bmp.eraseColor(0); v.draw(Canvas(bmp)); idle(30) }
                 File(dir, "10-$name-${if (level > 0) "loud" else "quiet"}.png").outputStream()
@@ -168,6 +169,48 @@ class BubbleTest {
             bar.draw(Canvas(bmp))
             File(dir, "9-error.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+    }
+
+    @Test fun `reaching the limit without a backup offers the download`() {
+        val m = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "googleFailed" }
+        m.isAccessible = true
+        m.invoke(service, 0L, "/tmp/none.wav", ShortcutStore.defaults().first(), "", "You exceeded your current quota")
+        idle(200)
+        val text = shown("liveBarView")
+        assertTrue(text.any { it.startsWith("You've reached Google's free limit for now. A small download") })
+        assertTrue(text.containsAll(listOf("Retry", "Get backup")))
+        texts(field<View>("liveBarView")).first { it.text == "Get backup" }.performClick()
+        assertTrue(shadowOf(service).nextStartedActivity.getBooleanExtra(PhoneBackup.EXTRA_OFFER, false))
+    }
+
+    @Test fun `the live mic draws at rest, talking and thinking`() {
+        val dir = System.getenv("SCREENSHOT_DIR")
+        for ((name, level) in listOf("rest" to 0f, "talk" to 0.9f, "think" to 0f)) {
+            val orb = OrbView(ctx)
+            orb.layout(0, 0, 276, 276)
+            orb.thinking = name == "think"
+            val bmp = Bitmap.createBitmap(276, 276, Bitmap.Config.ARGB_8888)
+            repeat(25) { orb.level = level; bmp.eraseColor(0); orb.draw(Canvas(bmp)); idle(30) }
+            assertTrue(bmp.getPixel(138, 195) ushr 24 > 200)
+            assertEquals(0, bmp.getPixel(2, 2))
+            dir?.let { File(it, "14-orb-$name.png").outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) } }
+        }
+    }
+
+    @Test fun `starting again during the glide home keeps the live mic out`() {
+        val wm = ctx.getSystemService(android.view.WindowManager::class.java)
+        val stage = OrbStage(ctx, wm, {}, {})
+        var landed = 0
+        stage.goOut(1000, 1500, 150, false, 80, 1080); idle(600)
+        assertTrue(stage.isStaying)
+        stage.goBack(1000, 1500, 150) { landed++ }
+        stage.goOut(1000, 1500, 150, false, 80, 1080); idle(1000)
+        assertTrue(stage.isStaying)
+        assertEquals(0, landed)
+        stage.goBack(1000, 1500, 150) { landed++ }; idle(1000)
+        assertFalse(stage.isOut)
+        assertEquals(1, landed)
+        stage.remove()
     }
 
     @Test fun `with no text box the words are copied`() {
