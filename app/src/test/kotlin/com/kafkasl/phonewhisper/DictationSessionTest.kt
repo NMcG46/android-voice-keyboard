@@ -69,14 +69,15 @@ class DictationSessionTest {
         shadowOf(ctx as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.method == "HEAD" -> MockResponse()
                 request.path!!.startsWith("/live") -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         when {
                             liveRejects -> webSocket.close(1007, "API key not valid.")
                             "\"setup\"" in text -> webSocket.send("""{"setupComplete":{}}""")
-                            "audioStreamEnd" in text -> webSocket.send(
+                            "activityEnd" in text -> webSocket.send(
                                 """{"serverContent":{"inputTranscription":{"text":"um see you Thursday"},"generationComplete":true}}""")
-                            else -> webSocket.send("""{"serverContent":{"interimInputTranscription":{"text":"um see"}}}""")
+                            "\"audio\"" in text -> webSocket.send("""{"serverContent":{"interimInputTranscription":{"text":"um see"}}}""")
                         }
                     }
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
@@ -104,7 +105,8 @@ class DictationSessionTest {
         waitFor("partial") { it == "partial um see" }
         s.stop()
         waitFor("final") { it == "final See you Thursday. / um see you Thursday" }
-        assertTrue(log.containsAll(listOf("listening", "loud", "working")))
+        assertTrue(log.containsAll(listOf("listening", "loud", "working", "partial See you Thursday")))
+        assertTrue(Diag.recent(ctx), Regex("After stop: words \\d+, cleanup by Google \\d+, total \\d+").containsMatchIn(Diag.recent(ctx)))
         assertTrue(released)
     }
 

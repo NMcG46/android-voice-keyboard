@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Hold to Talk</string>
     <string name="accessibility_description">Shows a mic bubble while the keyboard is open, and types what you say into the text box you are using.</string>
+    <string name="tile_label">Hold to Talk</string>
 </resources>

@@ -22,7 +22,14 @@ object GeminiLiveClient {
         "https://generativelanguage.googleapis.com/v1beta/models"
 
     private const val MAX_PRE_SETUP_CHUNKS = 240
+    /** How long to wait after the last sign of life from Google once the person has stopped. */
     private const val FINISH_TIMEOUT_MS = 2200L
+    /** The finished text is here. Google's "done" message normally follows within a few milliseconds. */
+    private const val SETTLE_MS = 250L
+    private const val MAX_VOCABULARY = 100
+
+    /** Set when Google turns down the full setup, so the next dictation uses the plainest one. */
+    @Volatile internal var plainSetup = false
 
     private val wsClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -53,10 +60,22 @@ object GeminiLiveClient {
         return if (m.startsWith("models/")) m else "models/$m"
     }
 
-    fun buildSetupJson(model: String, languageBcp47: String?): String {
+    /**
+     * With [manual], this app says when talking starts and ends. Google then never cuts a sentence at a pause,
+     * and always answers quickly at the end, even after a silence.
+     */
+    fun buildSetupJson(
+        model: String,
+        languageBcp47: String?,
+        vocabulary: List<String> = emptyList(),
+        manual: Boolean = false
+    ): String {
         val transcriptionCfg = JSONObject()
         if (!languageBcp47.isNullOrBlank()) {
             transcriptionCfg.put("languageCodes", JSONArray().put(languageBcp47))
+        }
+        if (vocabulary.isNotEmpty()) {
+            transcriptionCfg.put("customVocabulary", JSONArray(vocabulary.take(MAX_VOCABULARY)))
         }
         val setup = JSONObject().apply {
             put("model", normalizeModel(model))
@@ -64,6 +83,10 @@ object GeminiLiveClient {
                 put("responseModalities", JSONArray().put("TEXT"))
             })
             put("inputAudioTranscription", transcriptionCfg)
+            if (manual) {
+                put("realtimeInputConfig", JSONObject()
+                    .put("automaticActivityDetection", JSONObject().put("disabled", true)))
+            }
         }
         return JSONObject().put("setup", setup).toString()
     }
@@ -84,6 +107,31 @@ object GeminiLiveClient {
         JSONObject()
             .put("realtimeInput", JSONObject().put("audioStreamEnd", true))
             .toString()
+
+    fun buildActivityJson(start: Boolean): String =
+        JSONObject()
+            .put("realtimeInput", JSONObject().put(if (start) "activityStart" else "activityEnd", JSONObject()))
+            .toString()
+
+    private fun wordsOf(text: String) = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    private fun plain(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
+    private fun startsWith(words: List<String>, start: List<String>) =
+        words.size >= start.size && start.indices.all { plain(words[it]) == plain(start[it]) }
+
+    /**
+     * The part of [interim] that comes after [committed]. Google sometimes repeats the finished words in its
+     * running guess, either all of them or just the last few.
+     */
+    internal fun newWords(committed: String, interim: String): String {
+        val done = wordsOf(committed)
+        val guess = wordsOf(interim)
+        if (done.isEmpty()) return interim.trim()
+        if (startsWith(guess, done)) return guess.drop(done.size).joinToString(" ")
+        for (n in minOf(5, done.size, guess.size) downTo 2) {
+            if (startsWith(guess, done.takeLast(n))) return guess.drop(n).joinToString(" ")
+        }
+        return interim.trim()
+    }
 
     fun parseServerMessage(json: String): List<ServerEvent> {
         val events = mutableListOf<ServerEvent>()
@@ -148,12 +196,17 @@ object GeminiLiveClient {
     class LiveSession internal constructor(
         private val model: String,
         private val languageBcp47: String?,
+        private val vocabulary: List<String>,
         private val listener: StreamListener
     ) : LiveStreamSession {
         private var ws: WebSocket? = null
         private val pendingChunks = ArrayDeque<String>()
         private val committedSegments = mutableListOf<String>()
         private var interimText: String = ""
+        /** The last guess, kept after the finished text arrives in case that text stops short. */
+        private var lastInterim = ""
+        private val manual = !plainSetup
+        private var finalAfterStop = false
         private var setupComplete = false
         private var finishRequested = false
         private var streamEndSent = false
@@ -169,7 +222,10 @@ object GeminiLiveClient {
                 webSocket.close(1000, "cancelled")
                 return
             }
-            webSocket.send(buildSetupJson(model, languageBcp47))
+            webSocket.send(
+                if (manual) buildSetupJson(model, languageBcp47, vocabulary, manual = true)
+                else buildSetupJson(model, languageBcp47)
+            )
         }
 
         @Synchronized
@@ -188,11 +244,14 @@ object GeminiLiveClient {
         override fun finish() {
             if (terminated.get() || finishRequested) return
             finishRequested = true
-            if (setupComplete && !streamEndSent) {
-                streamEndSent = true
-                ws?.send(buildAudioStreamEndJson())
-            }
+            if (setupComplete) sendEnd()
             scheduleFinishTimeout()
+        }
+
+        private fun sendEnd() {
+            if (streamEndSent) return
+            streamEndSent = true
+            ws?.send(if (manual) buildActivityJson(start = false) else buildAudioStreamEndJson())
         }
 
         override fun cancel() {
@@ -212,12 +271,15 @@ object GeminiLiveClient {
         @Synchronized
         fun currentFullText(): String {
             val c = currentCommittedText()
-            val i = interimText.trim()
-            return when {
-                c.isEmpty() -> i
-                i.isEmpty() -> c
-                else -> "$c $i"
+            val i = newWords(c, interimText)
+            if (c.isNotEmpty() && i.isEmpty()) {
+                val guess = wordsOf(lastInterim)
+                val done = wordsOf(c)
+                return if (guess.size >= done.size + 2 && startsWith(guess, done)) {
+                    "$c ${guess.drop(done.size).joinToString(" ")}"
+                } else c
             }
+            return "$c $i".trim()
         }
 
         internal fun onServerText(raw: String) {
@@ -234,25 +296,33 @@ object GeminiLiveClient {
                     when (ev) {
                         is ServerEvent.SetupComplete -> {
                             setupComplete = true
+                            if (manual) ws?.send(buildActivityJson(start = true))
                             while (pendingChunks.isNotEmpty()) {
                                 ws?.send(pendingChunks.removeFirst())
                             }
-                            if (finishRequested && !streamEndSent) {
-                                streamEndSent = true
-                                ws?.send(buildAudioStreamEndJson())
+                            if (finishRequested) {
+                                sendEnd()
                                 scheduleFinishTimeout()
                             }
                             readyCallback = true
                         }
-                        is ServerEvent.Interim -> {
+                        is ServerEvent.Interim -> if (!finalAfterStop) {
                             interimText = ev.text
-                            updatePair = currentCommittedText() to interimText
+                            lastInterim = ev.text
+                            val committed = currentCommittedText()
+                            updatePair = committed to newWords(committed, interimText)
+                            // Google is still catching up, so give it longer.
+                            if (streamEndSent) scheduleFinishTimeout()
                         }
                         is ServerEvent.FinalSegment -> {
                             val clean = ev.text.trim()
                             if (clean.isNotEmpty()) committedSegments.add(clean)
                             interimText = ""
                             updatePair = currentCommittedText() to ""
+                            if (streamEndSent) {
+                                finalAfterStop = manual
+                                scheduleFinishTimeout(if (manual) SETTLE_MS else FINISH_TIMEOUT_MS)
+                            }
                         }
                         is ServerEvent.GenerationComplete -> {
                             if (finishRequested && terminated.compareAndSet(false, true)) {
@@ -304,6 +374,8 @@ object GeminiLiveClient {
                 finishTimer = null
                 partial = currentFullText()
                 ws = null
+                // Anything but a key problem this early means Google didn't like the setup itself.
+                if (manual && !setupComplete && code == 1007 && Problem.explain(reason).fix == Problem.Fix.NONE) plainSetup = true
                 if (finishRequested && (partial.isNotEmpty() || code == 1000)) {
                     finishText = partial
                 } else {
@@ -314,7 +386,7 @@ object GeminiLiveClient {
             else if (errorMsg != null) listener.onError(errorMsg!!, partial)
         }
 
-        private fun scheduleFinishTimeout() {
+        private fun scheduleFinishTimeout(afterMs: Long = FINISH_TIMEOUT_MS) {
             finishTimer?.cancel(false)
             finishTimer = scheduler.schedule({
                 if (!terminated.compareAndSet(false, true)) return@schedule
@@ -325,7 +397,7 @@ object GeminiLiveClient {
                     ws = null
                 }
                 listener.onFinalized(finalStr)
-            }, FINISH_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            }, afterMs, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -333,9 +405,10 @@ object GeminiLiveClient {
         apiKey: String,
         model: String,
         languageBcp47: String?,
-        listener: StreamListener
+        listener: StreamListener,
+        vocabulary: List<String> = emptyList()
     ): LiveSession {
-        val session = LiveSession(model, languageBcp47, listener)
+        val session = LiveSession(model, languageBcp47, vocabulary, listener)
         val request = Request.Builder()
             .url("$wsEndpoint?key=$apiKey")
             .build()

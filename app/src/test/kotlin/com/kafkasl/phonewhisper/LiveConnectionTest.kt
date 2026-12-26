@@ -53,9 +53,9 @@ class LiveConnectionTest {
         serve { ws, text ->
             when {
                 "\"setup\"" in text -> ws.send("""{"setupComplete":{}}""")
-                "audioStreamEnd" in text -> ws.send(
+                "activityEnd" in text -> ws.send(
                     """{"serverContent":{"inputTranscription":{"text":"See you Thursday."},"generationComplete":true}}""")
-                "audio/pcm" in text -> ws.send("""{"serverContent":{"interimInputTranscription":{"text":"See you"}}}""")
+                "\"audio\"" in text -> ws.send("""{"serverContent":{"interimInputTranscription":{"text":"See you"}}}""")
             }
         }
         val result = CompletableFuture<String>()
@@ -67,5 +67,60 @@ class LiveConnectionTest {
         session.sendPcm(ByteArray(3200), 3200)
         session.finish()
         assertEquals("See you Thursday.", result.get(5, TimeUnit.SECONDS))
+    }
+
+    private fun dictate(vararg afterStop: String): Pair<String, Long> {
+        val seen = java.util.Collections.synchronizedList(mutableListOf<String>())
+        serve { ws, text ->
+            seen += text
+            when {
+                "\"setup\"" in text -> ws.send("""{"setupComplete":{}}""")
+                "activityEnd" in text -> afterStop.forEach { ws.send("""{"serverContent":$it}""") }
+                "\"audio\"" in text -> ws.send("""{"serverContent":{"interimInputTranscription":{"text":"front left this is the message"}}}""")
+            }
+        }
+        val heard = CompletableFuture<Unit>()
+        val result = CompletableFuture<String>()
+        val session = GeminiLiveClient.startStream("k", "m", null, object : StreamListener {
+            override fun onTranscriptUpdate(committed: String, interim: String) { heard.complete(Unit) }
+            override fun onFinalized(fullText: String) { result.complete(fullText) }
+            override fun onError(message: String, partialCommitted: String) { result.complete("error: $message") }
+        }, listOf("Acme"))
+        session.sendPcm(ByteArray(3200), 3200)
+        heard.get(5, TimeUnit.SECONDS)
+        val stopped = System.nanoTime()
+        session.finish()
+        val text = result.get(5, TimeUnit.SECONDS)
+        assertTrue("Acme" in seen[0] && "\"disabled\":true" in seen[0])
+        assertTrue("activityStart" in seen[1])
+        return text to (System.nanoTime() - stopped) / 1_000_000
+    }
+
+    @Test fun `finished text doesn't wait for a done message that never comes`() {
+        val (text, ms) = dictate("""{"inputTranscription":{"text":"Front left, this is the message."}}""")
+        assertEquals("Front left, this is the message.", text)
+        assertTrue("$ms ms", ms < 1500)
+    }
+
+    @Test fun `finished text that stops at a pause is completed from the live words`() {
+        val (text, _) = dictate("""{"inputTranscription":{"text":"Front left"},"generationComplete":true}""")
+        assertEquals("Front left this is the message", text)
+    }
+
+    @Test fun `a refused setup makes the next dictation use the plain one`() {
+        try {
+            serve { ws, _ -> ws.close(1007, "Unknown name \"customVocabulary\"") }
+            SelfCheck.checkLive("k", "m", timeoutSec = 5)
+            assertTrue(GeminiLiveClient.plainSetup)
+        } finally {
+            GeminiLiveClient.plainSetup = false
+        }
+    }
+
+    @Test fun `repeated words in the running guess are dropped`() {
+        assertEquals("see you soon", GeminiLiveClient.newWords("", "see you soon"))
+        assertEquals("see you soon", GeminiLiveClient.newWords("Hi Sam.", "hi Sam see you soon"))
+        assertEquals("maybe later", GeminiLiveClient.newWords("I can come by today.", "by today maybe later"))
+        assertEquals("today works", GeminiLiveClient.newWords("I can come by today.", "today works"))
     }
 }

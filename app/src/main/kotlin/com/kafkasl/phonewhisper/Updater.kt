@@ -32,18 +32,21 @@ object Updater {
     private const val TAG = "Updater"
     private const val PREFS = "updater"
     private const val KEY_LAST_CHECK = "last_check"
-    private const val KEY_SEEN_VERSION = "seen_version"
-    private const val CHECK_EVERY_MS = 60 * 60 * 1000L
-    private const val KEY_NOTIFIED = "notified"
+    private const val KEY_TRIED = "tried"
+    private const val KEY_TRIED_AT = "tried_at"
+    /** The file is tiny, and this only runs while the phone is awake. */
+    private const val CHECK_EVERY_MS = 15 * 60 * 1000L
+    private const val TRY_AGAIN_MS = 6 * 60 * 60 * 1000L
+    private const val KEY_NOTIFIED = "notified_version"
     private const val INSTALL_TIMEOUT_MS = 90_000L
-    private const val CHANNEL = "updates"
+    private const val CHANNEL = "updates_quiet"
     private const val NOTIFICATION = 1
     const val EXTRA_INSTALL = "install_update"
     const val ACTION_STATUS = "com.kafkasl.phonewhisper.UPDATE_STATUS"
 
     data class Release(val versionCode: Int, val apkUrl: String, val sha256: String)
 
-    private var busy = false
+    @Volatile private var busy = false
     private val waiting = mutableListOf<(Boolean) -> Unit>()
     /** Replaced in tests. */
     internal var updateUrl = BuildConfig.UPDATE_URL
@@ -61,7 +64,7 @@ object Updater {
             Stage.IDLE -> "Updates install by themselves. Tap to check now."
             Stage.CHECKING -> "Checking for updates..."
             Stage.DOWNLOADING -> "Downloading version $versionName: $percent%"
-            Stage.READY -> "Version $versionName is ready to install"
+            Stage.READY -> "Version $versionName installs by itself once you leave the app. Tap to install it now."
             Stage.INSTALLING -> "Installing version $versionName. The app will close when it's done."
             Stage.CONFIRM -> "Your phone wants you to confirm version $versionName"
             Stage.FAILED -> message
@@ -93,8 +96,6 @@ object Updater {
         ?.filter { it.name.matches(Regex("update-\\d+\\.apk")) }
         ?.filter { it.name.removePrefix("update-").removeSuffix(".apk").toInt() > BuildConfig.VERSION_CODE }
         ?.maxByOrNull { it.name.removePrefix("update-").removeSuffix(".apk").toInt() }
-
-    fun hasDownloaded(ctx: Context) = readyApk(ctx) != null
 
     fun checkIfDue(ctx: Context) {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -128,7 +129,6 @@ object Updater {
                     if (!confirming) {
                         confirmIntent = null
                         set(app, State(Stage.READY, release.versionCode))
-                        notifyReady(app)
                     }
                 } else {
                     clearOld(app)
@@ -196,14 +196,6 @@ object Updater {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** True once after each successful update, so the app can say that it happened. */
-    fun justUpdated(ctx: Context): Boolean {
-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val before = prefs.getInt(KEY_SEEN_VERSION, BuildConfig.VERSION_CODE)
-        prefs.edit().putInt(KEY_SEEN_VERSION, BuildConfig.VERSION_CODE).apply()
-        return before < BuildConfig.VERSION_CODE
-    }
-
     private fun clearOld(ctx: Context) {
         ctx.cacheDir.listFiles()?.filter { it.name.startsWith("update") }?.forEach { it.delete() }
     }
@@ -238,6 +230,21 @@ object Updater {
             confirmIntent = null
             set(screen, State(Stage.FAILED, state.version, message = "Your phone wouldn't open the installer. Tap to try again."))
         }
+    }
+
+    /**
+     * Installs a downloaded update with nothing on screen. Android allows that for an app that updates itself.
+     * When it refuses, this waits hours before trying the same version again.
+     */
+    fun installQuietly(ctx: Context) {
+        val apk = readyApk(ctx) ?: return
+        if (visibleScreen != null || confirmIntent != null || state.stage == Stage.INSTALLING || busy) return
+        val version = versionOf(apk)
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (prefs.getInt(KEY_TRIED, 0) == version && now - prefs.getLong(KEY_TRIED_AT, 0L) in 0 until TRY_AGAIN_MS) return
+        prefs.edit().putInt(KEY_TRIED, version).putLong(KEY_TRIED_AT, now).commit()
+        install(ctx)
     }
 
     /** Hands the downloaded APK to Android. The app closes when the install succeeds. */
@@ -296,13 +303,14 @@ object Updater {
             confirmIntent = confirm
             set(ctx, State(Stage.CONFIRM, version))
             val screen = visibleScreen
-            if (screen != null) openConfirmation(screen, confirm) else notifyReady(ctx)
+            if (screen != null) openConfirmation(screen, confirm) else notifyStuck(ctx)
             return
         }
         confirmIntent = null
         if (status == PackageInstaller.STATUS_SUCCESS) set(ctx, State(Stage.CURRENT))
         else set(ctx, State(Stage.FAILED, version,
             message = installProblem(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))))
+        if (status != PackageInstaller.STATUS_SUCCESS) notifyStuck(ctx)
     }
 
     internal fun installProblem(status: Int, detail: String?): String = when (status) {
@@ -317,30 +325,22 @@ object Updater {
 
     private fun versionOf(apk: File) = apk.name.removePrefix("update-").removeSuffix(".apk").toInt()
 
-    /** Tells the person an update is waiting, unless they are already looking at the app. */
-    private fun notifyReady(ctx: Context) {
+    /** One silent notice for each version that can't go in by itself. Otherwise updates would stop unnoticed. */
+    private fun notifyStuck(ctx: Context) {
         if (visibleScreen != null) return
-        // Once for each version and stage, so hourly checks don't nag.
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val news = "${state.stage} ${state.version}"
-        if (prefs.getString(KEY_NOTIFIED, null) == news) return
-        prefs.edit().putString(KEY_NOTIFIED, news).apply()
-        notify(ctx, "Update available", "Version ${state.versionName} is ready. Tap to install.", install = true)
-    }
-
-    internal fun notifyUpdated(ctx: Context) =
-        notify(ctx, "Hold to Talk is updated", "You now have version ${BuildConfig.VERSION_NAME}.", install = false)
-
-    private fun notify(ctx: Context, title: String, text: String, install: Boolean) {
+        if (prefs.getInt(KEY_NOTIFIED, 0) == state.version) return
+        prefs.edit().putInt(KEY_NOTIFIED, state.version).apply()
         val manager = ctx.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_HIGH))
+        manager.deleteNotificationChannel("updates")
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Updates that need a tap", NotificationManager.IMPORTANCE_LOW))
         val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra(EXTRA_INSTALL, install)
-        val tap = PendingIntent.getActivity(ctx, if (install) 1 else 0, open,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        // Android drops this quietly when notifications aren't allowed. The bubble and the app still show it.
+            .putExtra(EXTRA_INSTALL, state.stage == Stage.CONFIRM)
+        val tap = PendingIntent.getActivity(ctx, 1, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // Android drops this quietly when notifications aren't allowed. The bubble says it instead.
         manager.notify(NOTIFICATION, Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle(title).setContentText(text).setContentIntent(tap).setAutoCancel(true).build())
+            .setContentTitle("Hold to Talk needs one tap to update").setContentText("Tap to install version ${state.versionName}.")
+            .setContentIntent(tap).setAutoCancel(true).build())
     }
 
     fun clearNotification(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
@@ -355,7 +355,9 @@ object Updater {
 /** Hears Android's install results, and hears when this app has just been replaced by a newer version. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Updater.notifyUpdated(ctx)
-        else Updater.onInstallResult(ctx.applicationContext, intent)
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            Diag.log(ctx, "updated to ${BuildConfig.VERSION_NAME}")
+            Updater.clearNotification(ctx)
+        } else Updater.onInstallResult(ctx.applicationContext, intent)
     }
 }

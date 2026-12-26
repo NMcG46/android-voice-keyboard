@@ -43,7 +43,7 @@ android {
     @Suppress("DEPRECATION")
     kotlinOptions { jvmTarget = "17" }
 
-    testOptions { targetSdk = 34; unitTests { isIncludeAndroidResources = true } }
+    testOptions { targetSdk = 35; unitTests { isIncludeAndroidResources = true } }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
 

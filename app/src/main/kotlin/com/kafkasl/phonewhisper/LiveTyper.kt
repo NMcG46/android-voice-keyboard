@@ -13,9 +13,13 @@ interface TextBox {
 }
 
 /** The box in another app, reached through accessibility. */
-class NodeTextBox(private val node: AccessibilityNodeInfo) : TextBox {
+class NodeTextBox(
+    private var node: AccessibilityNodeInfo,
+    /** Finds the box again when the app has rebuilt its screen, which some do on every change. */
+    private val findAgain: () -> AccessibilityNodeInfo? = { null }
+) : TextBox {
     override fun read(): TextBox.Content? {
-        if (!node.refresh()) return null
+        if (!node.refresh()) node = findAgain() ?: return null
         if (node.isShowingHintText) return TextBox.Content("", 0, 0)
         val text = node.text?.toString() ?: return null
         val start = node.textSelectionStart.takeIf { it in 0..text.length } ?: text.length
@@ -49,10 +53,10 @@ class LiveTyper(private val box: TextBox, private val clock: () -> Long = System
     private val before = start?.run { text.substring(0, selectionStart) }.orEmpty()
     private val after = start?.run { text.substring(selectionEnd) }.orEmpty()
     private var stopped = start == null
-    /** What the box should hold now, and what it held one step ago, for apps that apply changes late. */
+    /** What the box should hold now, and what it held lately, for apps that apply changes late. */
     private var expected = start?.text.orEmpty()
-    private var previous = expected
-    private var wroteAt = 0L
+    private val replaced = ArrayDeque<Pair<String, Long>>()
+    private var strangeSince: Long? = null
     private var typed = ""
 
     /** True once this box can't be written to, so the words have to be shown somewhere else. */
@@ -63,7 +67,14 @@ class LiveTyper(private val box: TextBox, private val clock: () -> Long = System
         if (stopped || words.isBlank()) return
         val piece = Cleanup.withLeadingSpace(before, before.length, words.trim())
         if (piece == typed) return
-        if (!untouched(box.read()?.text) || !put(piece)) stopped = true
+        if (untouched(box.read()?.text)) {
+            strangeSince = null
+            if (!put(piece)) stopped = true
+            return
+        }
+        // Apps can be slow to show a change. Leave the box alone meanwhile, and give up only if it stays different.
+        val since = strangeSince ?: clock().also { strangeSince = it }
+        if (clock() - since >= GIVE_UP_MS) stopped = true
     }
 
     /** Leaves [text] in the box in place of the live words. */
@@ -95,17 +106,26 @@ class LiveTyper(private val box: TextBox, private val clock: () -> Long = System
     private fun put(piece: String): Boolean {
         val whole = before + piece + after
         if (!box.write(whole, before.length + piece.length)) return false
-        previous = expected
+        replaced.addLast(expected to clock())
+        while (replaced.size > 20) replaced.removeFirst()
         expected = whole
         typed = piece
-        wroteAt = clock()
         return true
     }
 
-    private fun untouched(now: String?) = now != null && (same(now, expected) || (clock() - wroteAt < SETTLE_MS && same(now, previous)))
+    private fun untouched(now: String?): Boolean {
+        if (now == null) return false
+        if (same(now, expected)) return true
+        // A box that is back to how it began has probably been sent, so that only counts for a moment.
+        return replaced.any { (text, at) ->
+            same(now, text) && clock() - at < if (text == start?.text) SETTLE_MS else LATE_MS
+        }
+    }
 
     private companion object {
         const val SETTLE_MS = 500L
+        const val LATE_MS = 1500L
+        const val GIVE_UP_MS = 1200L
     }
 
     /** Some apps trim the ends or swap ordinary spaces for special ones. */

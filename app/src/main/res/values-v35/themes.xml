@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keeps the app's screens clear of the status and navigation bars. -->
+    <style name="Theme.PhoneWhisper" parent="Base.Theme.PhoneWhisper">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

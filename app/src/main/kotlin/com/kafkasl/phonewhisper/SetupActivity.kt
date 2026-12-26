@@ -247,7 +247,7 @@ class SetupActivity : AppCompatActivity() {
 
     private fun welcome(page: LinearLayout, footer: LinearLayout) {
         page.addView(title("Talk instead of typing"))
-        page.addView(body("A mic bubble appears next to your keyboard in any app."))
+        page.addView(body("A mic bubble appears next to your keyboard in any app, and hides when the keyboard closes."))
         page.addView(numbered(1, "Hold the bubble and talk."))
         page.addView(numbered(2, "Let go."))
         page.addView(numbered(3, "Your message appears in the text box, cleaned up. You press Send."))
@@ -361,12 +361,12 @@ class SetupActivity : AppCompatActivity() {
 
     private fun updates(page: LinearLayout, footer: LinearLayout) {
         page.addView(title("Turn on automatic updates"))
-        page.addView(body("New versions download and install by themselves when your screen is off. You won't need to visit a website again."))
+        page.addView(body("New versions download and install by themselves in the background. You won't need to visit a website again."))
         if (isComplete(Step.UPDATES)) return done(page, footer)
         page.addView(numbered(1, "Tap the button below."))
         page.addView(numbered(2, "Turn on \"Allow from this source\"."))
         page.addView(numbered(3, "Come back to this app."))
-        page.addView(body("If your phone ever wants you to confirm an update, the app shows an Install button next to your keyboard.", muted = true, top = 16))
+        page.addView(body("You only hear about an update if your phone insists on a tap.", muted = true, top = 16))
         footer.addView(primary("Allow updates") { leaveFor(SetupLinks.allowUpdates(this)) })
         footer.addView(quiet("Skip for now") { next() })
     }

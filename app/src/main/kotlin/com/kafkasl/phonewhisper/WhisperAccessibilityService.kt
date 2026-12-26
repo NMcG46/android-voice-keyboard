@@ -17,8 +17,10 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
@@ -62,7 +64,9 @@ class WhisperAccessibilityService : AccessibilityService() {
         private const val TOOLBAR_OFFSET_DP = 1
         /** Marks the panel while it fades away, so news arriving meanwhile brings it back. */
         private const val LEAVING = "leaving"
-        private const val LIVE_TYPING_MS = 150L
+        /** The shortest time between two changes to the message box. */
+        private const val LIVE_TYPING_MS = 80L
+        private const val UPDATE_TICK_MS = 60_000L
         private const val IDLE_ALPHA = 0.6f
         private const val LONG_PRESS_MS = 280L
 
@@ -133,6 +137,8 @@ class WhisperAccessibilityService : AccessibilityService() {
     private var streamFailedDuringRecording = false
     private var streamQuotaExceeded = false
     private var liveTyper: LiveTyper? = null
+    private var timings = Timings()
+    private var nextLiveWrite = 0L
     /** True when this dictation stays on the phone, by choice or because Google can't be used. */
     private var onPhone = false
     private var phoneNote: String? = null
@@ -160,14 +166,26 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     private val refreshDock = Runnable { updateDockForKeyboard() }
 
-    /** Installs a downloaded update once the screen is off, so it never interrupts typing. */
+    /** Keeps the app up to date without anyone noticing. Costs next to nothing, and pauses while the phone sleeps. */
+    private val updateTicker = object : Runnable {
+        override fun run() {
+            Updater.checkIfDue(this@WhisperAccessibilityService)
+            installWhenQuiet()
+            handler.postDelayed(this, UPDATE_TICK_MS)
+        }
+    }
+
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (state == State.IDLE && Updater.confirmIntent == null &&
-                Updater.hasDownloaded(this@WhisperAccessibilityService)) {
-                Updater.install(this@WhisperAccessibilityService)
-            }
+            installWhenQuiet()
         }
+    }
+
+    /** An update restarts this app, so it waits until nobody is typing, dictating or looking at it. */
+    private fun installWhenQuiet() {
+        val typing = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        if (state != State.IDLE || typing || feedbackView?.visibility == View.VISIBLE || PhoneBackup.downloading) return
+        Updater.installQuietly(this)
     }
 
     // Rolling recent dictation history (in-memory per app package)
@@ -209,8 +227,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
         scheduleDockRefresh()
         if (prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)) thread { initLocalModel() }
-        Updater.checkIfDue(this)
-        if (Updater.justUpdated(this)) showFeedback("Hold to Talk updated to ${BuildConfig.VERSION_NAME}", durationMs = 4000L)
+        handler.postDelayed(updateTicker, 5_000L)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = scheduleDockRefresh()
@@ -240,7 +257,9 @@ class WhisperAccessibilityService : AccessibilityService() {
             dockView?.getChildAt(0)?.let(::popIn)
             Updater.checkIfDue(this)
         }
-        if (ime != null && Updater.confirmIntent != null && !updateOffered) {
+        // The usual notice can't show when notifications are off.
+        val muted = !getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+        if (ime != null && muted && Updater.confirmIntent != null && !updateOffered) {
             updateOffered = true
             showFeedback("Version ${Updater.state.versionName} is ready", actionLabel = "Install", durationMs = 8000L) {
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -250,6 +269,14 @@ class WhisperAccessibilityService : AccessibilityService() {
     }
 
     fun refreshBubble() = scheduleDockRefresh()
+
+    val isListening get() = state == State.RECORDING
+
+    /** The Quick Settings button. The panel closes first, so the app underneath is the one that gets the words. */
+    fun onTile() {
+        if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        handler.postDelayed({ onMicTap() }, if (state == State.IDLE) 450L else 0L)
+    }
 
     private fun placeDock() {
         val dock = dockView ?: return
@@ -979,8 +1006,10 @@ class WhisperAccessibilityService : AccessibilityService() {
         val button = micButton ?: return
         val size = (BTN_DP * dp).toInt()
         val at = IntArray(2).also(button::getLocationOnScreen)
-        val x = at[0] + size / 2
-        val y = at[1] + size / 2
+        // With no bubble showing, the mic comes from the top edge, where the Quick Settings button was.
+        val hidden = dockView?.visibility != View.VISIBLE
+        val x = if (hidden) screenW / 2 else at[0] + size / 2
+        val y = if (hidden) -size else at[1] + size / 2
         when (state) {
             State.RECORDING -> if (!stage.isStaying) {
                 stage.goOut(x, y, size, edgeLeft, statusBarHeight() + (2 * dp).toInt(), screenW)
@@ -1089,11 +1118,18 @@ class WhisperAccessibilityService : AccessibilityService() {
         val gen = sessionGen.incrementAndGet()
         targetPackage = findFocusedEditableNode()?.packageName?.toString() ?: activeAppPackage()
         Diag.log(this, "start in $targetPackage, keyboard ${if (imeTop > 0) "up" else "not up"}")
+        timings = Timings()
+        nextLiveWrite = 0L
         audioPeak = 0
         partialCount = 0
         liveWords = ""
         liveTyper = if (DictationPrefs.liveTyping(prefs())) {
-            findFocusedEditableNode()?.takeIf { it.isEditable && !it.isPassword }?.let { LiveTyper(NodeTextBox(it)) }
+            findFocusedEditableNode()?.takeIf { it.isEditable && !it.isPassword }?.let { box ->
+                val app = box.packageName
+                LiveTyper(NodeTextBox(box) {
+                    findFocusedEditableNode()?.takeIf { it.isEditable && !it.isPassword && it.packageName == app }
+                })
+            }
         } else null
         lastInserted = null
         activePreset = preset
@@ -1173,11 +1209,11 @@ class WhisperAccessibilityService : AccessibilityService() {
                 interim = ""
             )
             val streamListener = object : StreamListener {
-                override fun onReady() =
-                    Diag.log(this@WhisperAccessibilityService, "speech service ready after ${System.currentTimeMillis() - recordingStartMs} ms")
+                override fun onReady() = timings.mark(Timings.Step.READY)
 
                 override fun onTranscriptUpdate(committed: String, interim: String) {
                     if (gen != sessionGen.get()) return
+                    timings.words()
                     latestCommittedText = committed
                     latestInterimText = interim
                     val draft = listOf(committed.trim(), interim.trim())
@@ -1263,9 +1299,11 @@ class WhisperAccessibilityService : AccessibilityService() {
                     apiKey = sttKey,
                     model = AppPrefs.streamingModel(prefs()),
                     languageBcp47 = preset.toBcp47(),
-                    listener = streamListener
+                    listener = streamListener,
+                    vocabulary = DictationPrefs.words(prefs()).map { it.canonical }
                 )
             }
+            if (preset.postProcess) PostProcessor.warmUp(AppPrefs.cleanupBaseUrl(prefs()))
         } else {
             updateLiveBar(
                 visible = true,
@@ -1291,6 +1329,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             while (recordingActive.get() && gen == sessionGen.get()) {
                 val n = try { recorder.read(buf, 0, buf.size) } catch (_: Exception) { -1 }
                 if (n > 0) {
+                    timings.mark(Timings.Step.MIC)
                     diskRecorder.write(buf, 0, n)
                     audioPeak = maxOf(audioPeak, SelfCheck.peakOf(buf, n))
                     val loudness = WaveView.levelOf(buf, 0, n)
@@ -1308,6 +1347,7 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     private fun stopRecordingAndFinalize() {
         val gen = sessionGen.get()
+        timings.mark(Timings.Step.STOP)
         recordingActive.set(false)
         handler.removeCallbacks(timerTicker)
 
@@ -1511,6 +1551,7 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     private fun onStage1Complete(gen: Long, rawText: String, preset: ShortcutPreset, wavPath: String?) {
         liveSession = null
+        timings.mark(Timings.Step.WORDS)
         val durationSec = wavRecorder?.durationSeconds()
             ?: ((System.currentTimeMillis() - recordingStartMs) / 1000L).toInt().coerceAtLeast(1)
 
@@ -1524,13 +1565,20 @@ class WhisperAccessibilityService : AccessibilityService() {
         val offlineText = Cleanup.offline(rawText, words)
         val cleanupKey = AppPrefs.effectiveCleanupApiKey(prefs())
         // On-phone mode keeps everything on the phone, cleanup included.
-        if (cleanupKey.isBlank() || onPhone) {
+        val style = DictationPrefs.style(prefs())
+        if (cleanupKey.isBlank() || onPhone ||
+            activeContext == null && Cleanup.isAlreadyClean(rawText, offlineText, style, preset.languageCode)) {
             saveClipRecord(wavPath, durationSec, preset, rawText, offlineText, RecordingStore.STATUS_COMPLETED)
             finishAndInject(offlineText, rawTextForUndo = rawText.takeIf { it != offlineText },
                 badge = preset.badge, polished = true)
             return
         }
         pendingRaw = rawText
+        // Show the quick tidy-up at once. The finished version takes its place a moment later.
+        handler.removeCallbacks(typeLive)
+        liveWords = ""
+        liveTyper?.update(offlineText)
+        timings.cleanedByGoogle()
 
         updateLiveBar(
             visible = true,
@@ -1542,7 +1590,7 @@ class WhisperAccessibilityService : AccessibilityService() {
 
         activeCleanupCall = PostProcessor.process(
             rawText = rawText,
-            prompt = Cleanup.prompt(AppPrefs.cleanupPrompt(prefs()), words, DictationPrefs.style(prefs())),
+            prompt = Cleanup.prompt(AppPrefs.cleanupPrompt(prefs()), words, style),
             apiKey = cleanupKey,
             baseUrl = AppPrefs.cleanupBaseUrl(prefs()),
             model = AppPrefs.cleanupModel(prefs()),
@@ -1594,6 +1642,8 @@ class WhisperAccessibilityService : AccessibilityService() {
         updateDockVisuals()
         updateLiveBar(visible = false)
 
+        timings.mark(Timings.Step.DONE)
+        Diag.log(this, timings.summary())
         val msg = customFeedback ?: phoneNote ?: "Inserted"
         phoneNote = null
         injectText(text, feedback = msg, allowUndoRaw = rawTextForUndo != null)
@@ -1836,20 +1886,28 @@ class WhisperAccessibilityService : AccessibilityService() {
         return (app?.root ?: rootInActiveWindow)?.packageName?.toString().orEmpty()
     }
 
-    /** Words heard so far. Written to the box a few times a second at most, which keeps other apps smooth. */
+    /** Words heard so far. They go into the box right away, unless the last change was only just made. */
     private fun onLiveWords(words: String) {
         if (partialCount++ == 0) {
-            Diag.log(this, "first live words after ${System.currentTimeMillis() - recordingStartMs} ms, box ${if (liveTyper == null) "not available" else "ready"}")
+            Diag.log(this, "live words started, box ${if (liveTyper == null) "not available" else "ready"}")
         }
         val waiting = liveWords.isNotEmpty()
         liveWords = words
-        if (!waiting) handler.postDelayed(typeLive, LIVE_TYPING_MS)
+        if (!waiting) handler.postDelayed(typeLive, maxOf(0L, nextLiveWrite - SystemClock.uptimeMillis()))
     }
 
     private fun typeLiveWords() {
         val words = liveWords
         liveWords = ""
-        if (state == State.RECORDING || state == State.POLISHING) liveTyper?.update(words)
+        val typer = liveTyper ?: return
+        if (typer.hasStopped || (state != State.RECORDING && state != State.POLISHING)) return
+        val begun = SystemClock.uptimeMillis()
+        typer.update(words)
+        val took = SystemClock.uptimeMillis() - begun
+        timings.boxWrite(took)
+        // A slow app gets more time between changes, so it never falls behind.
+        nextLiveWrite = begun + took + maxOf(LIVE_TYPING_MS, took)
+        if (typer.hasStopped) Diag.log(this, "live words stopped, the box holds something else")
     }
 
     private fun clearLiveWords() {
