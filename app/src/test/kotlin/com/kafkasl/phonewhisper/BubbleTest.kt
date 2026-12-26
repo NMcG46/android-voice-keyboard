@@ -523,7 +523,9 @@ class BubbleTest {
         WhisperAccessibilityService::class.java.getDeclaredField("audioPeak").apply { isAccessible = true }.set(service, 900)
         touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP)
         assertFalse(field<java.util.concurrent.atomic.AtomicBoolean>("recordingActive").get())
-        assertEquals("See you at six.", boxText)
+        // The words stay put, and the full stop comes once the phone has read the last bit of sound.
+        assertTrue(boxText, boxText.startsWith("See you at six"))
+        waitForBox("See you at six.")
     }
 
     @Test fun `the bubble finds the strip above the keys on any keyboard`() {
@@ -621,6 +623,9 @@ class BubbleTest {
                 .apply { isAccessible = true }.invoke(service, *args)
         }
         idle(9000)
+        // The phone's own reading runs on another thread, in real time.
+        val end = System.nanoTime() + 5_000_000_000
+        while (state() == "POLISHING" && System.nanoTime() < end) { idle(100); Thread.sleep(10) }
     }
 
     @Test fun `a long message stays in the box whatever goes wrong`() {
