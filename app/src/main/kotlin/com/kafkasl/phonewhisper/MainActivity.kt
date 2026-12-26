@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Smooth.screen(this)
         if (!SetupActivity.isDone(this)) {
             startActivity(Intent(this, SetupActivity::class.java)
                 .putExtra(Updater.EXTRA_INSTALL, intent.getBooleanExtra(Updater.EXTRA_INSTALL, false)))

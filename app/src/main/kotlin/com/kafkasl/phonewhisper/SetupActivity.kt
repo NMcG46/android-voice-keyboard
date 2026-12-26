@@ -133,6 +133,7 @@ class SetupActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Smooth.screen(this)
         val requested = savedInstanceState?.getString(STATE_STEP) ?: intent.getStringExtra(EXTRA_STEP)
         step = requested?.let { name -> Step.entries.firstOrNull { it.name == name } } ?: Step.WELCOME
         triedSwitch = savedInstanceState?.getBoolean(STATE_TRIED_SWITCH) ?: false

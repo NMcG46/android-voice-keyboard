@@ -199,6 +199,8 @@ class OrbStage(
         isOut = true
         returning = false
         meter = null
+        bars.frames.reset()
+        hurry(true)
         orb.animate().cancel()
         orb.thinking = false
         orb.alpha = 1f
@@ -260,6 +262,15 @@ class OrbStage(
         orb.scaleY = 1f
     }
 
+    /** The screen runs at its fastest while the pill is out, and rests with it. */
+    private fun hurry(on: Boolean) {
+        val params = stage.layoutParams as? WindowManager.LayoutParams ?: return
+        if (Smooth.set(context, params, on)) try { wm.updateViewLayout(stage, params) } catch (_: IllegalArgumentException) {}
+    }
+
+    /** How smoothly the bars moved while listening, for the report. */
+    val frames get() = bars.frames.summary
+
     /** The voice part is over. The mic stays in the pill and its ring turns until the words are ready. */
     fun think() {
         orb.thinking = true
@@ -320,6 +331,7 @@ class OrbStage(
             isOut = false
             returning = false
             stage.visibility = View.GONE
+            hurry(false)
             landed()
         }
     }
@@ -334,7 +346,7 @@ class OrbStage(
             return end()
         }
         orb.animate().translationX(x).translationY(y).scaleX(scale).scaleY(scale)
-            .setInterpolator(EASE).setDuration(GLIDE_MS).withEndAction(end).start()
+            .setInterpolator(EASE).setDuration(GLIDE_MS).withLayer().withEndAction(end).start()
     }
 
     fun remove() {
@@ -352,6 +364,8 @@ class OrbStage(
         private val now = RectF()
         private var open = 0f
         private var running: ValueAnimator? = null
+
+        init { Smooth.view(this) }
 
         fun show(island: Island, at: IntArray) {
             from.set(island.seed); from.offset(-at[0].toFloat(), -at[1].toFloat())

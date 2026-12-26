@@ -20,6 +20,8 @@ class OrbView(context: Context) : View(context) {
     private val mic = context.getDrawable(R.drawable.ic_mic)!!.mutate().apply { setTint(Look.INK) }
     private var since = 0L
 
+    init { Smooth.view(this) }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val half = (min(w, h) * CORE / 2 / Look.MicDrawable.DISC).toInt()
         disc.setBounds(-half, -half, half, half)

@@ -6,6 +6,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.view.View
+import android.view.animation.AnimationUtils
+import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.sqrt
 
@@ -19,6 +21,10 @@ class WaveView(context: Context, private val bars: Int, private val gradient: In
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shown = FloatArray(bars)
+    private var drawnAt = 0L
+    val frames = FrameCount()
+
+    init { Smooth.view(this) }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         paint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, gradient, null, Shader.TileMode.CLAMP)
@@ -26,12 +32,19 @@ class WaveView(context: Context, private val bars: Int, private val gradient: In
 
     override fun onDraw(canvas: Canvas) {
         val levels = meter?.levels
+        // By time, not by frame, so the motion is the same on a screen of any speed and only gets finer.
+        val time = AnimationUtils.currentAnimationTimeMillis()
+        val passed = if (drawnAt == 0L) 16f else (time - drawnAt).coerceIn(1, 100).toFloat()
+        drawnAt = time
+        val rise = 1 - exp(-passed / RISE_MS)
+        val fall = 1 - exp(-passed / FALL_MS)
+        if (levels != null) frames.frame(System.nanoTime())
         val slot = width.toFloat() / bars
         val bar = slot * 0.55f
         for (i in 0 until bars) {
             val now = if (levels == null) 0f else at(levels, i.toFloat() / (bars - 1).coerceAtLeast(1))
-            // Up at once, and down a little slower so the eye can follow.
-            shown[i] += (now - shown[i]) * if (now > shown[i]) 0.6f else 0.22f
+            // Up fast, and down a little slower so the eye can follow.
+            shown[i] += (now - shown[i]) * if (now > shown[i]) rise else fall
             val h = bar + (height - bar) * shown[i]
             val x = i * slot + (slot - bar) / 2
             canvas.drawRoundRect(x, (height - h) / 2, x + bar, (height + h) / 2, bar / 2, bar / 2, paint)
@@ -48,10 +61,14 @@ class WaveView(context: Context, private val bars: Int, private val gradient: In
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
+        drawnAt = 0L
         if (isVisible) invalidate() else shown.fill(0f)
     }
 
     companion object {
+        private const val RISE_MS = 26f
+        private const val FALL_MS = 70f
+
         /** Loudness of 16-bit little-endian audio, scaled so quiet speech already shows clearly. */
         fun levelOf(pcm: ByteArray, from: Int, length: Int): Float {
             val samples = length / 2

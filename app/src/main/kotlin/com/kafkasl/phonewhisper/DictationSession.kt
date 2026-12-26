@@ -145,7 +145,7 @@ class DictationSession internal constructor(
             StartTone.playAndWait(app)
             if (capturing) main.post { if (state == State.RECORDING) listener.onListening() }
             val focus = voice
-            val buffer = ByteArray(2048)
+            val buffer = ByteArray(1024)
             while (capturing) {
                 val n = mic.read(buffer)
                 if (n < 0) break
@@ -284,6 +284,15 @@ class DictationSession internal constructor(
         }
         listener.onPartial(offline)
         timings.cleanedByGoogle()
+        // Late cleanup isn't worth waiting for.
+        val giveUp = Runnable {
+            if (state != State.WORKING) return@Runnable
+            Diag.log(app, "session cleanup took too long")
+            call?.cancel()
+            call = null
+            finish(offline, raw)
+        }
+        main.postDelayed(giveUp, CLEANUP_WAIT_MS)
         call = PostProcessor.process(
             rawText = raw,
             prompt = Cleanup.prompt(AppPrefs.cleanupPrompt(prefs), words, style),
@@ -294,6 +303,7 @@ class DictationSession internal constructor(
             languageCode = preset.languageCode,
             names = words.map { it.canonical }
         ) { result ->
+            main.removeCallbacks(giveUp)
             onMain {
                 call = null
                 if (result.error != null) Diag.log(app, "session cleanup used phone rules: ${result.error}")
@@ -342,6 +352,7 @@ class DictationSession internal constructor(
 
     internal companion object {
         private const val RATE = 16000
+        private const val CLEANUP_WAIT_MS = 2000L
 
         @SuppressLint("MissingPermission")
         private fun openMicrophone(): AudioSource? {

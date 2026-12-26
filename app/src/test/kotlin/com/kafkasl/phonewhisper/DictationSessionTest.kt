@@ -48,7 +48,7 @@ class DictationSessionTest {
 
     private fun mic(amplitude: Int) = object : AudioSource {
         override fun read(buffer: ByteArray): Int {
-            Thread.sleep(10)
+            Thread.sleep(5)
             for (i in buffer.indices) buffer[i] = (if (i % 2 == 0) amplitude else amplitude shr 8).toByte()
             return buffer.size
         }
@@ -117,6 +117,7 @@ class DictationSessionTest {
         val s = session()
         s.start()
         waitFor("sound") { it == "loud" }
+        Thread.sleep(100) // Long enough to count as a word.
         s.stop()
         waitFor("final") { it.endsWith("/ from the recording") }
     }
@@ -127,6 +128,7 @@ class DictationSessionTest {
         val s = session()
         s.start()
         waitFor("sound") { it == "loud" }
+        Thread.sleep(100) // Long enough to count as a word.
         s.stop()
         waitFor("error") { it == "error Google didn't accept your key. Paste a new one. true" }
         restBody = """{"candidates":[{"content":{"parts":[{"text":"second try"}]}}]}"""
