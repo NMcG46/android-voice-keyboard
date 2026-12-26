@@ -39,7 +39,11 @@ fun Theme(dark: Boolean = KeyboardLook.current.dark, content: @Composable () -> 
     )
     val context = LocalContext.current
     val font = remember { look.font(context)?.let { FontFamily(it) } }
-    fun TextStyle.own(bold: Boolean = false) = copy(fontFamily = font ?: fontFamily, fontWeight = if (bold) FontWeight.Bold else fontWeight)
+    val strong = remember { look.strongFont(context)?.let { FontFamily(it) } }
+    fun TextStyle.own(bold: Boolean = false) =
+        if (!bold) copy(fontFamily = font ?: fontFamily)
+        else if (strong != null) copy(fontFamily = strong, fontWeight = FontWeight.Normal) // the font itself is bold
+        else copy(fontWeight = FontWeight.Bold)
     val material3 = Typography()
     MaterialTheme(
         colorScheme = colorScheme,

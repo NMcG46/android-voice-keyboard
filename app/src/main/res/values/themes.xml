@@ -1,16 +1,67 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Base.Theme.PhoneWhisper" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Accent Colors -->
-        <item name="colorPrimary">@color/primary</item>
-        <item name="colorPrimaryContainer">@color/primary_container</item>
-        <item name="colorOnPrimaryContainer">@color/on_primary_container</item>
-        
-        <!-- Status / Navigation Bars -->
+    <style name="Base.Theme.PhoneWhisper" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/look_accent</item>
+        <item name="colorOnPrimary">@color/look_on_accent</item>
+        <item name="colorPrimaryContainer">@color/look_tint</item>
+        <item name="colorOnPrimaryContainer">@color/look_ink</item>
+        <item name="colorSecondary">@color/look_accent</item>
+        <item name="colorSecondaryContainer">@color/look_tint</item>
+        <item name="colorOnSecondaryContainer">@color/look_ink</item>
+        <item name="colorSurface">@color/look_background</item>
+        <item name="colorOnSurface">@color/look_ink</item>
+        <item name="colorSurfaceVariant">@color/look_line</item>
+        <item name="colorOnSurfaceVariant">@color/look_muted</item>
+        <item name="colorSurfaceContainerHighest">@color/look_line</item>
+        <item name="colorOutline">@color/look_line</item>
+        <item name="android:colorBackground">@color/look_background</item>
+        <item name="android:textColorPrimary">@color/look_ink</item>
+        <item name="android:textColorSecondary">@color/look_muted</item>
+        <item name="android:textColorHint">@color/look_muted</item>
+        <item name="android:fontFamily">@font/look_regular</item>
+        <item name="fontFamily">@font/look_regular</item>
+        <item name="android:alertDialogTheme">@style/Look.Dialog</item>
+
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">?android:attr/colorBackground</item>
-        <item name="android:navigationBarColor">?android:attr/colorBackground</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">@color/look_background</item>
+        <item name="android:navigationBarColor">@color/look_background</item>
+        <item name="android:windowAnimationStyle">@style/Look.Motion</item>
     </style>
 
     <style name="Theme.PhoneWhisper" parent="Base.Theme.PhoneWhisper" />
+
+    <style name="Look.Dialog" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_card</item>
+        <item name="android:colorAccent">@color/look_accent</item>
+        <item name="android:colorBackground">@color/look_card</item>
+        <item name="android:textColorPrimary">@color/look_ink</item>
+        <item name="android:textColorSecondary">@color/look_muted</item>
+        <item name="android:fontFamily">@font/look_regular</item>
+        <item name="android:windowTitleStyle">@style/Look.Dialog.Title</item>
+        <item name="android:buttonBarButtonStyle">@style/Look.Dialog.Button</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/Look.Dialog.Button</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/Look.Dialog.Button</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/Look.Dialog.Button</item>
+    </style>
+
+    <style name="Look.Dialog.Button" parent="android:Widget.Material.Light.Button.Borderless.Colored">
+        <item name="android:textColor">@color/look_accent</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">@font/look_strong</item>
+    </style>
+
+    <style name="Look.Dialog.Title" parent="android:TextAppearance.Material.Title">
+        <item name="android:textColor">@color/look_ink</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:fontFamily">@font/look_strong</item>
+    </style>
+
+    <style name="Look.Motion" parent="android:Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/screen_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/screen_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/screen_still</item>
+        <item name="android:activityCloseExitAnimation">@anim/screen_out</item>
+    </style>
 </resources>

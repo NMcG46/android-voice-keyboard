@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
+import helium314.keyboard.keyboard.KeyboardLook
 import helium314.keyboard.keyboard.KeyboardTheme
 import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.common.Constants.Separators
@@ -65,7 +66,7 @@ object Defaults {
     const val PREF_THEME_COLORS = KeyboardTheme.THEME_APP
     const val PREF_THEME_COLORS_NIGHT = KeyboardTheme.THEME_APP
     const val PREF_THEME_KEY_BORDERS = true
-    const val PREF_KEY_BORDER_RADIUS = 10f
+    val PREF_KEY_BORDER_RADIUS get() = KeyboardLook.current.keyCorner
     const val PREF_KEY_BORDER_RADIUS_FUNCTIONAL = 25f
     const val PREF_KEY_BORDER_RADIUS_ACTION = 25f
     val PREF_THEME_DAY_NIGHT = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q

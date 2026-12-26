@@ -11,34 +11,32 @@ import android.graphics.drawable.Drawable
  * keyboard always matches the rest of the app.
  */
 class KeyboardLook(
-    val accent: Int,
+    val accent: Int = 0xFF1459E0.toInt(),
     /** text and icons on [accent] */
-    val onAccent: Int,
+    val onAccent: Int = Color.WHITE,
     /** behind the keys */
-    val keyboard: Int,
-    val key: Int,
+    val keyboard: Int = 0xFFE6E9F0.toInt(),
+    val key: Int = Color.WHITE,
     /** shift, delete and the other side keys */
-    val sideKey: Int,
-    val ink: Int,
-    val muted: Int,
+    val sideKey: Int = 0xFFD3D8E4.toInt(),
+    /** in dp */
+    val keyCorner: Float = 10f,
+    val ink: Int = 0xFF12131A.toInt(),
+    val muted: Int = 0xFF606675.toInt(),
     /** the settings screens */
-    val screen: Int,
-    val card: Int,
-    val line: Int,
-    val tint: Int,
-    val dark: Boolean,
+    val screen: Int = 0xFFF4F5F8.toInt(),
+    val card: Int = Color.WHITE,
+    val line: Int = 0xFFE1E4EC.toInt(),
+    val tint: Int = 0xFFE2EBFF.toInt(),
+    val dark: Boolean = false,
     val font: (Context) -> Typeface? = { null },
+    val strongFont: (Context) -> Typeface? = { null },
     /** the mic key, with its icon color */
     val mic: ((Context) -> Drawable)? = null,
-    val onMic: Int = onAccent
+    val onMic: Int = ink
 ) {
     companion object {
         @Volatile
-        var current = KeyboardLook(
-            accent = 0xFF6A4DF5.toInt(), onAccent = Color.WHITE, keyboard = 0xFFECEAF3.toInt(), key = Color.WHITE,
-            sideKey = 0xFFDAD7E6.toInt(), ink = 0xFF16141F.toInt(), muted = 0xFF6B677A.toInt(),
-            screen = Color.WHITE, card = 0xFFF6F5FA.toInt(), line = 0xFFE4E2EC.toInt(), tint = 0xFFEDE9FF.toInt(),
-            dark = false
-        )
+        var current = KeyboardLook()
     }
 }

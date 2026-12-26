@@ -19,8 +19,8 @@ android {
             "\"https://raw.githubusercontent.com/NMcG46/android-voice-keyboard/updates/latest.json\""
         )
 
-        // phones use arm64; -PemulatorAbi=x86_64 is for trying the app on a computer
-        ndk { abiFilters += (findProperty("emulatorAbi") as String?) ?: "arm64-v8a" }
+        // -PemulatorAbi=x86_64 makes a build for a simulated phone. The on-phone speech engine is left out of it.
+        ndk { abiFilters += (findProperty("emulatorAbi") as String? ?: "arm64-v8a") }
     }
 
     // Compressed engine files keep the install and every update small.

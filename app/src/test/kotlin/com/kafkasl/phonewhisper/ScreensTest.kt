@@ -39,8 +39,10 @@ class ScreensTest {
         else -> emptyList()
     }
 
-    private fun SetupActivity.tap(label: String) {
-        texts(window.decorView).first { it.text.toString() == label }.performClick()
+    private fun android.app.Activity.tap(label: String) {
+        var v: View = texts(window.decorView).first { it.text.toString() == label }
+        while (!v.hasOnClickListeners()) v = v.parent as View
+        v.performClick()
     }
 
     private fun setup(step: SetupActivity.Step) = Robolectric.buildActivity(
@@ -133,6 +135,19 @@ class ScreensTest {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         assertNotNull(texts(a.window.decorView).firstOrNull { it.text.toString() == "Words to recognize" })
         shoot(a.window.decorView, "8-main")
+        // The whole page, with the Advanced part open.
+        a.tap("Advanced")
+        val page = (a.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
+        page.measure(View.MeasureSpec.makeMeasureSpec(page.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        page.layout(0, 0, page.measuredWidth, page.measuredHeight)
+        shoot(page, "8-main-all")
+        a.tap("Focus on my voice")
+        assertEquals(false, DictationPrefs.focusVoice(prefs()))
+        a.tap("Start sound")
+        val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().window!!.decorView
+        dialog.measure(View.MeasureSpec.makeMeasureSpec(a.window.decorView.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        dialog.layout(0, 0, dialog.measuredWidth, dialog.measuredHeight)
+        shoot(dialog, "8-dialog")
     }
 
     @Test fun `try it screen shows the practice box when ready`() {

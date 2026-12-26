@@ -2,7 +2,6 @@ package com.kafkasl.phonewhisper
 
 import android.app.Activity
 import android.content.res.ColorStateList
-import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -17,16 +16,16 @@ class UpdateBanner(private val screen: Activity) : LinearLayout(screen) {
     init {
         orientation = VERTICAL
         setPadding(dp(20), dp(16), dp(20), dp(16))
-        val text = color(com.google.android.material.R.attr.colorOnPrimary)
-        background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(color(com.google.android.material.R.attr.colorPrimary))
-        }
+        val text = Look.ON_FILL
+        background = Look.fill(screen, Look.CARD_CORNER)
+        title.typeface = Look.strong(screen)
         title.setTextColor(text)
         detail.setTextColor(text)
         button.backgroundTintList = ColorStateList.valueOf(text)
-        button.setTextColor(color(com.google.android.material.R.attr.colorPrimary))
-        button.textSize = 17f
+        button.setTextColor(Look.INK)
+        button.textSize = 16f
+        button.typeface = Look.strong(screen)
+        Look.press(button)
         button.setOnClickListener { Updater.installNow(screen) }
         addView(title)
         addView(detail)
@@ -57,9 +56,4 @@ class UpdateBanner(private val screen: Activity) : LinearLayout(screen) {
     }
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-
-    private fun color(attr: Int): Int {
-        val ta = screen.obtainStyledAttributes(intArrayOf(attr))
-        return ta.getColor(0, 0).also { ta.recycle() }
-    }
 }

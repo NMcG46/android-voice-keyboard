@@ -50,7 +50,7 @@ class DictationSession internal constructor(
          * Never called while listening in on-phone mode.
          */
         fun onPartial(text: String) {}
-        /** Loudness from 0 to 1, from a background thread. Matches WaveView.level. */
+        /** Loudness from 0 to 1, from a background thread. The bars use [meter] instead. */
         fun onLevel(level: Float) {}
         /** Recording has stopped, and the text is being finished. */
         fun onWorking() {}
@@ -78,6 +78,8 @@ class DictationSession internal constructor(
     private val voice = VoiceFocus(DictationPrefs.focusVoice(prefs), VoiceFocus.lastVoiceDb)
     /** True while a voice is being heard, for a "hearing you" sign. Safe to read from any thread. */
     val isHearing get() = voice.speaking
+    /** The live sound, for WaveView.meter. */
+    val meter = SoundMeter()
     private var liveText: String? = null
     private var liveFailed = false
     private var captureEnded = false
@@ -149,6 +151,7 @@ class DictationSession internal constructor(
                 peak = maxOf(peak, SelfCheck.peakOf(buffer, n))
                 focus.process(buffer, n)
                 synchronized(audio) { audio.write(buffer, 0, n) }
+                meter.feed(buffer, n)
                 listener.onLevel(WaveView.levelOf(buffer, 0, n))
                 live?.sendPcm(buffer, n)
             }

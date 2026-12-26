@@ -39,10 +39,11 @@ class OrbStage(
         addView(orb, FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.START))
         visibility = View.GONE
     }
-    private val bars = WaveView(context, 7, 0xFFFFFFFF.toInt(), intArrayOf(0xFF8E7BFF.toInt(), 0xFFE07BFF.toInt(), 0xFFFF7F9F.toInt()))
+    private val bars = WaveView(context, 9)
     private val label = TextView(context).apply {
         textSize = 12.5f
-        setTextColor(0xFFF1F1F4.toInt())
+        setTextColor(Look.INK)
+        typeface = Look.strong(context)
         maxLines = 1
         gravity = Gravity.CENTER
     }
@@ -56,9 +57,10 @@ class OrbStage(
     private val pill = FrameLayout(context).apply {
         background = GradientDrawable().apply {
             cornerRadius = PILL_HEIGHT_DP / 2f * dp
-            setColor(0xF2141419.toInt())
-            setStroke((1 * dp).toInt(), 0x24FFFFFF)
+            setColor(Look.CARD)
+            setStroke((1 * dp).toInt(), Look.LINE)
         }
+        elevation = 3 * dp
     }
     private val button = FrameLayout(context).apply {
         contentDescription = "Listening. Tap to finish, or swipe away to cancel."
@@ -74,17 +76,16 @@ class OrbStage(
     private var homeX = 0f
     private var homeY = 0f
 
-    /** Loudness from 0 to 1. Safe to set from any thread. */
-    var level: Float
-        get() = orb.level
-        set(value) { orb.level = value; bars.level = value }
+    /** Where the bars read the sound from, or null while nothing is being recorded. Safe to set from any thread. */
+    var meter: SoundMeter?
+        get() = bars.meter
+        set(value) { bars.meter = value }
 
     /** True while a voice is being heard. Safe to set from any thread. */
     @Volatile var hearing = false
         set(value) {
             if (field == value) return
             field = value
-            orb.hearing = value
             label.post(::refreshLabel)
         }
 
@@ -98,7 +99,7 @@ class OrbStage(
 
     private fun params(width: Int, height: Int, flags: Int) = WindowManager.LayoutParams(
         width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT
-    ).apply { gravity = Gravity.TOP or Gravity.START }
+    ).apply { gravity = Gravity.TOP or Gravity.START; fromScreenEdge() }
 
     private fun refreshLabel() {
         label.text = if (orb.thinking) "Finishing" else if (hearing) "Hearing you" else "Listening"
@@ -146,6 +147,7 @@ class OrbStage(
         isOut = true
         returning = false
         hearing = false
+        meter = null
         val cornerX = if (left) 0 else screenWidth - size
         val small = bubblePx * OrbView.VIEW_TO_CORE / size
         orb.animate().cancel()
@@ -193,10 +195,10 @@ class OrbStage(
         })
     }
 
-    /** The voice part is over. The mic stays in the corner and breathes until the words are ready. */
+    /** The voice part is over. The mic stays in the corner and turns its colors until the words are ready. */
     fun think() {
         orb.thinking = true
-        level = 0f
+        meter = null
         refreshLabel()
     }
 
@@ -206,7 +208,7 @@ class OrbStage(
         returning = true
         pill.animate().cancel()
         button.visibility = View.GONE
-        level = 0f
+        meter = null
         orb.alpha = 1f
         val at = IntArray(2).also(stage::getLocationOnScreen)
         glide(x - at[0] - size / 2f, y - at[1] - size / 2f, bubblePx * OrbView.VIEW_TO_CORE / size) {
@@ -251,4 +253,13 @@ class OrbStage(
         /** Leaves quickly and settles gently. */
         private val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
     }
+}
+
+/**
+ * Counts a window's position from the very top of the screen. Without this, Android counts from below the
+ * status bar for some windows and not for others, so two that belong together end up apart.
+ */
+internal fun WindowManager.LayoutParams.fromScreenEdge() {
+    fitInsetsTypes = 0
+    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
 }

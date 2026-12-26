@@ -10,6 +10,12 @@ import helium314.keyboard.latin.voice.KeyboardDictation
 /** Starts the keyboard's parts and gives its mic key the same dictation as the bubble. */
 class HoldToTalkApp : App() {
     override fun onCreate() {
+        // before the keyboard starts, which reads it for its default theme
+        KeyboardLook.current = KeyboardLook(
+            accent = Look.ACCENT, onAccent = Look.ON_FILL, keyboard = Look.KEYBOARD, key = Look.KEY, sideKey = Look.KEY_SIDE,
+            keyCorner = Look.KEY_CORNER, ink = Look.INK, muted = Look.MUTED, screen = Look.BACKGROUND, card = Look.CARD,
+            line = Look.LINE, tint = Look.TINT, font = Look::regular, strongFont = Look::strong, mic = { Look.mic() }, onMic = Look.INK
+        )
         super.onCreate()
         KeyboardDictation.factory = ::MicKeyDictation
     }
@@ -23,7 +29,7 @@ internal class MicKeyDictation(
 ) : KeyboardDictation, DictationSession.Listener {
 
     private var session: DictationSession? = null
-    @Volatile private var waves: WaveView? = null
+    private var waves: WaveView? = null
 
     override fun start(): Boolean {
         // The key and settings can't be read between a restart and the first unlock.
@@ -39,12 +45,17 @@ internal class MicKeyDictation(
     override fun stop() { session?.stop() }
     override fun cancel() { session?.cancel() }
     override fun retry() { session?.retry() }
-    override fun waves(context: Context) = WaveView(context, 32, KeyboardLook.current.accent).also { waves = it }
+    override fun waves(context: Context) = WaveView(context, 40).also {
+        it.meter = session?.meter
+        waves = it
+    }
 
     override fun onListening() = listener.onListening()
     override fun onPartial(text: String) = listener.onPartial(text)
-    override fun onLevel(level: Float) { waves?.level = level }
-    override fun onWorking() = listener.onWorking()
+    override fun onWorking() {
+        waves?.meter = null
+        listener.onWorking()
+    }
     override fun onFinal(text: String, raw: String) = listener.onFinal(text)
 
     override fun onError(problem: Problem.Explained, canRetry: Boolean) {

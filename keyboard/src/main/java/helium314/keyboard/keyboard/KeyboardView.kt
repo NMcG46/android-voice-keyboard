@@ -454,7 +454,7 @@ open class KeyboardView @JvmOverloads constructor(
             val isDefault = radiusDp < 0f || when {
                 key.hasActionKeyBackground() -> radiusDp == Defaults.PREF_KEY_BORDER_RADIUS_ACTION
                 key.hasFunctionalBackground() -> radiusDp == Defaults.PREF_KEY_BORDER_RADIUS_FUNCTIONAL
-                else -> radiusDp == Defaults.PREF_KEY_BORDER_RADIUS
+                else -> radiusDp == DRAWN_KEY_RADIUS
             }
             if (!isDefault) {
                 val radiusPx = radiusDp * resources.displayMetrics.density
@@ -835,6 +835,9 @@ open class KeyboardView @JvmOverloads constructor(
     }
 
     companion object {
+        /** corners of the key drawables themselves, in dp */
+        private const val DRAWN_KEY_RADIUS = 10f
+
         private fun blendAlpha(paint: Paint, alpha: Int) {
             val color = paint.color
             paint.setARGB((paint.alpha * alpha) / Constants.Color.ALPHA_OPAQUE, Color.red(color), Color.green(color), Color.blue(color))

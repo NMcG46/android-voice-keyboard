@@ -35,6 +35,7 @@ import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var statusTitle: TextView
     private lateinit var statusSubtitle: TextView
     private lateinit var shortcutsContainer: LinearLayout
     private lateinit var recoverySub: TextView
@@ -84,22 +85,12 @@ class MainActivity : AppCompatActivity() {
 
         val root = vertical(0, 0)
 
-        val header = TextView(this).apply {
-            text = getString(R.string.app_name)
-            textSize = 32f
-            setTextColor(attrColor(android.R.attr.textColorPrimary))
-            setPadding(dp(24), dp(56), dp(24), dp(20))
-        }
-        root.addView(header)
+        val top = hero()
+        root.addView(top)
         updateBanner = UpdateBanner(this)
         root.addView(updateBanner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LP_WRAP).apply {
             setMargins(dp(16), 0, dp(16), dp(12))
         })
-
-        // Status row
-        val statusRow = settingsRow("Status", "Checking...") { missingStep()?.let(::openSetup) }
-        statusSubtitle = statusRow.findViewWithTag("subtitle")
-        root.addView(statusRow)
 
         root.addView(sectionHeader("Keyboard"))
         val keyboardRow = settingsRow("Hold to Talk keyboard", "") {
@@ -108,7 +99,7 @@ class MainActivity : AppCompatActivity() {
         keyboardSub = keyboardRow.findViewWithTag("subtitle")
         root.addView(keyboardRow)
 
-        root.addView(sectionHeader("Dictation"))
+        root.addView(sectionHeader("Talking"))
         shortcutsContainer = vertical(0)
         root.addView(shortcutsContainer)
         val triggerRow = settingsRow("How the bubble works", "") { promptTrigger() }
@@ -143,10 +134,12 @@ class MainActivity : AppCompatActivity() {
         val backupRow = settingsRow("On-phone backup", "") { offerBackup() }
         backupSub = backupRow.findViewWithTag("subtitle")
         root.addView(backupRow)
+        root.addView(sectionHeader("Your words"))
         wordsSub = addTextRow(root, "Words to recognize", DictationPrefs.KEY_WORDS,
             "One per line, such as a name or business term.\nAdd mishearings after an equals sign:\nName = misheard one, misheard two")
         styleSub = addTextRow(root, "Writing style", DictationPrefs.KEY_STYLE,
             "How you write, such as: short, friendly sentences, no emoji")
+        root.addView(sectionHeader("Limits"))
         val limitRow = settingsRow("Longest dictation", "") {
             promptTextSetting("Longest dictation, in seconds (10 to 600)", "120",
                 DictationPrefs.maxSeconds(prefs()).toString(), DictationPrefs.KEY_MAX_SECONDS, "120")
@@ -183,7 +176,7 @@ class MainActivity : AppCompatActivity() {
         recoveryBadge = TextView(this).apply {
             text = "Review"
             textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Look.strong(context)
             setTextColor(attrColor(com.google.android.material.R.attr.colorPrimary))
         }
         val recoveryRow = settingsRow("Saved recordings", "Checking...", recoveryBadge) {
@@ -196,7 +189,7 @@ class MainActivity : AppCompatActivity() {
         advanced.addView(sectionHeader("Speech to text"))
 
         val isCloud = !prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)
-        cloudSwitch = MaterialSwitch(this).apply {
+        cloudSwitch = Look.switch(this).apply {
             isChecked = isCloud
             isClickable = false
         }
@@ -316,8 +309,11 @@ class MainActivity : AppCompatActivity() {
         promptRowSub.ellipsize = TextUtils.TruncateAt.END
         advanced.addView(promptRow)
 
+        cards(advanced)
+        cards(root, keep = setOf(top, updateBanner, advanced))
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(attrColor(android.R.attr.colorBackground))
+            setBackgroundColor(Look.BACKGROUND)
+            isVerticalScrollBarEnabled = false
             addView(root)
         })
 
@@ -398,7 +394,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun switchRow(title: String, subtitle: String, on: Boolean, onChange: (Boolean) -> Unit): View {
-        val switch = MaterialSwitch(this).apply { isChecked = on; isClickable = false }
+        val switch = Look.switch(this).apply { isChecked = on; isClickable = false }
         return settingsRow(title, subtitle, switch) {
             switch.isChecked = !switch.isChecked
             onChange(switch.isChecked)
@@ -511,7 +507,7 @@ class MainActivity : AppCompatActivity() {
             val badgeView = TextView(this).apply {
                 text = if (preset.enabled) preset.badge else "OFF"
                 textSize = 11.5f
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = Look.strong(context)
                 setTextColor(if (preset.enabled) primary else muted)
                 setPadding(dp(10), dp(4), dp(10), dp(4))
                 background = GradientDrawable().apply {
@@ -536,7 +532,7 @@ class MainActivity : AppCompatActivity() {
     private fun showPresetEditorDialog(preset: ShortcutPreset) {
         val body = vertical(dp(24), dp(8))
 
-        val enabledSwitch = MaterialSwitch(this).apply { isChecked = preset.enabled }
+        val enabledSwitch = Look.switch(this).apply { isChecked = preset.enabled }
         if (!preset.isDefault) {
             body.addView(dialogToggleRow("Show in long-press menu", "Display this circle in the radial arc", enabledSwitch))
         }
@@ -574,7 +570,7 @@ class MainActivity : AppCompatActivity() {
         }
         body.addView(langGroup)
 
-        val postSwitch = MaterialSwitch(this).apply { isChecked = preset.postProcess }
+        val postSwitch = Look.switch(this).apply { isChecked = preset.postProcess }
         body.addView(dialogToggleRow("Include post-processing", "Fix grammar, jargon, and self-corrections", postSwitch))
 
 
@@ -628,7 +624,7 @@ class MainActivity : AppCompatActivity() {
     private fun fieldLabel(label: String) = TextView(this).apply {
         text = label
         textSize = 12.5f
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = Look.strong(context)
         setTextColor(attrColor(com.google.android.material.R.attr.colorPrimary))
         setPadding(0, dp(12), 0, dp(2))
     }
@@ -658,7 +654,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 text = "$st · ${clip.presetBadge} · ${formatDuration(clip.durationSec)}"
                 textSize = 12.5f
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = Look.strong(context)
                 setTextColor(
                     when {
                         clip.isFailed -> 0xFFD93025.toInt()
@@ -739,7 +735,7 @@ class MainActivity : AppCompatActivity() {
         TextView(this).apply {
             text = label
             textSize = 13.5f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Look.strong(context)
             setTextColor(
                 if (primary) attrColor(com.google.android.material.R.attr.colorPrimary)
                 else attrColor(android.R.attr.textColorSecondary)
@@ -842,7 +838,7 @@ class MainActivity : AppCompatActivity() {
         val row = settingsRow(model.name, "${model.quality} · ${model.sizeMb} MB", rightContainer) {
             onModelAction(model)
         }
-        val textContainer = row.getChildAt(0) as LinearLayout
+        val textContainer = row.findViewWithTag<View>("subtitle").parent as LinearLayout
         textContainer.addView(progress)
         modelRows[model.archive] = ModelRowViews(radio, progress, textContainer.findViewWithTag("subtitle"), dlBtn)
         refreshCard(model)
@@ -990,8 +986,9 @@ class MainActivity : AppCompatActivity() {
 
         val engineReady = if (useLocal) hasModel else sttKey.isNotBlank()
         val ready = audio && acc && engineReady
+        statusTitle.text = if (ready) "Ready" else "One thing to fix"
         statusSubtitle.text = if (ready) {
-            "Ready. Hold the bubble to talk, or tap it to lock the mic on."
+            "Tap the bubble in any chat and talk."
         } else if (!audio || !acc) {
             if (!audio) "The microphone is off. Tap to fix." else "The bubble is off. Tap to fix."
         } else if (!useLocal) {
@@ -1000,8 +997,7 @@ class MainActivity : AppCompatActivity() {
             "Download an on-phone model under Advanced"
         }
         statusSubtitle.setTextColor(
-            if (ready) attrColor(com.google.android.material.R.attr.colorPrimary)
-            else attrColor(android.R.attr.textColorSecondary)
+            if (ready) Look.MUTED else Look.WARNING
         )
 
         val words = DictationPrefs.words(prefs())
@@ -1083,7 +1079,8 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(24), dp(16), dp(24), dp(16))
+            minimumHeight = dp(64)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             isClickable = onClick != null
             isFocusable = onClick != null
             if (onClick != null) {
@@ -1098,27 +1095,76 @@ class MainActivity : AppCompatActivity() {
         }
         textContainer.addView(TextView(this).apply {
             text = title
-            textSize = 18f
+            textSize = 15.5f
+            typeface = Look.strong(context)
             setTextColor(attrColor(android.R.attr.textColorPrimary))
         })
         textContainer.addView(TextView(this).apply {
             tag = "subtitle"
             text = subtitle
-            textSize = 14f
+            textSize = 13.5f
             setTextColor(attrColor(android.R.attr.textColorSecondary))
             setPadding(0, dp(2), 0, 0)
         })
+        ICONS[title.substringBefore(" 1.")]?.let {
+            row.addView(Look.tile(this, it), LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(14) })
+        }
         row.addView(textContainer)
         if (widget != null) row.addView(widget)
         return row
     }
 
+    /** The mic and, beside it, whether everything is ready. A tap goes to whatever still needs fixing. */
+    private fun hero() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(8), dp(28), dp(20), dp(8))
+        addView(OrbView(context), LinearLayout.LayoutParams(dp(108), dp(108)))
+        addView(vertical(0).apply {
+            statusTitle = TextView(context).apply {
+                textSize = 24f
+                typeface = Look.strong(context)
+                letterSpacing = -0.02f
+                setTextColor(Look.INK)
+            }
+            statusSubtitle = TextView(context).apply {
+                textSize = 14f
+                setPadding(0, dp(3), 0, 0)
+            }
+            addView(statusTitle)
+            addView(statusSubtitle)
+        }, LinearLayout.LayoutParams(0, LP_WRAP, 1f))
+        setOnClickListener { missingStep()?.let(::openSetup) }
+    }
+
+    /** Puts each run of rows between headings in one card. */
+    private fun cards(column: LinearLayout, keep: Set<View> = emptySet()) {
+        val children = (0 until column.childCount).map(column::getChildAt)
+        column.removeAllViews()
+        var card: LinearLayout? = null
+        for (child in children) {
+            if (child in keep || child === localContainer || child is TextView) {
+                card = null
+                column.addView(child)
+                if (child === localContainer) cards(localContainer)
+                continue
+            }
+            val into = card ?: vertical(0).also {
+                card = it
+                column.addView(it, LinearLayout.LayoutParams(LP_MATCH, LP_WRAP).apply { setMargins(dp(16), 0, dp(16), dp(6)) })
+                Look.asCard(it)
+            }
+            if (child === cloudContainer) Look.lines(cloudContainer)
+            into.addView(child)
+        }
+    }
+
     private fun sectionHeader(title: String) = TextView(this).apply {
         text = title
-        textSize = 14f
-        setTypeface(typeface, Typeface.BOLD)
+        textSize = 13.5f
+        typeface = Look.strong(context)
         setTextColor(attrColor(com.google.android.material.R.attr.colorPrimary))
-        setPadding(dp(24), dp(22), dp(24), dp(6))
+        setPadding(dp(28), dp(20), dp(24), dp(8))
     }
 
     private fun vertical(padH: Int, padV: Int = padH) = LinearLayout(this).apply {
@@ -1144,6 +1190,28 @@ class MainActivity : AppCompatActivity() {
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     companion object {
+        private val ICONS = mapOf(
+            "Language and cleanup" to Look.Icon.PEN,
+            "Hold to Talk keyboard" to Look.Icon.KEYBOARD,
+            "How the bubble works" to Look.Icon.BUBBLE,
+            "Start sound" to Look.Icon.SOUND,
+            "Talk without a keyboard" to Look.Icon.PHONE,
+            "On-phone backup" to Look.Icon.PHONE,
+            "Longest dictation" to Look.Icon.CLOCK,
+            "Blocked apps" to Look.Icon.BLOCK,
+            "Not working?" to Look.Icon.HELP,
+            "Setup guide" to Look.Icon.GUIDE,
+            "Practice" to Look.Icon.PLAY,
+            "Bubble keeps disappearing?" to Look.Icon.BATTERY,
+            "Advanced" to Look.Icon.MORE,
+            "Live words in the box" to Look.Icon.TEXT,
+            "Keep the bubble on screen" to Look.Icon.KEYBOARD,
+            "Focus on my voice" to Look.Icon.MIC,
+            "Use the chat for context" to Look.Icon.CHAT,
+            "Words to recognize" to Look.Icon.BOOK,
+            "Writing style" to Look.Icon.PEN,
+            "Version" to Look.Icon.UPDATE,
+        )
         private const val LP_MATCH = LinearLayout.LayoutParams.MATCH_PARENT
         private const val LP_WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
     }

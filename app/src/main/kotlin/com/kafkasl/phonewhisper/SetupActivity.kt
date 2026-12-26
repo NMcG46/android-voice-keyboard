@@ -1,6 +1,7 @@
 package com.kafkasl.phonewhisper
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AppOpsManager
 import android.content.ClipboardManager
@@ -110,6 +111,7 @@ class SetupActivity : AppCompatActivity() {
     companion object {
         const val KEY_DONE = "setup_done"
         const val EXTRA_STEP = "step"
+        private const val STEP_ROW = "step_row"
         private const val STATE_STEP = "step"
         private const val STATE_TRIED_SWITCH = "tried_switch"
         private const val STATE_TRIED_ALLOW = "tried_allow"
@@ -119,6 +121,7 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private var step = Step.WELCOME
+    private var shownStep: Step? = null
     private var keyMessage = ""
     private var checkingKey = false
     private var askedForMic = false
@@ -223,6 +226,9 @@ class SetupActivity : AppCompatActivity() {
                 max = Step.entries.size - 1
                 progress = step.ordinal
                 trackCornerRadius = dp(4)
+                trackThickness = dp(6)
+                trackColor = Look.LINE
+                setIndicatorColor(*Look.FILL.take(1).toIntArray())
             })
             page.addView(body("Step ${step.ordinal} of ${Step.entries.size - 1}", muted = true, top = 12))
         }
@@ -235,6 +241,14 @@ class SetupActivity : AppCompatActivity() {
             Step.UPDATES -> updates(page, footer)
             Step.TRY -> tryIt(page, footer)
         }
+        cardSteps(page)
+        if (step != shownStep && ValueAnimator.areAnimatorsEnabled()) {
+            // Each step slides in from the way the person is going.
+            page.translationX = dp(if (shownStep == null || step > shownStep!!) 28 else -28).toFloat()
+            page.alpha = 0f
+            page.animate().translationX(0f).alpha(1f).setDuration(Look.GLIDE_MS).setInterpolator(Look.EASE).start()
+        }
+        shownStep = step
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(page) }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -246,6 +260,10 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun welcome(page: LinearLayout, footer: LinearLayout) {
+        page.addView(OrbView(this), LinearLayout.LayoutParams(dp(150), dp(150)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(8)
+        })
         page.addView(title("Talk instead of typing"))
         page.addView(body("A mic bubble appears next to your keyboard in any app, and hides when the keyboard closes."))
         page.addView(numbered(1, "Hold the bubble and talk."))
@@ -345,6 +363,8 @@ class SetupActivity : AppCompatActivity() {
         page.addView(title("Add names it should know"))
         page.addView(body("List people, companies and products so they're always spelled right. Put one on each line. You can change this later."))
         val input = EditText(this).apply {
+            background = Look.card(context)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             hint = "Maria Gonzalez\nAcme Plumbing"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_WORDS
@@ -387,6 +407,8 @@ class SetupActivity : AppCompatActivity() {
             page.addView(numbered(2, "Hold the mic bubble and say: \"Um, let's meet Tuesday, actually Thursday.\""))
             page.addView(numbered(3, "Let go. You should see: \"Let's meet Thursday.\""))
             val input = EditText(this).apply {
+                background = Look.card(context)
+                setPadding(dp(16), dp(14), dp(16), dp(14))
                 hint = "Tap here first"
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 minLines = 2
@@ -442,7 +464,9 @@ class SetupActivity : AppCompatActivity() {
 
     private fun title(text: String) = TextView(this).apply {
         this.text = text
-        textSize = 28f
+        textSize = 27f
+        typeface = Look.strong(context)
+        letterSpacing = -0.02f
         setTextColor(color(android.R.attr.textColorPrimary))
         setPadding(0, dp(12), 0, dp(12))
     }
@@ -456,29 +480,52 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun numbered(n: Int, text: String): View = LinearLayout(this).apply {
-        setPadding(0, dp(14), 0, 0)
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(64)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
         addView(TextView(context).apply {
-            this.text = "$n."
-            textSize = 17f
-            setTextColor(color(com.google.android.material.R.attr.colorPrimary))
-        }, LinearLayout.LayoutParams(dp(28), LinearLayout.LayoutParams.WRAP_CONTENT))
-        addView(body(text), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            this.text = "$n"
+            textSize = 15f
+            typeface = Look.strong(context)
+            gravity = Gravity.CENTER
+            setTextColor(Look.ACCENT)
+            background = Look.box(context, Look.TINT, 14f)
+        }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(14) })
+        addView(body(text).apply { textSize = 15.5f }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        tag = STEP_ROW
+    }
+
+    /** Puts each run of numbered steps in one card. */
+    private fun cardSteps(page: LinearLayout) {
+        var i = 0
+        while (i < page.childCount) {
+            if (page.getChildAt(i).tag != STEP_ROW) { i++; continue }
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            while (i < page.childCount && page.getChildAt(i).tag == STEP_ROW) {
+                val row = page.getChildAt(i)
+                page.removeViewAt(i)
+                card.addView(row)
+            }
+            Look.asCard(card)
+            page.addView(card, i++, spaced(18))
+        }
     }
 
     private fun note(text: String): View = body(text).apply {
         textSize = 15f
         setPadding(dp(16), dp(14), dp(16), dp(14))
         background = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(color(com.google.android.material.R.attr.colorSurfaceVariant))
+            cornerRadius = Look.CARD_CORNER * resources.displayMetrics.density
+            setColor(Look.TINT)
         }
         layoutParams = spaced(20)
     }
 
     private fun primary(text: String, onClick: () -> Unit) = MaterialButton(this).apply {
         this.text = text
-        textSize = 17f
+        textSize = 16f
         minimumHeight = dp(56)
+        Look.primary(this)
         layoutParams = spaced(0)
         setOnClickListener { onClick() }
     }
@@ -487,7 +534,11 @@ class SetupActivity : AppCompatActivity() {
         MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             this.text = text
             textSize = 16f
+            typeface = Look.strong(context)
+            strokeColor = android.content.res.ColorStateList.valueOf(Look.ACCENT)
+            cornerRadius = dp(Look.BUTTON_CORNER.toInt())
             minimumHeight = dp(52)
+            Look.press(this)
             layoutParams = spaced(12)
             setOnClickListener { onClick() }
         }
