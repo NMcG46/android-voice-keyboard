@@ -44,17 +44,17 @@ internal class MicKeyDictation(
     override fun onFinal(text: String, raw: String) = listener.onFinal(text)
 
     override fun onError(problem: Problem.Explained, canRetry: Boolean) {
-        val step = when (problem.fix) {
-            Problem.Fix.KEY -> SetupActivity.Step.KEY
-            Problem.Fix.MICROPHONE -> SetupActivity.Step.MICROPHONE
+        val screen = when (problem.fix) {
+            Problem.Fix.KEY -> setup(SetupActivity.Step.KEY)
+            Problem.Fix.MICROPHONE -> setup(SetupActivity.Step.MICROPHONE)
+            Problem.Fix.BACKUP -> Intent(context, MainActivity::class.java).putExtra(PhoneBackup.EXTRA_OFFER, true)
             Problem.Fix.NONE -> null
         }
-        listener.onError(problem.text, canRetry, step?.let { Runnable { openSetup(it) } })
+        listener.onError(problem.text, canRetry, screen?.let {
+            Runnable { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        })
     }
 
-    private fun openSetup(step: SetupActivity.Step) {
-        context.startActivity(Intent(context, SetupActivity::class.java)
-            .putExtra(SetupActivity.EXTRA_STEP, step.name)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
+    private fun setup(step: SetupActivity.Step) =
+        Intent(context, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_STEP, step.name)
 }

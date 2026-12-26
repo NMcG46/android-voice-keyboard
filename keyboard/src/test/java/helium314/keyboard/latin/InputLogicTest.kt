@@ -108,7 +108,7 @@ class InputLogicTest {
     @BeforeTest
     fun setUp() {
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(
-            "${BuildConfig.APPLICATION_ID}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+            "${RuntimeEnvironment.getApplication().packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
         )
         latinIME = Robolectric.setupService(LatinIME::class.java)
         // start logging only after latinIME is created, avoids showing the stack traces if library is not found
@@ -170,7 +170,8 @@ class InputLogicTest {
                     Mockito.clearInvocations(state)
                     latinIME.keyboardActionListener.onCodeInput(code, 0, 0, false)
                     val enabled = if (pass == 0) !initial else initial
-                    assertEquals(before + (pref to enabled), latinIME.prefs().all)
+                    // unpacking the dictionary in the background may note that it is done
+                    assertEquals(before + (pref to enabled), latinIME.prefs().all.filterKeys { it in before || it == pref })
                     assertEquals(if (pref == Settings.PREF_AUTO_CAP) enabled else true, settingsValues.mAutoCap)
                     assertEquals(if (pref == Settings.PREF_FORCE_AUTO_CAPS) enabled else false, settingsValues.mForceAutoCaps)
                     val caps = if (settingsValues.mAutoCap) TextUtils.CAP_MODE_SENTENCES else 0
@@ -3235,7 +3236,7 @@ class InputLogicTest {
         dictation.listener.onPartial("see you soon")
         voice.stopVoice()
         dictation.listener.onError("No internet", true, null)
-        handleMessages()
+        delayedMessages.toList().forEach { it.callback?.run() }
         assertEquals("see you soon", text)
         retry!!.run()
         assertTrue(dictation.retried)
@@ -3362,7 +3363,7 @@ private val composingText get() = if (composingStart == -1 || composingEnd == -1
 private val ic = object : InputConnection {
     // pretty clear (though this may be slow depending on the editor)
     // bad return value here is likely the cause for that weird bug improved/fixed by fixIncorrectLength
-    override fun getTextBeforeCursor(p0: Int, p1: Int): CharSequence = textBeforeCursor.take(p0)
+    override fun getTextBeforeCursor(p0: Int, p1: Int): CharSequence = textBeforeCursor.takeLast(p0)
     // pretty clear (though this may be slow depending on the editor)
     override fun getTextAfterCursor(p0: Int, p1: Int): CharSequence = textAfterCursor.take(p0)
     // pretty clear
@@ -3552,13 +3553,21 @@ class ShadowInputMethodService {
 
 @Implements(Handler::class)
 class ShadowHandler {
+    @RealObject
+    private lateinit var handler: Handler
+
+    // background threads run by themselves: without this, writing preferences could wait forever
+    private val isBackground get() = handler.looper != android.os.Looper.getMainLooper()
+
     @Implementation
     fun sendMessage(message: Message) {
-        messages.add(message)
+        if (isBackground) handler.sendMessageAtTime(message, android.os.SystemClock.uptimeMillis())
+        else messages.add(message)
     }
     @Implementation
     fun sendMessageDelayed(message: Message, delay: Long) {
-        delayedMessages.add(message)
+        if (isBackground) handler.sendMessageAtTime(message, android.os.SystemClock.uptimeMillis())
+        else delayedMessages.add(message)
     }
 }
 

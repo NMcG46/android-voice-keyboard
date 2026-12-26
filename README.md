@@ -24,4 +24,10 @@ After that, new versions install by themselves.
 
 ## Credits
 
-Based on [Phone Whisper](https://github.com/kafkasl/phone-whisper) by kafkasl (Apache 2.0, see [LICENSE](LICENSE)), modified for hold-to-talk, word lists, offline cleanup and self-updates. The offline cleanup rules in `com/voicerewriter/textproc` are from [OpenWispr](https://github.com/RohitAg13/openWispr) (MIT, see [licenses](licenses/OpenWispr-MIT.txt)). On-phone speech uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
+The app as a whole is under the [GNU GPL v3](LICENSE), because its keyboard is.
+
+- Keyboard (`keyboard/`): [LeanType](https://github.com/LeanBitLab/LeanType) 4.4.6 (GPL v3), a version of [HeliBoard](https://github.com/Helium314/HeliBoard) and the Android Open Source Project keyboard ([Apache 2.0](licenses/AOSP-Apache-2.0.txt)). Changed to dictate with Hold to Talk, and to leave out plugins, online AI, camera access and its own updates.
+- Swipe typing (`swipe/`): the engine and model of [LeanType-Swipe-Plugin](https://github.com/LeanBitLab/LeanType-Swipe-Plugin) ([MIT](swipe/LICENSE)).
+- Bubble and dictation (`app/`, `voice/`): based on [Phone Whisper](https://github.com/kafkasl/phone-whisper) by kafkasl ([Apache 2.0](licenses/PhoneWhisper-Apache-2.0.txt)), modified for hold-to-talk, word lists, offline cleanup and self-updates.
+- Offline cleanup rules (`com/voicerewriter/textproc`): [OpenWispr](https://github.com/RohitAg13/openWispr) ([MIT](licenses/OpenWispr-MIT.txt)).
+- On-phone speech: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).

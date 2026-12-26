@@ -65,7 +65,7 @@ class ParserTest {
 
     @BeforeTest fun setUp() {
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(
-            "${BuildConfig.APPLICATION_ID}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+            "${RuntimeEnvironment.getApplication().packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
         )
         latinIME = Robolectric.setupService(LatinIME::class.java)
         ShadowLog.setupLogging()

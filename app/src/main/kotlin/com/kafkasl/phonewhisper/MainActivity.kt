@@ -20,6 +20,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -27,6 +28,8 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.radiobutton.MaterialRadioButton
+import helium314.keyboard.latin.utils.UncachedInputMethodManagerUtils
+import helium314.keyboard.settings.SettingsActivity
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -50,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cleanupKeySub: TextView
     private lateinit var promptRowSub: TextView
 
+    private lateinit var keyboardSub: TextView
     private lateinit var wordsSub: TextView
     private lateinit var triggerSub: TextView
     private lateinit var soundSub: TextView
@@ -96,6 +100,13 @@ class MainActivity : AppCompatActivity() {
         val statusRow = settingsRow("Status", "Checking...") { missingStep()?.let(::openSetup) }
         statusSubtitle = statusRow.findViewWithTag("subtitle")
         root.addView(statusRow)
+
+        root.addView(sectionHeader("Keyboard"))
+        val keyboardRow = settingsRow("Hold to Talk keyboard", "") {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        keyboardSub = keyboardRow.findViewWithTag("subtitle")
+        root.addView(keyboardRow)
 
         root.addView(sectionHeader("Dictation"))
         shortcutsContainer = vertical(0)
@@ -893,6 +904,12 @@ class MainActivity : AppCompatActivity() {
         val hasModel = LocalTranscriber.availableModels(this).isNotEmpty()
 
         refreshBackup()
+        val keyboards = getSystemService(InputMethodManager::class.java)
+        keyboardSub.text = when {
+            !UncachedInputMethodManagerUtils.isThisImeEnabled(this, keyboards) -> "Tap to turn it on. Dictation is built in."
+            !UncachedInputMethodManagerUtils.isThisImeCurrent(this, keyboards) -> "It's on, but you're using another keyboard. Tap to switch."
+            else -> "You're using it. Tap to change its size, colors and keys."
+        }
         soundSub.text = "${DictationPrefs.startSound(prefs()).label}. Never plays on silent or vibrate."
         triggerSub.text = DictationPrefs.trigger(prefs()).label
         cloudSwitch.isChecked = !useLocal

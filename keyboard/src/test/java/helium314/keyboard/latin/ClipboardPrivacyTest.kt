@@ -57,7 +57,7 @@ class ClipboardPrivacyTest {
 
     @BeforeTest fun setUp() {
         shadowOf(RuntimeEnvironment.getApplication())
-            .grantPermissions("${BuildConfig.APPLICATION_ID}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+            .grantPermissions("${RuntimeEnvironment.getApplication().packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         ExecutorUtils.setExecutorServiceForTests(executor)
         context.prefs().edit(commit = true) { clear() } // kept between tests
         Settings.init(context)
