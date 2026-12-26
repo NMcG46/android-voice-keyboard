@@ -53,6 +53,8 @@ class UpdaterTest {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
+        // The screen hears about a change just after the state itself changes.
+        Thread.sleep(50)
         shadowOf(Looper.getMainLooper()).idle()
     }
 

@@ -117,7 +117,7 @@ class DictationSession internal constructor(
 
     private fun capture(mic: AudioSource) {
         try {
-            if (DictationPrefs.startTone(prefs)) StartTone.playAndWait()
+            StartTone.playAndWait(app)
             if (capturing) main.post { if (state == State.RECORDING) listener.onListening() }
             val buffer = ByteArray(2048)
             while (capturing) {

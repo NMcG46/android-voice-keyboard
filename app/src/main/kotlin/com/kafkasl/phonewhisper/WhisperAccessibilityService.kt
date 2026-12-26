@@ -60,6 +60,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         private const val DRAG_THRESHOLD_DP = 24
         /** Gboard's toolbar is about as tall as the bubble, so this centres one on the other. */
         private const val TOOLBAR_OFFSET_DP = 1
+        private const val LIVE_TYPING_MS = 150L
         private const val IDLE_ALPHA = 0.6f
         private const val LONG_PRESS_MS = 280L
 
@@ -127,6 +128,10 @@ class WhisperAccessibilityService : AccessibilityService() {
     private var activeCleanupCall: Call? = null
     private var streamFailedDuringRecording = false
     private var streamQuotaExceeded = false
+    private var liveTyper: LiveTyper? = null
+    private var liveWords = ""
+    private var partialCount = 0
+    private val typeLive = Runnable { typeLiveWords() }
     private var latestCommittedText = ""
     private var latestInterimText = ""
     private var lastLiveDraftText = ""
@@ -860,6 +865,9 @@ class WhisperAccessibilityService : AccessibilityService() {
                 }
             }
             liveTranscriptText?.text = ssb
+            // The words are already in the message box, so the panel only needs the waves.
+            liveTranscriptScroll?.visibility =
+                if (liveTyper?.isTyping == true && !showActions) View.GONE else View.VISIBLE
             liveTranscriptScroll?.let { sv ->
                 val maxH = (92 * dp).toInt()
                 sv.post {
@@ -971,6 +979,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         wavRecorder?.abortAndDelete()
         wavRecorder = null
 
+        clearLiveWords()
         failedClip = null
         latestCommittedText = ""
         latestInterimText = ""
@@ -1007,6 +1016,11 @@ class WhisperAccessibilityService : AccessibilityService() {
         targetPackage = findFocusedEditableNode()?.packageName?.toString() ?: activeAppPackage()
         Diag.log(this, "start in $targetPackage, keyboard ${if (imeTop > 0) "up" else "not up"}")
         audioPeak = 0
+        partialCount = 0
+        liveWords = ""
+        liveTyper = if (DictationPrefs.liveTyping(prefs())) {
+            findFocusedEditableNode()?.takeIf { it.isEditable && !it.isPassword }?.let { LiveTyper(NodeTextBox(it)) }
+        } else null
         lastInserted = null
         activePreset = preset
         activeClipId = RecordingStore.newClipId()
@@ -1094,7 +1108,10 @@ class WhisperAccessibilityService : AccessibilityService() {
                     latestInterimText = interim
                     val draft = listOf(committed.trim(), interim.trim())
                         .filter { it.isNotEmpty() }.joinToString(" ")
-                    if (draft.isNotEmpty()) lastLiveDraftText = draft
+                    if (draft.isNotEmpty()) {
+                        lastLiveDraftText = draft
+                        handler.post { if (gen == sessionGen.get()) onLiveWords(draft) }
+                    }
                     if (state == State.RECORDING) {
                         updateLiveBar(
                             visible = true,
@@ -1150,7 +1167,8 @@ class WhisperAccessibilityService : AccessibilityService() {
                                 if (quota) {
                                     handleOutOfCreditsFallback(gen, wavPath, preset, latestCommittedText, message)
                                 } else {
-                                    enterOfflineRetryState(wavPath, preset, latestCommittedText, message)
+                                    // The recording is still whole, so try it once before giving up.
+                                    transcribeSavedWavFallback(gen, wavPath, preset, latestCommittedText)
                                 }
                             } else {
                                 resetToIdle(Problem.explain(message).text, report = true)
@@ -1184,10 +1202,9 @@ class WhisperAccessibilityService : AccessibilityService() {
             )
         }
 
-        val tone = DictationPrefs.startTone(prefs())
         thread(name = "pw-audio-capture") {
             // The microphone opens only after the tone has finished, so the tone is never recorded.
-            if (tone) StartTone.playAndWait()
+            StartTone.playAndWait(this)
             if (!recordingActive.get() || gen != sessionGen.get()) return@thread
             try {
                 recorder.startRecording()
@@ -1227,7 +1244,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         val diskRec = wavRecorder
         val bytesWritten = try { diskRec?.finish() ?: 0L } catch (_: Exception) { 0L }
         val wavFile = diskRec?.wavFile
-        Diag.log(this, "stop after $bytesWritten bytes, loudest $audioPeak")
+        Diag.log(this, "stop after $bytesWritten bytes, loudest $audioPeak, $partialCount live updates")
 
         if (bytesWritten <= 0L || wavFile == null || !wavFile.exists()) {
             diskRec?.abortAndDelete()
@@ -1611,6 +1628,7 @@ class WhisperAccessibilityService : AccessibilityService() {
     private fun onDiscardFailedClip() {
         val clip = failedClip
         if (clip != null) RecordingStore.deleteClip(this, clip.id)
+        clearLiveWords()
         failedClip = null
         wavRecorder = null
         state = State.IDLE
@@ -1696,6 +1714,7 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     private fun resetToIdle(msg: String, report: Boolean = false) {
         Diag.log(this, "ended: $msg")
+        clearLiveWords()
         wavRecorder = null
         liveSession = null
         state = State.IDLE
@@ -1722,12 +1741,59 @@ class WhisperAccessibilityService : AccessibilityService() {
         return (app?.root ?: rootInActiveWindow)?.packageName?.toString().orEmpty()
     }
 
+    /** Words heard so far. Written to the box a few times a second at most, which keeps other apps smooth. */
+    private fun onLiveWords(words: String) {
+        if (partialCount++ == 0) {
+            Diag.log(this, "first live words after ${System.currentTimeMillis() - recordingStartMs} ms, box ${if (liveTyper == null) "not available" else "ready"}")
+        }
+        val waiting = liveWords.isNotEmpty()
+        liveWords = words
+        if (!waiting) handler.postDelayed(typeLive, LIVE_TYPING_MS)
+    }
+
+    private fun typeLiveWords() {
+        val words = liveWords
+        liveWords = ""
+        if (state == State.RECORDING || state == State.POLISHING) liveTyper?.update(words)
+    }
+
+    private fun clearLiveWords() {
+        handler.removeCallbacks(typeLive)
+        liveWords = ""
+        liveTyper?.cancel()
+        liveTyper = null
+    }
+
+    private fun copy(text: String) = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+        .setPrimaryClip(ClipData.newPlainText("dictation", text))
+
     private fun injectText(
         text: String,
         feedback: String? = "Inserted",
         allowUndoRaw: Boolean = false,
         allowFlag: Boolean = false
     ) {
+        handler.removeCallbacks(typeLive)
+        val typer = liveTyper
+        liveTyper = null
+        when (typer?.finish(text)) {
+            LiveTyper.Result.DONE -> {
+                Diag.log(this, "live words replaced with ${text.length} characters")
+                lastInserted = text.trim()
+                feedback?.let { showFeedback(it, allowUndoRaw = allowUndoRaw, allowFlag = allowFlag) }
+                scheduleDockRefresh()
+                return
+            }
+            LiveTyper.Result.BOX_CHANGED -> {
+                // Pasting now would repeat words that are already in the box.
+                Diag.log(this, "box changed during dictation, copied")
+                copy(text)
+                showFeedback("You edited the message, so the cleaned version was copied instead.", durationMs = 4500L)
+                scheduleDockRefresh()
+                return
+            }
+            LiveTyper.Result.NOTHING_TYPED, null -> {}
+        }
         // Only ever type into the field that has focus, in the app where dictation started.
         val node = findFocusedEditableNode()?.takeIf {
             val pkg = it.packageName?.toString().orEmpty()
@@ -1736,8 +1802,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
         val existing = node?.takeUnless { it.isShowingHintText }?.text
         val insert = Cleanup.withLeadingSpace(existing, node?.textSelectionStart ?: -1, text)
-        val clip = ClipData.newPlainText("dictation", insert)
-        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+        copy(insert)
         val injected = node != null && tryInjectIntoNode(node, insert)
         lastInserted = insert.takeIf { injected }
         Diag.log(this, "typing ${insert.length} characters: " +

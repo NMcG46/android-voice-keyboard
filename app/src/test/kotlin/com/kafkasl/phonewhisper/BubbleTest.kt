@@ -72,7 +72,7 @@ class BubbleTest {
 
     private fun ready() {
         shadowOf(ctx as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
-        prefs.edit().putBoolean(AppPrefs.KEY_USE_LOCAL, true).putBoolean(DictationPrefs.KEY_START_TONE, false).commit()
+        prefs.edit().putBoolean(AppPrefs.KEY_USE_LOCAL, true).putString(DictationPrefs.KEY_START_SOUND, "OFF").commit()
     }
 
     @Test fun `pressing without microphone access says so and opens that step`() {
@@ -190,10 +190,50 @@ class BubbleTest {
         assertTrue("Google key saved: yes" in report)
     }
 
-    @Test fun `start tone is short, audible and ends quietly`() {
-        val pcm = StartTone.samples()
-        assertTrue(pcm.size < 48000 / 4)
-        assertTrue(pcm.max() in 3000..20000)
-        assertTrue(kotlin.math.abs(pcm.last().toInt()) < 300)
+    @Test fun `start sounds are short, soft and end quietly`() {
+        for (sound in StartSound.entries - StartSound.OFF) {
+            val pcm = sound.samples()
+            assertTrue(pcm.size <= StartTone.RATE / 5)
+            assertTrue("${sound.name} ${pcm.max()}", pcm.max() in 1500..5500)
+            assertTrue(kotlin.math.abs(pcm.first().toInt()) < 50 && kotlin.math.abs(pcm.last().toInt()) < 50)
+            System.getenv("SOUND_DIR")?.let { dir ->
+                val bytes = ByteArray(pcm.size * 2) { (if (it % 2 == 0) pcm[it / 2].toInt() else pcm[it / 2].toInt() shr 8).toByte() }
+                File(dir, "${sound.name}.pcm").writeBytes(bytes)
+            }
+        }
     }
+
+    @Test fun `the start sound respects silent, vibrate and zero volume`() {
+        val audio = ctx.getSystemService(android.media.AudioManager::class.java)
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
+        audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        assertTrue(StartTone.canPlay(ctx))
+        audio.ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE
+        assertFalse(StartTone.canPlay(ctx))
+        audio.ringerMode = android.media.AudioManager.RINGER_MODE_SILENT
+        assertFalse(StartTone.canPlay(ctx))
+        audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
+        assertFalse(StartTone.canPlay(ctx))
+    }
+
+    @Test fun `live words go to the box and become the final text`() {
+        ready()
+        touch(MotionEvent.ACTION_DOWN)
+        boxText = "Hi Sam."
+        val box = object : TextBox {
+            override fun read() = TextBox.Content(boxText, boxText.length, boxText.length)
+            override fun write(text: String, cursor: Int): Boolean { boxText = text; return true }
+        }
+        WhisperAccessibilityService::class.java.getDeclaredField("liveTyper").apply { isAccessible = true }.set(service, LiveTyper(box))
+        val live = WhisperAccessibilityService::class.java.getDeclaredMethod("onLiveWords", String::class.java).apply { isAccessible = true }
+        live.invoke(service, "um see"); live.invoke(service, "um see you"); idle(200)
+        assertEquals("Hi Sam. um see you", boxText)
+        val finish = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "injectText" && it.parameterCount == 4 }
+        finish.isAccessible = true
+        finish.invoke(service, "See you.", "Inserted", false, false)
+        assertEquals("Hi Sam. See you.", boxText)
+    }
+
+    private var boxText = ""
 }
