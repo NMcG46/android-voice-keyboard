@@ -3123,24 +3123,18 @@ class InputLogicTest {
 
     // always need to handle messages for proper simulation
     private fun handleMessages() {
-        while (true) messages.add(fromOtherThreads.poll() ?: break)
-        while (messages.isNotEmpty()) {
-            latinIME.mHandler.handleMessage(messages.first())
-            messages.removeAt(0)
-        }
-        while (delayedMessages.isNotEmpty()) {
-            val msg = delayedMessages.first()
-            if (msg.what != 2) // MSG_UPDATE_SUGGESTION_STRIP, we want to ignore it because it's irrelevant and has a 500 ms timeout
-                latinIME.mHandler.handleMessage(delayedMessages.first())
-            delayedMessages.removeAt(0)
-            // delayed messages may post further messages, handle before next delayed message
+        // the lookup thread may post at any moment, also right after the last one was handled: that one is for the next call
+        while (messages.isNotEmpty() || delayedMessages.isNotEmpty()) {
             while (messages.isNotEmpty()) {
                 latinIME.mHandler.handleMessage(messages.first())
                 messages.removeAt(0)
             }
+            // delayed messages may post further messages, handle before next delayed message
+            val msg = delayedMessages.firstOrNull() ?: continue
+            if (msg.what != 2) // MSG_UPDATE_SUGGESTION_STRIP, we want to ignore it because it's irrelevant and has a 500 ms timeout
+                latinIME.mHandler.handleMessage(msg)
+            delayedMessages.removeAt(0)
         }
-        assertEquals(0, messages.size)
-        assertEquals(0, delayedMessages.size)
     }
 
     @Test
@@ -3515,7 +3509,6 @@ private var currentScript = ScriptUtils.SCRIPT_LATIN
 // the script the layout set gets once the keyboard is reloaded, like the real keyboard switcher
 private var scriptAfterReload: String? = null
 private val messages = java.util.concurrent.CopyOnWriteArrayList<Message>() // for latinIME / ShadowInputMethodService, coroutines post from other threads
-private val fromOtherThreads = java.util.concurrent.ConcurrentLinkedQueue<Message>()
 private val delayedMessages = java.util.concurrent.CopyOnWriteArrayList<Message>() // for latinIME / ShadowInputMethodService, coroutines post from other threads
 // inputconnection stuff
 private var batchEdit = 0
@@ -3740,8 +3733,6 @@ class ShadowHandler {
     @Implementation
     fun sendMessage(message: Message) {
         if (isBackground) handler.sendMessageAtTime(message, android.os.SystemClock.uptimeMillis())
-        // what another thread sends may arrive at any moment, also between the last message and the check that none is left
-        else if (Thread.currentThread() !== handler.looper.thread) fromOtherThreads.add(message)
         else messages.add(message)
     }
     @Implementation

@@ -1,4 +1,11 @@
+1.31
+- Suggested words and names now show up in more apps. Some apps ask keyboards not to suggest anything in their text boxes, and ours used to listen. Now it helps you there too.
+- Password, email and web address boxes stay as they were: no suggestions there. Web pages that ask for none are left alone too, because words can get mixed up there.
+- Start a new sentence and you get guesses for its first word. An empty box still shows your tools.
+- "Copy report" now says why a text box shows no words. It never includes what you type.
+
 1.30
+Size: 22.8 MB
 - Key sounds come much closer to your touch. Looking up suggested words no longer holds up your keys, the sound stays awake while the keyboard is open, and it asks your phone for its fastest way to the speaker.
 - "Copy report" now shows how long your phone really takes from touch to sound. You'll find it under "Not working?".
 - "Bring back" no longer offers a message you already sent.
