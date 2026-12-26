@@ -74,6 +74,8 @@ import java.util.zip.ZipOutputStream
 //  https://developer.android.com/topic/performance/baselineprofiles/overview
 // todo: consider viewModel, at least for LanguageScreen and ColorsScreen it might help making them less awkward and complicated
 open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPreferenceChangeListener {
+    init { helium314.keyboard.latin.App.prepareKeyboard() }
+
     override fun attachBaseContext(newBase: Context) {
         val prefs = DeviceProtectedUtils.getSharedPreferences(newBase)
         val lang = prefs.getString(Settings.PREF_APP_LANGUAGE, Defaults.PREF_APP_LANGUAGE) ?: Defaults.PREF_APP_LANGUAGE

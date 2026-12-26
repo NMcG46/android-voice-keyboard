@@ -42,6 +42,7 @@ import java.util.concurrent.Semaphore
  * Service for spell checking, using LatinIME's dictionaries and mechanisms.
  */
 class AndroidSpellCheckerService : SpellCheckerService(), SharedPreferences.OnSharedPreferenceChangeListener {
+    init { helium314.keyboard.latin.App.prepareKeyboard() }
 
     private val MAX_NUM_OF_THREADS_READ_DICTIONARY = 2
     private val mSemaphore = Semaphore(MAX_NUM_OF_THREADS_READ_DICTIONARY, true)

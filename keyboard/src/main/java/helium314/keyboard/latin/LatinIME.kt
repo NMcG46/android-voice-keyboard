@@ -138,6 +138,7 @@ class LatinIME : InputMethodService(),
     SuggestionStripView.Listener,
     SuggestionStripViewAccessor,
     DictionaryFacilitator.DictionaryInitializationListener {
+    init { App.prepareKeyboard() }
 
     private var lastSettingsLocale: Locale? = null
     private var lastInputType = 0

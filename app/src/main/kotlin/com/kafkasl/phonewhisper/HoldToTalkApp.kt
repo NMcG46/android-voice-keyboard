@@ -9,6 +9,8 @@ import helium314.keyboard.latin.voice.KeyboardDictation
 
 /** Starts the keyboard's parts and gives its mic key the same dictation as the bubble. */
 class HoldToTalkApp : App() {
+    override val preparesAtStart get() = false
+
     override fun onCreate() {
         // before the keyboard starts, which reads it for its default theme
         KeyboardLook.current = KeyboardLook(
