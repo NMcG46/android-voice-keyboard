@@ -89,6 +89,7 @@ class UpdaterTest {
             }
         }
         Updater.updateUrl = server.url("/latest.json").toString()
+        Updater.freshUrl = null
         Updater.confirmIntent = null
         Updater.visibleScreen = null
         Updater.set(ctx, Updater.State(Updater.Stage.IDLE))
@@ -102,6 +103,17 @@ class UpdaterTest {
     @After fun tearDown() {
         server.shutdown()
         ctx.cacheDir.listFiles()?.forEach { it.delete() }
+    }
+
+    @Test fun `the uncached address is built from the plain one`() {
+        assertEquals("https://api.github.com/repos/me/app/contents/latest.json?ref=updates",
+            Updater.freshUrlOf("https://raw.githubusercontent.com/me/app/updates/latest.json"))
+    }
+
+    @Test fun `the fastest speed at this resolution wins`() {
+        val modes = listOf(Triple(1080, 2340, 60f), Triple(1080, 2340, 165f), Triple(1080, 2340, 120f), Triple(1440, 3120, 240f))
+        assertEquals(165f, Smooth.fastest(modes[0], modes) { it }!!.third)
+        assertNull(Smooth.fastest(modes[3], modes) { it })
     }
 
     @Test fun `opening the app shows no card for an update that installs itself`() {

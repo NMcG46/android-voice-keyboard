@@ -21,9 +21,13 @@ object GeminiLiveClient {
     internal var restBase =
         "https://generativelanguage.googleapis.com/v1beta/models"
 
-    private const val MAX_PRE_SETUP_CHUNKS = 240
+    private const val MAX_PRE_SETUP_CHUNKS = 480
     /** How long to wait after the last sign of life from Google once the person has stopped. */
     private const val FINISH_TIMEOUT_MS = 2200L
+    /** The same wait when live words have already arrived, so only the last few can be missing. */
+    private const val SHORT_FINISH_MS = 1400L
+    /** The longest wait after the end once there are words, even while Google is still sending guesses. */
+    private const val LONGEST_FINISH_MS = 3000L
     /** The finished text is here. Google's "done" message normally follows within a few milliseconds. */
     private const val SETTLE_MS = 250L
     private const val MAX_VOCABULARY = 100
@@ -218,6 +222,7 @@ object GeminiLiveClient {
         private var streamEndSent = false
         private val terminated = AtomicBoolean(false)
         private var finishTimer: ScheduledFuture<*>? = null
+        private var endSentAt = 0L
 
         internal fun attach(webSocket: WebSocket) {
             synchronized(this) { ws = webSocket }
@@ -257,6 +262,7 @@ object GeminiLiveClient {
         private fun sendEnd() {
             if (streamEndSent) return
             streamEndSent = true
+            endSentAt = System.nanoTime()
             ws?.send(if (manual) buildActivityJson(start = false) else buildAudioStreamEndJson())
         }
 
@@ -392,8 +398,12 @@ object GeminiLiveClient {
             else if (errorMsg != null) listener.onError(errorMsg!!, partial)
         }
 
-        private fun scheduleFinishTimeout(afterMs: Long = FINISH_TIMEOUT_MS) {
+        private fun scheduleFinishTimeout(longest: Long = FINISH_TIMEOUT_MS) {
             finishTimer?.cancel(false)
+            val afterMs = if (streamEndSent && manual && currentFullText().isNotEmpty()) {
+                val waited = (System.nanoTime() - endSentAt) / 1_000_000
+                minOf(longest, SHORT_FINISH_MS, LONGEST_FINISH_MS - waited).coerceAtLeast(0)
+            } else longest
             finishTimer = scheduler.schedule({
                 if (!terminated.compareAndSet(false, true)) return@schedule
                 val finalStr: String

@@ -22,6 +22,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
@@ -40,8 +41,10 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import com.voicerewriter.textproc.VocabEntry
 import okhttp3.Call
 import java.io.File
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
@@ -53,7 +56,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         var instance: WhisperAccessibilityService? = null
         private const val TAG = "PhoneWhisper"
         private const val SAMPLE_RATE = 16000
-        private const val CHUNK_BYTES = 2048 // 64 ms of 16 kHz mono 16-bit PCM
+        private const val CHUNK_BYTES = 1024 // 32 ms of 16 kHz mono 16-bit PCM
 
         private const val BTN_DP = 50
         private const val PAD_DP = 14
@@ -62,7 +65,11 @@ class WhisperAccessibilityService : AccessibilityService() {
         private const val DRAG_THRESHOLD_DP = 24
         /** Gboard's toolbar is about as tall as the bubble, so this centres one on the other. */
         private const val TOOLBAR_OFFSET_DP = 1
-        /** Marks the panel while it fades away, so news arriving meanwhile brings it back. */
+        /** How long to wait for Google's cleanup when no words are in the box yet, and when they already are. */
+        private const val CLEANUP_WAIT_MS = 1500L
+        private const val POLISH_WAIT_MS = 5000L
+        /** Less voice than this, with no words from Google, isn't worth asking a second time. */
+        private const val WORTH_ASKING_MS = 400
         /** The shortest time between two changes to the message box. */
         private const val LIVE_TYPING_MS = 80L
         private const val MIN_KEYBOARD_DP = 90
@@ -71,7 +78,6 @@ class WhisperAccessibilityService : AccessibilityService() {
         private const val LONG_PRESS_MS = 280L
 
         private const val COLOR_RECORDING = Look.DANGER
-        private const val COLOR_ERROR = Look.DANGER
         private const val COLOR_PRIMARY = Look.ACCENT
         private const val COLOR_RING = Look.INK
         private const val COLOR_TEXT_PRIMARY = Look.INK
@@ -114,6 +120,7 @@ class WhisperAccessibilityService : AccessibilityService() {
     private var liveWords = ""
     private var partialCount = 0
     private val typeLive = Runnable { typeLiveWords() }
+    private val typing = Executors.newSingleThreadExecutor { Thread(it, "live-typing").apply { isDaemon = true } }
     private var latestCommittedText = ""
     private var latestInterimText = ""
     private var lastLiveDraftText = ""
@@ -137,8 +144,9 @@ class WhisperAccessibilityService : AccessibilityService() {
     /** Keeps the app up to date without anyone noticing. Costs next to nothing, and pauses while the phone sleeps. */
     private val updateTicker = object : Runnable {
         override fun run() {
-            Updater.checkIfDue(this@WhisperAccessibilityService)
+            // First, because a check that is still running holds back an install.
             installWhenQuiet()
+            Updater.checkIfDue(this@WhisperAccessibilityService) { ready -> if (ready) handler.post { installWhenQuiet() } }
             handler.postDelayed(this, UPDATE_TICK_MS)
         }
     }
@@ -203,7 +211,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         if (state != State.IDLE) return
         val ime = keyboardWindow()
         val locked = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
-        if (locked || !isDictationAllowedHere() || (ime == null && !DictationPrefs.alwaysShow(prefs()))) {
+        if (locked || ime != null && isOwnKeyboard() || !isDictationAllowedHere() || (ime == null && !DictationPrefs.alwaysShow(prefs()))) {
             dock.visibility = View.GONE
             return
         }
@@ -228,6 +236,10 @@ class WhisperAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
         handler.postDelayed({ onMicTap() }, if (state == State.IDLE) 450L else 0L)
     }
+
+    /** This app's own keyboard has a mic key, so the bubble would only be in the way. */
+    private fun isOwnKeyboard() =
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty().startsWith("$packageName/")
 
     /** The keyboard, if it is really on screen. A closed one can linger as an empty window or a thin strip. */
     private fun keyboardWindow(): AccessibilityWindowInfo? = windows.firstOrNull { w ->
@@ -525,7 +537,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                     }
                 }
                 State.ERROR_RETRY -> {
-                    micButton?.background = Look.mic(intArrayOf(COLOR_ERROR))
+                    micButton?.background = Look.mic()
                     spinner?.visibility = View.GONE
                     micBadge?.visibility = View.GONE
                 }
@@ -606,6 +618,7 @@ class WhisperAccessibilityService : AccessibilityService() {
     }
 
     private fun cancelActiveSession(silent: Boolean) {
+        polish?.let { settle(it, it.quick) }
         sessionGen.incrementAndGet()
         recordingActive.set(false)
         handler.removeCallbacks(timerTicker)
@@ -661,6 +674,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
 
         closeHint()
+        polish?.let { settle(it, it.quick) }
         val gen = sessionGen.incrementAndGet()
         targetPackage = findFocusedEditableNode()?.packageName?.toString() ?: activeAppPackage()
         Diag.log(this, "start in $targetPackage, keyboard ${if (imeTop > 0) "up" else "not up"}")
@@ -700,7 +714,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
-        val bufSize = maxOf(minBuf, CHUNK_BYTES * 8)
+        val bufSize = maxOf(minBuf, CHUNK_BYTES * 16)
         val recorder = try {
             AudioRecord(
                 MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
@@ -759,8 +773,6 @@ class WhisperAccessibilityService : AccessibilityService() {
                         lastLiveDraftText = draft
                         handler.post { if (gen == sessionGen.get()) onLiveWords(draft) }
                     }
-                    if (state == State.RECORDING) {
-                    }
                 }
 
                 override fun onFinalized(fullText: String) {
@@ -772,6 +784,9 @@ class WhisperAccessibilityService : AccessibilityService() {
                         if ((voiceFocus?.voicedMs ?: 0) < VoiceFocus.MIN_SPEECH_MS) {
                             wavRecorder?.abortAndDelete()
                             resetToIdle("I didn't hear any words. Try again a little closer.")
+                        } else if (finalRaw.isEmpty() && (voiceFocus?.voicedMs ?: 0) < WORTH_ASKING_MS) {
+                            wavRecorder?.abortAndDelete()
+                            resetToIdle("nothing heard in a short sound")
                         } else if (finalRaw.isEmpty()) {
                             val wavPath = wavRecorder?.wavFile?.absolutePath
                             if (wavPath != null && File(wavPath).length() > 1000) {
@@ -871,6 +886,7 @@ class WhisperAccessibilityService : AccessibilityService() {
     private fun stopRecordingAndFinalize() {
         val gen = sessionGen.get()
         timings.mark(Timings.Step.STOP)
+        Diag.log(this, "bars: ${stage?.frames}")
         recordingActive.set(false)
         handler.removeCallbacks(timerTicker)
 
@@ -1082,47 +1098,97 @@ class WhisperAccessibilityService : AccessibilityService() {
                 badge = preset.badge, polished = true)
             return
         }
-        pendingRaw = rawText
-        // Show the quick tidy-up at once. The finished version takes its place a moment later.
+        // The quick tidy-up goes in the box at once, and that is the end of it for the person. Google's version
+        // takes its place quietly if it comes soon.
         handler.removeCallbacks(typeLive)
         liveWords = ""
-        liveTyper?.update(offlineText)
-        timings.cleanedByGoogle()
-
-
-        activeCleanupCall = PostProcessor.process(
-            rawText = rawText,
-            prompt = Cleanup.prompt(AppPrefs.cleanupPrompt(prefs()), words, style),
-            apiKey = cleanupKey,
-            baseUrl = AppPrefs.cleanupBaseUrl(prefs()),
-            model = AppPrefs.cleanupModel(prefs()),
-            context = activeContext,
-            languageCode = preset.languageCode,
-            names = words.map { it.canonical }
-        ) { result ->
-            handler.post {
-                if (gen != sessionGen.get()) return@post
-                activeCleanupCall = null
-                val finalText = result.text?.takeIf { it.isNotBlank() }
-                if (finalText != null) {
-                    saveClipRecord(wavPath, durationSec, preset, rawText, finalText, RecordingStore.STATUS_COMPLETED)
-                    finishAndInject(
-                        text = finalText,
-                        badge = preset.badge,
-                        polished = finalText != rawText
-                    )
-                } else {
-                    Diag.log(this, "cleanup used phone rules: ${result.error}")
-                    Log.w(TAG, "Cleanup fell back to offline rules: ${result.error}")
-                    saveClipRecord(wavPath, durationSec, preset, rawText, offlineText, RecordingStore.STATUS_COMPLETED)
-                    finishAndInject(
-                        text = offlineText,
-                        badge = preset.badge,
-                        polished = true
-                    )
-                }
-            }
+        val typer = liveTyper
+        val inBox = typer?.finish(offlineText)
+        if (inBox == LiveTyper.Result.BOX_CHANGED) {
+            saveClipRecord(wavPath, durationSec, preset, rawText, offlineText, RecordingStore.STATUS_COMPLETED)
+            finishAndInject(offlineText, badge = preset.badge, polished = true)
+            return
         }
+        if (typer != null && inBox == LiveTyper.Result.DONE) {
+            liveTyper = null
+            lastInserted = offlineText.trim()
+            saveClipRecord(wavPath, durationSec, preset, rawText, offlineText, RecordingStore.STATUS_COMPLETED)
+            wavRecorder = null
+            failedClip = null
+            state = State.IDLE
+            updateDockVisuals()
+            scheduleDockRefresh()
+            timings.mark(Timings.Step.DONE)
+            Diag.log(this, timings.summary())
+            val job = Polish(offlineText, SystemClock.elapsedRealtime()).also { polish = it }
+            job.call = cleanUp(rawText, words, style, cleanupKey, preset) { result ->
+                if (polish !== job) return@cleanUp
+                val better = result.text?.takeIf { it.isNotBlank() }
+                val used = better != null && typer.polish(better)
+                Diag.log(this, "polish after ${SystemClock.elapsedRealtime() - job.begun} ms: " +
+                    (if (used) "used" else result.error ?: "the box changed, left alone"))
+                if (used) {
+                    lastInserted = better!!.trim()
+                    saveClipRecord(wavPath, durationSec, preset, rawText, better, RecordingStore.STATUS_COMPLETED)
+                }
+                settle(job, if (used) better!! else offlineText, watch = true)
+            }
+            handler.postDelayed({
+                if (polish === job) {
+                    Diag.log(this, "polish took too long")
+                    settle(job, offlineText, watch = true)
+                }
+            }, POLISH_WAIT_MS)
+            return
+        }
+
+        pendingRaw = rawText
+        timings.cleanedByGoogle()
+        val giveUp = Runnable {
+            if (gen != sessionGen.get() || state != State.POLISHING) return@Runnable
+            Diag.log(this, "cleanup took too long, used phone rules")
+            sessionGen.incrementAndGet()
+            activeCleanupCall?.cancel()
+            activeCleanupCall = null
+            saveClipRecord(wavPath, durationSec, preset, rawText, offlineText, RecordingStore.STATUS_COMPLETED)
+            finishAndInject(offlineText, badge = preset.badge, polished = true)
+        }
+        handler.postDelayed(giveUp, CLEANUP_WAIT_MS)
+        activeCleanupCall = cleanUp(rawText, words, style, cleanupKey, preset) { result ->
+            if (gen != sessionGen.get()) return@cleanUp
+            handler.removeCallbacks(giveUp)
+            activeCleanupCall = null
+            val better = result.text?.takeIf { it.isNotBlank() }
+            if (better == null) Diag.log(this, "cleanup used phone rules: ${result.error}")
+            val text = better ?: offlineText
+            saveClipRecord(wavPath, durationSec, preset, rawText, text, RecordingStore.STATUS_COMPLETED)
+            finishAndInject(text, badge = preset.badge, polished = text != rawText)
+        }
+    }
+
+    /** Asks Google to tidy up the words. [then] runs on the main thread. */
+    private fun cleanUp(raw: String, words: List<VocabEntry>, style: String, key: String, preset: ShortcutPreset,
+                        then: (PostProcessor.Result) -> Unit) = PostProcessor.process(
+        rawText = raw,
+        prompt = Cleanup.prompt(AppPrefs.cleanupPrompt(prefs()), words, style),
+        apiKey = key,
+        baseUrl = AppPrefs.cleanupBaseUrl(prefs()),
+        model = AppPrefs.cleanupModel(prefs()),
+        context = activeContext,
+        languageCode = preset.languageCode,
+        names = words.map { it.canonical }
+    ) { result -> handler.post { then(result) } }
+
+    /** Finished words that are already in the box, while a better version may still come. */
+    private class Polish(val quick: String, val begun: Long) { var call: Call? = null }
+    private var polish: Polish? = null
+
+    private fun settle(job: Polish, text: String, watch: Boolean = false) {
+        polish = null
+        job.call?.cancel()
+        recordHistory(text)
+        // Watching any earlier would take the swap for a fix by the person.
+        if (watch) watchForFixes(text)
     }
 
     private fun finishAndInject(
@@ -1356,7 +1422,8 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
         val waiting = liveWords.isNotEmpty()
         liveWords = words
-        if (!waiting) handler.postDelayed(typeLive, maxOf(0L, nextLiveWrite - SystemClock.uptimeMillis()))
+        // While a change is still going in, the next one follows when it is done.
+        if (!waiting && nextLiveWrite != Long.MAX_VALUE) handler.postDelayed(typeLive, maxOf(0L, nextLiveWrite - SystemClock.uptimeMillis()))
     }
 
     private fun typeLiveWords() {
@@ -1364,13 +1431,24 @@ class WhisperAccessibilityService : AccessibilityService() {
         liveWords = ""
         val typer = liveTyper ?: return
         if (typer.hasStopped || (state != State.RECORDING && state != State.POLISHING)) return
-        val begun = SystemClock.uptimeMillis()
-        typer.update(words)
-        val took = SystemClock.uptimeMillis() - begun
-        timings.boxWrite(took)
-        // A slow app gets more time between changes, so it never falls behind.
-        nextLiveWrite = begun + took + maxOf(LIVE_TYPING_MS, took)
-        if (typer.hasStopped) Diag.log(this, "live words stopped, the box holds something else")
+        // Other apps can take a while to accept a change, and waiting for them here would make the bars stutter.
+        nextLiveWrite = Long.MAX_VALUE
+        typing.execute {
+            val begun = SystemClock.uptimeMillis()
+            typer.update(words)
+            val took = SystemClock.uptimeMillis() - begun
+            timings.boxWrite(took)
+            handler.post {
+                // A slow app gets more time between changes, so it never falls behind.
+                nextLiveWrite = begun + took + maxOf(LIVE_TYPING_MS, took)
+                if (liveTyper !== typer) return@post
+                if (typer.hasStopped) Diag.log(this, "live words stopped, the box holds something else")
+                else if (liveWords.isNotEmpty()) {
+                    handler.removeCallbacks(typeLive)
+                    handler.postDelayed(typeLive, maxOf(0L, nextLiveWrite - SystemClock.uptimeMillis()))
+                }
+            }
+        }
     }
 
     private fun clearLiveWords() {

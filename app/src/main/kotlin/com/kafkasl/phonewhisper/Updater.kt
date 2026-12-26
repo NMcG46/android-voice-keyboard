@@ -50,6 +50,12 @@ object Updater {
     private val waiting = mutableListOf<(Boolean) -> Unit>()
     /** Replaced in tests. */
     internal var updateUrl = BuildConfig.UPDATE_URL
+    /** The same file without the plain address's five-minute cache. It allows few requests, so it may refuse. */
+    internal var freshUrl: String? = freshUrlOf(BuildConfig.UPDATE_URL)
+
+    internal fun freshUrlOf(url: String): String? =
+        Regex("https://raw\\.githubusercontent\\.com/([^/]+/[^/]+)/([^/]+)/(.+)").matchEntire(url)?.destructured
+            ?.let { (repo, branch, file) -> "https://api.github.com/repos/$repo/contents/$file?ref=$branch" }
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -97,9 +103,9 @@ object Updater {
         ?.filter { it.name.removePrefix("update-").removeSuffix(".apk").toInt() > BuildConfig.VERSION_CODE }
         ?.maxByOrNull { it.name.removePrefix("update-").removeSuffix(".apk").toInt() }
 
-    fun checkIfDue(ctx: Context) {
+    fun checkIfDue(ctx: Context, done: (Boolean) -> Unit = {}) {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (System.currentTimeMillis() - prefs.getLong(KEY_LAST_CHECK, 0L) >= CHECK_EVERY_MS) check(ctx)
+        if (System.currentTimeMillis() - prefs.getLong(KEY_LAST_CHECK, 0L) >= CHECK_EVERY_MS) check(ctx, done)
     }
 
     /** Looks for a newer release and downloads it. [done] gets true when an update is ready. */
@@ -116,10 +122,7 @@ object Updater {
             var ready = false
             try {
                 if (state.version == 0) set(app, State(Stage.CHECKING))
-                val release = client.newCall(Request.Builder().url(updateUrl).build()).execute().use { r ->
-                    if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-                    parseRelease(r.body?.string().orEmpty()) ?: throw IOException("unreadable update information")
-                }
+                val release = newest()
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
                 if (release.versionCode > BuildConfig.VERSION_CODE) {
@@ -142,6 +145,19 @@ object Updater {
             }
             val callers = synchronized(waiting) { busy = false; waiting.toList().also { waiting.clear() } }
             callers.forEach { it(ready) }
+        }
+    }
+
+    private fun newest(): Release {
+        freshUrl?.let { url -> runCatching { fetch(url) }.getOrNull() }?.let { return it }
+        return fetch(updateUrl)
+    }
+
+    private fun fetch(url: String): Release {
+        val request = Request.Builder().url(url).header("Accept", "application/vnd.github.raw+json").build()
+        return client.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            parseRelease(r.body?.string().orEmpty()) ?: throw IOException("unreadable update information")
         }
     }
 

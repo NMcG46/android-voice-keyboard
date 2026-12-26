@@ -44,7 +44,7 @@ class NodeTextBox(
 /**
  * Shows words in the message box while they are being spoken, then swaps them for the finished text.
  * Whatever was in the box before and after the cursor stays. If the person types meanwhile, it stops
- * touching the box, so their typing always wins.
+ * touching the box, so their typing always wins. Safe to use from any thread.
  */
 class LiveTyper(private val box: TextBox, private val clock: () -> Long = System::currentTimeMillis) {
     enum class Result { DONE, NOTHING_TYPED, BOX_CHANGED }
@@ -52,18 +52,18 @@ class LiveTyper(private val box: TextBox, private val clock: () -> Long = System
     private val start = box.read()
     private val before = start?.run { text.substring(0, selectionStart) }.orEmpty()
     private val after = start?.run { text.substring(selectionEnd) }.orEmpty()
-    private var stopped = start == null
+    @Volatile private var stopped = start == null
     /** What the box should hold now, and what it held lately, for apps that apply changes late. */
     private var expected = start?.text.orEmpty()
     private val replaced = ArrayDeque<Pair<String, Long>>()
     private var strangeSince: Long? = null
-    private var typed = ""
+    @Volatile private var typed = ""
 
     /** True once this box can't be written to, so the words have to be shown somewhere else. */
     val hasStopped get() = stopped
     val isTyping get() = typed.isNotEmpty() && !stopped
 
-    fun update(words: String) {
+    @Synchronized fun update(words: String) {
         if (stopped || words.isBlank()) return
         val piece = Cleanup.withLeadingSpace(before, before.length, words.trim())
         if (piece == typed) return
@@ -78,13 +78,20 @@ class LiveTyper(private val box: TextBox, private val clock: () -> Long = System
     }
 
     /** Leaves [text] in the box in place of the live words. */
-    fun finish(text: String): Result {
+    @Synchronized fun finish(text: String): Result {
         if (typed.isEmpty()) return Result.NOTHING_TYPED
         return if (swap(Cleanup.withLeadingSpace(before, before.length, text.trim()))) Result.DONE else Result.BOX_CHANGED
     }
 
+    /** Swaps in a better version of words that are already there, unless the person has touched the box since. */
+    @Synchronized fun polish(text: String): Boolean {
+        val piece = Cleanup.withLeadingSpace(before, before.length, text.trim())
+        if (typed.isEmpty() || piece.isBlank()) return false
+        return piece == typed || same(box.read()?.text ?: return false, expected) && put(piece)
+    }
+
     /** Puts the box back as it was. */
-    fun cancel() {
+    @Synchronized fun cancel() {
         if (typed.isNotEmpty()) swap("")
         stopped = true
     }

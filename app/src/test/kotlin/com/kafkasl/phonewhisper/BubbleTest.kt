@@ -398,12 +398,74 @@ class BubbleTest {
         }
         WhisperAccessibilityService::class.java.getDeclaredField("liveTyper").apply { isAccessible = true }.set(service, LiveTyper(box))
         val live = WhisperAccessibilityService::class.java.getDeclaredMethod("onLiveWords", String::class.java).apply { isAccessible = true }
-        live.invoke(service, "um see"); live.invoke(service, "um see you"); idle(200)
+        live.invoke(service, "um see"); live.invoke(service, "um see you"); idle(200); Thread.sleep(200); idle(200)
         assertEquals("Hi Sam. um see you", boxText)
         val finish = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "injectText" }
         finish.isAccessible = true
         finish.invoke(service, "See you.")
         assertEquals("Hi Sam. See you.", boxText)
+    }
+
+    /** Ends a dictation whose live words are in the box, with a cleanup service that answers after [delayMs]. */
+    private fun finishWith(answer: String, delayMs: Long, during: () -> Unit = {}) {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.enqueue(okhttp3.mockwebserver.MockResponse().setHeadersDelay(delayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .setBody("""{"choices":[{"message":{"content":"$answer"}}]}"""))
+        ready()
+        prefs.edit().putString(AppPrefs.KEY_CLEANUP_BASE_URL, server.url("/").toString())
+            .putString(AppPrefs.KEY_GEMINI_API_KEY, "k").commit()
+        touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP); idle(100)
+        boxText = ""
+        val box = object : TextBox {
+            override fun read() = TextBox.Content(boxText, boxText.length, boxText.length)
+            override fun write(text: String, cursor: Int): Boolean { boxText = text; return true }
+        }
+        fun set(name: String, value: Any) =
+            WhisperAccessibilityService::class.java.getDeclaredField(name).apply { isAccessible = true }.set(service, value)
+        val typer = LiveTyper(box).also { it.update("um see you to five no six") }
+        set("liveTyper", typer)
+        set("onPhone", false)
+        field<java.util.concurrent.atomic.AtomicBoolean>("recordingActive").set(false)
+        val done = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "onStage1Complete" }
+        done.isAccessible = true
+        done.invoke(service, field<java.util.concurrent.atomic.AtomicLong>("sessionGen").get(), "um see you at five no six",
+            ShortcutStore.defaults().first(), null)
+        assertEquals("IDLE", state())
+        assertFalse(boxText, boxText.contains("um", ignoreCase = true))
+        during()
+        server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+        Thread.sleep(delayMs + 300)
+        idle(100)
+        server.shutdown()
+    }
+
+    @Test fun `the words are there at once and get tidier quietly`() {
+        finishWith("See you at six.", 200)
+        assertEquals("See you at six.", boxText)
+        assertTrue(hint().isEmpty())
+    }
+
+    @Test fun `a message that was already sent is left alone`() {
+        finishWith("See you at six.", 200) { boxText = "" }
+        assertEquals("", boxText)
+        assertTrue(hint().isEmpty())
+    }
+
+    @Test fun `typing after the words wins over the tidier version`() {
+        var typed = ""
+        finishWith("See you at six.", 200) { boxText += " ok"; typed = boxText }
+        assertEquals(typed, boxText)
+    }
+
+    @Test fun `talking again at once keeps the first words`() {
+        var quick = ""
+        finishWith("See you at six.", 200) {
+            quick = boxText
+            idle(600)
+            touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP)
+            assertEquals("RECORDING", state())
+        }
+        assertEquals(quick, boxText)
     }
 
     private var boxText = ""
