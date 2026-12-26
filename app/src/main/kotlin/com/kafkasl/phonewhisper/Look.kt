@@ -51,6 +51,9 @@ object Look {
     /** Live bars, from left to right. */
     val WAVES get() = intArrayOf(0xFF7D5CFF.toInt(), 0xFF1769FF.toInt(), 0xFF12AEBB.toInt())
 
+    /** The same bars, bright enough for the black pill around the camera. */
+    val WAVES_ON_BLACK get() = intArrayOf(0xFFA48DFF.toInt(), 0xFF4C97FF.toInt(), 0xFF35DBE6.toInt())
+
     /** Keyboard. */
     const val KEYBOARD = 0xFFE6E9F0.toInt()
     const val KEY = 0xFFFFFFFF.toInt()
@@ -162,6 +165,7 @@ object Look {
         BUBBLE("M9,12a3,3 0 1 0 6,0a3,3 0 1 0 -6,0M4,12a8,8 0 1 0 16,0a8,8 0 1 0 -16,0"),
         SOUND("M4,10v4h4l5,4v-12l-5,4zM17,9a4,4 0 0 1 0,6"),
         KEYBOARD("M5,6h14a2,2 0 0 1 2,2v8a2,2 0 0 1 -2,2h-14a2,2 0 0 1 -2,-2v-8a2,2 0 0 1 2,-2M7,10h0.010M11,10h0.010M15,10h0.010M8,14h8"),
+        LEARN("M12,3l2.200,5.800l5.800,2.200l-5.800,2.200l-2.200,5.800l-2.200,-5.800l-5.800,-2.200l5.800,-2.200zM19,17v4M17,19h4"),
         TEXT("M5,6h14M5,12h14M5,18h8"),
         PHONE("M8,3h8a2,2 0 0 1 2,2v14a2,2 0 0 1 -2,2h-8a2,2 0 0 1 -2,-2v-14a2,2 0 0 1 2,-2M11,18h2"),
         CLOCK("M3,12a9,9 0 1 0 18,0a9,9 0 1 0 -18,0M12,7v5l3,2"),
@@ -202,6 +206,7 @@ object Look {
     class MicDrawable(private val ring: IntArray) : Drawable() {
         private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CARD }
         private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val seam = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = ring[0] }
         private var radius = 0f
         /** How far the ring's colors have turned, in degrees. */
         var turn = 0f
@@ -212,6 +217,7 @@ object Look {
             edge.strokeWidth = radius * 0.17f
             edge.shader = if (ring.size > 1) SweepGradient(0f, 0f, ring, null) else null
             if (ring.size == 1) edge.color = ring[0]
+            seam.strokeWidth = edge.strokeWidth
             disc.setShadowLayer(radius * 0.13f, 0f, radius * 0.05f, 0x4D1A2A55)
         }
 
@@ -220,12 +226,15 @@ object Look {
             canvas.translate(bounds.exactCenterX(), bounds.exactCenterY())
             canvas.drawCircle(0f, 0f, radius, disc)
             canvas.rotate(turn)
-            canvas.drawCircle(0f, 0f, radius - edge.strokeWidth / 2, edge)
+            val line = radius - edge.strokeWidth / 2
+            canvas.drawCircle(0f, 0f, line, edge)
+            // The gradient can leave a thin stray line where its end meets its start.
+            if (ring.size > 1) canvas.drawArc(-line, -line, line, line, -2f, 4f, false, seam)
             canvas.restore()
         }
 
-        override fun setAlpha(alpha: Int) { disc.alpha = alpha; edge.alpha = alpha }
-        override fun setColorFilter(filter: ColorFilter?) { edge.colorFilter = filter }
+        override fun setAlpha(alpha: Int) { disc.alpha = alpha; edge.alpha = alpha; seam.alpha = alpha }
+        override fun setColorFilter(filter: ColorFilter?) { edge.colorFilter = filter; seam.colorFilter = filter }
         @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
 
         companion object {

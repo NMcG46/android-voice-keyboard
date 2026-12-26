@@ -27,6 +27,10 @@ object GeminiLiveClient {
     /** The finished text is here. Google's "done" message normally follows within a few milliseconds. */
     private const val SETTLE_MS = 250L
     private const val MAX_VOCABULARY = 100
+    private const val HEARD_NOTHING = "no speech heard"
+    /** True when Google answered that the recording holds no words. */
+    fun heardNothing(error: String) = HEARD_NOTHING in error
+
     private const val NO_SPEECH = "NO_SPEECH"
 
     /** Set when Google turns down the full setup, so the next dictation uses the plainest one. */
@@ -181,7 +185,7 @@ object GeminiLiveClient {
                         }
                     }
                     val text = sb.toString().trim()
-                    if (NO_SPEECH in text) RestResult(null, "no speech heard")
+                    if (NO_SPEECH in text) RestResult(null, HEARD_NOTHING)
                     else if (text.isNotEmpty()) RestResult(text, null)
                     else RestResult(null, "Empty transcription response")
                 } else {

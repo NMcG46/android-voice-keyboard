@@ -43,8 +43,13 @@ object DictationPrefs {
     fun focusVoice(prefs: SharedPreferences) = prefs.getBoolean(KEY_FOCUS_VOICE, true)
     fun alwaysShow(prefs: SharedPreferences) = prefs.getBoolean(KEY_ALWAYS_SHOW, false)
 
-    fun words(prefs: SharedPreferences): List<VocabEntry> =
-        parseWords(prefs.getString(KEY_WORDS, "").orEmpty())
+    /** The person's own list, and then what the app learned from their fixes. */
+    fun words(prefs: SharedPreferences): List<VocabEntry> {
+        val own = ownWords(prefs)
+        return own + Learner.entries(prefs).filter { l -> own.none { it.canonical.equals(l.canonical, true) } }
+    }
+
+    fun ownWords(prefs: SharedPreferences): List<VocabEntry> = parseWords(prefs.getString(KEY_WORDS, "").orEmpty())
 
     fun style(prefs: SharedPreferences): String = prefs.getString(KEY_STYLE, "").orEmpty().trim()
 

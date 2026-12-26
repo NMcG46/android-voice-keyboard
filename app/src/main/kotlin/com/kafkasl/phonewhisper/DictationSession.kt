@@ -56,6 +56,9 @@ class DictationSession internal constructor(
         fun onWorking() {}
         /** [raw] is exactly what was heard, for an undo button. */
         fun onFinal(text: String, raw: String)
+        /** Nobody spoke, most likely a bump. The session is over; close without a word. */
+        fun onNothing() {}
+        /** Where there is little room, show [Problem.Explained.short]. */
         fun onError(problem: Problem.Explained, canRetry: Boolean)
     }
 
@@ -91,12 +94,12 @@ class DictationSession internal constructor(
     fun start(): Boolean {
         check(state == State.NEW) { "Create a new session for each dictation" }
         if (!SelfCheck.micAllowed(app)) {
-            return refuse(Problem.Explained("The microphone isn't allowed yet", Problem.Fix.MICROPHONE))
+            return refuse(Problem.Explained("The microphone isn't allowed yet", Problem.Fix.MICROPHONE, "Mic is off"))
         }
         if (!onPhone && key.isBlank()) {
-            return refuse(Problem.Explained("Your speech key isn't saved yet", Problem.Fix.KEY))
+            return refuse(Problem.Explained("Your speech key isn't saved yet", Problem.Fix.KEY, "No key yet"))
         }
-        val mic = openMic() ?: return refuse(Problem.Explained("The microphone wouldn't open. Another app may be using it."))
+        val mic = openMic() ?: return refuse(Problem.Explained("The microphone wouldn't open. Another app may be using it.", short = "Mic is busy"))
         state = State.RECORDING
         capturing = true
         Diag.log(app, "session start")
@@ -204,10 +207,9 @@ class DictationSession internal constructor(
         Diag.log(app, "session stop after $size bytes, loudest $peak")
         if (voice.voicedMs > 500) VoiceFocus.lastVoiceDb = voice.voiceDb
         when {
-            size == 0 -> fail(Problem.Explained("That was too short. Keep holding while you talk."), canRetry = false)
-            peak != 0 && voice.voicedMs < VoiceFocus.MIN_SPEECH_MS ->
-                fail(Problem.Explained("I didn't hear any words. Try again a little closer."), canRetry = false)
-            peak == 0 -> fail(Problem.Explained("Your phone sent only silence. Another app may be using the microphone."), canRetry = false)
+            size == 0 -> nothing()
+            peak != 0 && voice.voicedMs < VoiceFocus.MIN_SPEECH_MS -> nothing()
+            peak == 0 -> fail(Problem.Explained("Your phone sent only silence. Another app may be using the microphone.", short = "Mic is busy"), canRetry = false)
             onPhone -> transcribeOnPhone()
             liveFailed -> sendRecording()
             else -> live?.finish()
@@ -239,6 +241,7 @@ class DictationSession internal constructor(
 
     /** Lets the phone finish the job if it can, else explains. */
     private fun googleFailed(error: String) {
+        if (GeminiLiveClient.heardNothing(error)) return nothing()
         val problem = Problem.explain(error)
         if (Problem.isLimit(error)) PhoneBackup.googleHitLimit()
         if (problem.fix == Problem.Fix.BACKUP && PhoneBackup.isReady(app)) {
@@ -260,8 +263,8 @@ class DictationSession internal constructor(
             }
             onMain {
                 when {
-                    text == null -> fail(Problem.Explained("The on-phone speech model isn't ready. Download it in Hold to Talk."), canRetry = true)
-                    text.isBlank() -> fail(Problem.Explained("I didn't hear any words. Try again a little louder."), canRetry = false)
+                    text == null -> fail(Problem.Explained("The on-phone speech model isn't ready. Download it in Hold to Talk.", short = "Not ready"), canRetry = true)
+                    text.isBlank() -> nothing()
                     else -> clean(text.trim())
                 }
             }
@@ -312,6 +315,14 @@ class DictationSession internal constructor(
         Diag.log(app, "session refused: ${problem.text}")
         listener.onError(problem, false)
         return false
+    }
+
+    private fun nothing() {
+        live?.cancel()
+        live = null
+        state = State.OVER
+        Diag.log(app, "session heard nothing")
+        listener.onNothing()
     }
 
     private fun fail(problem: Problem.Explained, canRetry: Boolean) {

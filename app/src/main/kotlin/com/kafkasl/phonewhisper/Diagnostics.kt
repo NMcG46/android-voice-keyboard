@@ -21,11 +21,18 @@ import kotlin.math.abs
 /** Turns raw service errors into a sentence that says what to do. */
 object Problem {
     enum class Fix { NONE, KEY, MICROPHONE, BACKUP }
-    data class Explained(val text: String, val fix: Fix = Fix.NONE)
+    /** [short] is a few words, for a hint while talking. */
+    data class Explained(val text: String, val fix: Fix = Fix.NONE, val short: String = "Not sent")
 
     fun isLimit(raw: String?): Boolean {
         val m = raw.orEmpty().lowercase()
         return listOf("quota", "resource_exhausted", "resource exhausted", "rate limit", "429").any { it in m }
+    }
+
+    fun isOffline(raw: String?): Boolean {
+        val m = raw.orEmpty().lowercase()
+        return listOf("unable to resolve host", "failed to connect", "timeout", "timed out", "network", "connection reset",
+            "software caused connection abort", "unreachable").any { it in m }
     }
 
     fun explain(raw: String?): Explained {
@@ -35,15 +42,14 @@ object Problem {
             has("no speech heard") -> Explained("I didn't hear any words. Try again a little closer.")
             has("leaked") ->
                 Explained("Google blocked your key because it was exposed. Make a new one and paste it in.", Fix.KEY)
-            has("api key missing") -> Explained("Your Google key isn't saved yet.", Fix.KEY)
+            has("api key missing") -> Explained("Your Google key isn't saved yet.", Fix.KEY, "No key yet")
             has("api key", "api_key", "unauthenticated", "permission denied", "permission_denied", "401", "403") ->
-                Explained("Google didn't accept your key. Paste a new one.", Fix.KEY)
+                Explained("Google didn't accept your key. Paste a new one.", Fix.KEY, "Key problem")
             isLimit(raw) ->
-                Explained("You've reached Google's free limit for now.", Fix.BACKUP)
+                Explained("You've reached Google's free limit for now.", Fix.BACKUP, "Limit reached")
             has("location is not supported") -> Explained("Google doesn't offer this service where you are.")
-            has("unable to resolve host", "failed to connect", "timeout", "timed out", "network", "connection reset",
-                "software caused connection abort", "unreachable") ->
-                Explained("Can't reach Google. Check your internet connection.", Fix.BACKUP)
+            isOffline(raw) ->
+                Explained("Can't reach Google. Check your internet connection.", Fix.BACKUP, "Offline")
             has("not found", "not supported") -> Explained("Google changed its speech service. Send a report so it can be fixed.")
             has("overloaded", "unavailable", "internal error", "http 5") ->
                 Explained("Google's speech service is having trouble. Try again in a minute.", Fix.BACKUP)

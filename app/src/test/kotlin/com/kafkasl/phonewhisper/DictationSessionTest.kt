@@ -42,6 +42,7 @@ class DictationSessionTest {
         override fun onLevel(level: Float) { if (level > 0.5f && "loud" !in log) log += "loud" }
         override fun onWorking() { log += "working" }
         override fun onFinal(text: String, raw: String) { log += "final $text / $raw" }
+        override fun onNothing() { log += "nothing" }
         override fun onError(problem: Problem.Explained, canRetry: Boolean) { log += "error ${problem.text} $canRetry" }
     }
 
@@ -147,7 +148,7 @@ class DictationSessionTest {
         s.start()
         waitFor("partial") { it.startsWith("partial") }
         s.stop()
-        waitFor("error") { it.startsWith("error I didn't hear any words") }
+        waitFor("nothing") { it == "nothing" }
     }
 
     @Test fun `silence is explained`() {

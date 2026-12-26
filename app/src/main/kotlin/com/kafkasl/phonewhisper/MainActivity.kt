@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var limitSub: TextView
     private lateinit var blockedSub: TextView
     private lateinit var updateSub: TextView
+    private lateinit var learnedSub: TextView
     private lateinit var updateBanner: UpdateBanner
 
     private val modelRows = mutableMapOf<String, ModelRowViews>()
@@ -137,6 +138,9 @@ class MainActivity : AppCompatActivity() {
         root.addView(sectionHeader("Your words"))
         wordsSub = addTextRow(root, "Words to recognize", DictationPrefs.KEY_WORDS,
             "One per line, such as a name or business term.\nAdd mishearings after an equals sign:\nName = misheard one, misheard two")
+        val learnedRow = settingsRow("Learned from you", "") { showLearned() }
+        learnedSub = learnedRow.findViewWithTag("subtitle")
+        root.addView(learnedRow)
         styleSub = addTextRow(root, "Writing style", DictationPrefs.KEY_STYLE,
             "How you write, such as: short, friendly sentences, no emoji")
         root.addView(sectionHeader("Limits"))
@@ -339,6 +343,40 @@ class MainActivity : AppCompatActivity() {
             PhoneBackup.isReady(this) -> "Ready. Your phone takes over when Google's limit runs out or you're offline."
             else -> "Tap to download, so you can still talk when Google's free limit runs out or you're offline"
         }
+    }
+
+    private fun refreshLearned() {
+        val words = Learner.all(prefs())
+        learnedSub.text = when {
+            !Learner.isOn(prefs()) -> "Off"
+            words.isEmpty() -> "Fix a dictated name in a message, and it's remembered here"
+            else -> words.reversed().joinToString(", ") { it.word }
+        }
+    }
+
+    private fun showLearned() {
+        val on = Learner.isOn(prefs())
+        val words = Learner.all(prefs()).reversed()
+        val dialog = AlertDialog.Builder(this).setTitle(if (words.isEmpty()) "Learned from you" else "Tap a word to forget it")
+            .setPositiveButton("Done", null)
+            .setNeutralButton(if (on) "Stop learning" else "Start learning") { _, _ ->
+                prefs().edit().putBoolean(Learner.KEY_ON, !on).apply()
+                refreshLearned()
+            }
+        if (words.isEmpty()) {
+            dialog.setMessage("When you fix a dictated name or term before you send a message, the app remembers your spelling. " +
+                "The words stay on this phone, and go to Google only as spelling hints while you dictate.")
+        } else {
+            dialog.setItems(words.map { w ->
+                val heard = w.heard.keys.filterNot { it.equals(w.word, true) }
+                if (heard.isEmpty()) w.word else "${w.word}  (heard as ${heard.joinToString(", ")})"
+            }.toTypedArray()) { _, i ->
+                Learner.forget(prefs(), words[i].word)
+                refreshLearned()
+                if (words.size > 1) showLearned()
+            }
+        }
+        dialog.show()
     }
 
     private fun setReadChat(on: Boolean) {
@@ -1000,7 +1038,8 @@ class MainActivity : AppCompatActivity() {
             if (ready) Look.MUTED else Look.WARNING
         )
 
-        val words = DictationPrefs.words(prefs())
+        refreshLearned()
+        val words = DictationPrefs.ownWords(prefs())
         wordsSub.text = if (words.isEmpty()) "Add names and business terms" else words.joinToString(", ") { it.canonical }
         styleSub.text = DictationPrefs.style(prefs()).ifEmpty { "Add a short note about how you write" }
         limitSub.text = "${DictationPrefs.maxSeconds(prefs())} seconds"
@@ -1209,6 +1248,7 @@ class MainActivity : AppCompatActivity() {
             "Focus on my voice" to Look.Icon.MIC,
             "Use the chat for context" to Look.Icon.CHAT,
             "Words to recognize" to Look.Icon.BOOK,
+            "Learned from you" to Look.Icon.LEARN,
             "Writing style" to Look.Icon.PEN,
             "Version" to Look.Icon.UPDATE,
         )

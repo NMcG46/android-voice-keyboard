@@ -65,9 +65,18 @@ class BubbleTest {
         else -> emptyList()
     }
 
-    private fun shown(view: String) = field<View>(view).let { root ->
-        if (root.visibility == View.VISIBLE) texts(root).filter { it.isShown || it.visibility == View.VISIBLE }.map { it.text.toString() }
-        else emptyList()
+    /** The words in the pill, if it holds any. */
+    private fun hint(): List<String> {
+        val stage = field<OrbStage>("stage")
+        fun part(name: String): Any? = OrbStage::class.java.getDeclaredField(name).apply { isAccessible = true }.get(stage)
+        if (!stage.isStaying || part("saying") != true) return emptyList()
+        return listOf("leftWords", "rightWords").map { (part(it) as TextView).text.toString() }
+    }
+
+    private fun tapPill() {
+        val stage = field<OrbStage>("stage")
+        (OrbStage::class.java.getDeclaredField("button").apply { isAccessible = true }.get(stage) as View).performClick()
+        idle(100)
     }
 
     private fun ready() {
@@ -77,8 +86,8 @@ class BubbleTest {
 
     @Test fun `pressing without microphone access says so and opens that step`() {
         touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP); idle(200)
-        assertTrue(shown("feedbackView").containsAll(listOf("The microphone isn't allowed yet", "Fix it")))
-        texts(field<View>("feedbackView")).first { it.text == "Fix it" }.performClick()
+        assertEquals(listOf("Mic is off", "Tap to fix"), hint())
+        tapPill()
         val opened = shadowOf(service).nextStartedActivity
         assertEquals("MICROPHONE", opened.getStringExtra(SetupActivity.EXTRA_STEP))
     }
@@ -86,7 +95,9 @@ class BubbleTest {
     @Test fun `pressing without a key says so`() {
         shadowOf(ctx as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         touch(MotionEvent.ACTION_DOWN); idle(200)
-        assertTrue("Your Google key isn't saved yet" in shown("feedbackView"))
+        assertEquals(listOf("No key yet", "Tap to fix"), hint())
+        touch(MotionEvent.ACTION_UP); idle(9000)
+        assertFalse(field<OrbStage>("stage").isOut)
     }
 
     @Test fun `tap only waits for the finger to lift`() {
@@ -105,7 +116,7 @@ class BubbleTest {
         assertEquals("RECORDING", state())
         touch(MotionEvent.ACTION_UP); idle(200)
         assertEquals("IDLE", state())
-        assertTrue("Hold the bubble while you talk" in shown("feedbackView"))
+        assertTrue(hint().isEmpty())
         idle(1000)
         assertFalse(field<OrbStage>("stage").isOut)
     }
@@ -118,26 +129,6 @@ class BubbleTest {
         // One button: the bubble is gone, and a tap on the corner mic finishes.
         assertEquals(0f, field<ViewGroup>("dockView").getChildAt(0).alpha)
         assertTrue(field<android.view.WindowManager.LayoutParams>("dockParams").flags and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
-        shootListening()
-    }
-
-    private fun shootListening() {
-        val dir = System.getenv("SCREENSHOT_DIR") ?: return
-        // Stop the fake microphone from overwriting the loudness being drawn.
-        field<java.util.concurrent.atomic.AtomicBoolean>("recordingActive").set(false)
-        Thread.sleep(200)
-        for (level in listOf(0f, 0.9f)) {
-            for (name in listOf("liveBarView")) {
-                val v = field<View>(name)
-                val w = if (name == "liveBarView") View.MeasureSpec.makeMeasureSpec(1092, View.MeasureSpec.EXACTLY) else 0
-                v.measure(w, 0)
-                v.layout(0, 0, v.measuredWidth, v.measuredHeight)
-                val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-                repeat(12) { bmp.eraseColor(0); v.draw(Canvas(bmp)); idle(30) }
-                File(dir, "10-$name-${if (level > 0) "loud" else "quiet"}.png").outputStream()
-                    .use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            }
-        }
     }
 
     @Test fun `waves follow loudness`() {
@@ -155,21 +146,37 @@ class BubbleTest {
     @Test fun `a failed dictation explains itself and offers the key fix`() {
         val m = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "enterOfflineRetryState" }
         m.isAccessible = true
-        m.invoke(service, "/tmp/none.wav", ShortcutStore.defaults().first(), "", "API key not valid. Please pass a valid API key.",
-            "Didn't work · Recording saved")
+        m.invoke(service, "/tmp/none.wav", ShortcutStore.defaults().first(), "", "API key not valid. Please pass a valid API key.")
         idle(200)
-        val text = shown("liveBarView")
-        assertTrue(text.contains("Google didn't accept your key. Paste a new one."))
-        assertTrue(text.containsAll(listOf("Copy report", "Fix key")))
-        assertFalse("Retry" in text)
-        val bar = field<View>("liveBarView")
-        System.getenv("SCREENSHOT_DIR")?.let { dir ->
-            bar.measure(View.MeasureSpec.makeMeasureSpec(1092, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-            bar.layout(0, 0, bar.measuredWidth, bar.measuredHeight)
-            val bmp = Bitmap.createBitmap(bar.width, bar.height, Bitmap.Config.ARGB_8888)
-            bar.draw(Canvas(bmp))
-            File(dir, "9-error.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
+        assertEquals(listOf("Key problem", "Tap to fix"), hint())
+        tapPill(); idle(1000)
+        assertEquals("KEY", shadowOf(service).nextStartedActivity.getStringExtra(SetupActivity.EXTRA_STEP))
+        assertEquals("IDLE", state())
+        assertFalse(field<OrbStage>("stage").isOut)
+        // Left alone, it goes away by itself and keeps the recording.
+        m.invoke(service, "/tmp/none.wav", ShortcutStore.defaults().first(), "", "Unable to resolve host")
+        idle(200)
+        assertEquals(listOf("Offline", "Tap to retry"), hint())
+        idle(9000)
+        assertEquals("IDLE", state())
+        assertFalse(field<OrbStage>("stage").isOut)
+        assertTrue(RecordingStore.listClips(ctx).isNotEmpty())
+    }
+
+    @Test fun `a bump closes without a word`() {
+        val m = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "enterOfflineRetryState" }
+        m.isAccessible = true
+        m.invoke(service, "/tmp/none.wav", ShortcutStore.defaults().first(), "", "no speech heard")
+        idle(1000)
+        assertTrue(hint().isEmpty())
+        assertEquals("IDLE", state())
+        ready()
+        touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP); idle(300)
+        assertEquals("RECORDING", state())
+        tapPill(); idle(2500)
+        assertTrue(hint().isEmpty())
+        assertEquals("IDLE", state())
+        assertFalse(field<OrbStage>("stage").isOut)
     }
 
     @Test fun `reaching the limit without a backup offers the download`() {
@@ -177,10 +184,8 @@ class BubbleTest {
         m.isAccessible = true
         m.invoke(service, 0L, "/tmp/none.wav", ShortcutStore.defaults().first(), "", "You exceeded your current quota")
         idle(200)
-        val text = shown("liveBarView")
-        assertTrue(text.any { it.startsWith("You've reached Google's free limit for now. A small download") })
-        assertTrue(text.containsAll(listOf("Retry", "Get backup")))
-        texts(field<View>("liveBarView")).first { it.text == "Get backup" }.performClick()
+        assertEquals(listOf("Limit reached", "Tap to fix"), hint())
+        tapPill()
         assertTrue(shadowOf(service).nextStartedActivity.getBooleanExtra(PhoneBackup.EXTRA_OFFER, false))
     }
 
@@ -202,10 +207,10 @@ class BubbleTest {
         val wm = ctx.getSystemService(android.view.WindowManager::class.java)
         val stage = OrbStage(ctx, wm, {}, {})
         var landed = 0
-        stage.goOut(1000, 1500, 150, false, 80, 1080); idle(600)
+        stage.goOut(1000, 1500, 150); idle(600)
         assertTrue(stage.isStaying)
         stage.goBack(1000, 1500, 150) { landed++ }
-        stage.goOut(1000, 1500, 150, false, 80, 1080); idle(1000)
+        stage.goOut(1000, 1500, 150); idle(1000)
         assertTrue(stage.isStaying)
         assertEquals(0, landed)
         stage.goBack(1000, 1500, 150) { landed++ }; idle(1000)
@@ -229,7 +234,7 @@ class BubbleTest {
     @Test fun `every floating part is placed from the top of the screen`() {
         val stage = field<OrbStage>("stage")
         val parts = listOf("button", "stage").map { OrbStage::class.java.getDeclaredField(it).apply { isAccessible = true }.get(stage) as View } +
-            listOf("dockView", "liveBarView").map { field<View>(it) }
+            field<View>("dockView")
         for (v in parts) assertEquals(0, (v.layoutParams as android.view.WindowManager.LayoutParams).fitInsetsTypes)
     }
 
@@ -241,21 +246,18 @@ class BubbleTest {
         }
     }
 
-    @Test fun `the corner mic is the only button`() {
+    @Test fun `the pill is the only button`() {
         val wm = ctx.getSystemService(android.view.WindowManager::class.java)
         var finished = 0
         var cancelled = 0
         val stage = OrbStage(ctx, wm, { finished++ }, { cancelled++ })
-        val button = OrbStage::class.java.getDeclaredField("button").apply { isAccessible = true }.get(stage) as ViewGroup
-        for (left in listOf(false, true)) {
-            stage.goOut(1000, 1500, 150, left, 80, 1080)
-            stage.hearing = left; stage.meter = meter()
-            idle(1000)
-            assertTrue(texts(button).any { it.text == if (left) "Hearing you" else "Listening" })
-            shootCorner(stage, button, left)
+        val button = OrbStage::class.java.getDeclaredField("button").apply { isAccessible = true }.get(stage) as View
+        for (round in 1..2) {
+            stage.goOut(1000, 1500, 150); idle(1000)
+            assertEquals(View.VISIBLE, button.visibility)
             swipe(button, 0f, 0f)
             swipe(button, 20f, 60f)
-            swipe(button, 0f, -200f)
+            swipe(button, 0f, 200f)
             stage.think()
             swipe(button, 0f, 0f)
             stage.goBack(1000, 1500, 150) {}; idle(1000)
@@ -263,6 +265,25 @@ class BubbleTest {
         assertEquals(2, finished)
         assertEquals(2, cancelled)
         stage.remove()
+    }
+
+    @Test fun `the pill wraps a camera in the middle and copes without one`() {
+        val dp = 3f
+        val strip = android.graphics.Rect(500, 0, 580, 118)
+        val round = android.graphics.Rect(505, 30, 575, 100)
+        for (hole in listOf(strip, round)) {
+            assertEquals(hole, Island.centreHole(hole, 1080, dp))
+            val isle = Island(1080, hole, dp)
+            assertTrue(isle.pill.top >= 0 && isle.pill.contains(isle.seed) && isle.pill.height() >= 48 * dp - 1)
+            // Nothing is drawn where the camera is.
+            assertTrue(isle.micX + 18 * dp < hole.left && isle.bars.left > hole.right && isle.bars.right < isle.pill.right)
+        }
+        assertEquals(null, Island.centreHole(null, 1080, dp))
+        assertEquals(null, Island.centreHole(android.graphics.Rect(40, 0, 120, 100), 1080, dp))
+        assertEquals(null, Island.centreHole(android.graphics.Rect(340, 0, 740, 100), 1080, dp))
+        val none = Island(2340, null, dp)
+        assertEquals(1170f, none.pill.centerX(), 1f)
+        assertTrue(none.pill.top >= 0 && none.micX + 18 * dp < none.bars.left)
     }
 
     /** A meter that has just heard a voice-like sound: a low note and quieter ones above it. */
@@ -294,30 +315,39 @@ class BubbleTest {
         assertTrue(fan.levels.max() < 0.15f)
     }
 
-    private fun shootCorner(stage: OrbStage, button: ViewGroup, left: Boolean) {
+    @Test fun `the pill grows and shows the sound`() {
         val dir = System.getenv("SCREENSHOT_DIR") ?: return
-        val w = (172 * 3); val h = 92 * 3
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp).apply { drawColor(0xFFF2F2F2.toInt()) }
-        button.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
-        button.layout(0, 0, w, h)
-        val bars = OrbStage::class.java.getDeclaredField("bars").apply { isAccessible = true }.get(stage) as WaveView
-        val orb = OrbStage::class.java.getDeclaredField("orb").apply { isAccessible = true }.get(stage) as OrbView
-        orb.layout(0, 0, h, h)
-        repeat(20) { bars.draw(Canvas(Bitmap.createBitmap(200, 80, Bitmap.Config.ARGB_8888))); idle(16) }
-        button.draw(c)
-        if (!left) c.translate((w - h).toFloat(), 0f)
-        repeat(1) { orb.draw(c) }
-        File(dir, "15-corner-${if (left) "left" else "right"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val stage = OrbStage(ctx, ctx.getSystemService(android.view.WindowManager::class.java), {}, {})
+        val layer = OrbStage::class.java.getDeclaredField("stage").apply { isAccessible = true }.get(stage) as View
+        fun lay() {
+            layer.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY))
+            layer.layout(0, 0, 1080, 2340)
+        }
+        lay()
+        stage.goOut(980, 700, 129); idle(20); lay()
+        for (frame in 0..5) {
+            if (frame == 4) stage.meter = meter()
+            val bmp = Bitmap.createBitmap(1080, 800, Bitmap.Config.ARGB_8888)
+            repeat(if (frame > 3) 12 else 1) { bmp.eraseColor(0xFFF2F2F2.toInt()); layer.draw(Canvas(bmp)); idle(8) }
+            File(dir, "15-pill-$frame.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            idle(110)
+        }
+        for ((n, words) in listOf("Limit reached" to "Tap to retry", "Mic is off" to "Tap to fix").withIndex()) {
+            stage.hint(words.first, words.second); idle(1200); lay()
+            val bmp = Bitmap.createBitmap(1080, 300, Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(0xFFF2F2F2.toInt()); layer.draw(Canvas(bmp))
+            File(dir, "16-hint-$n.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        stage.remove()
     }
 
     @Test fun `with no text box the words are copied`() {
-        val m = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "injectText" && it.parameterCount == 4 }
+        val m = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "injectText" }
         m.isAccessible = true
-        m.invoke(service, "Hello there", "Inserted", false, false)
+        m.invoke(service, "Hello there")
         idle(200)
         assertEquals("Hello there", ctx.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
-        assertTrue("Copied. Paste it wherever you like." in shown("feedbackView"))
+        assertEquals(listOf("Copied", "Paste it"), hint())
     }
 
     @Test fun `the report leaves out keys and words`() {
@@ -370,9 +400,9 @@ class BubbleTest {
         val live = WhisperAccessibilityService::class.java.getDeclaredMethod("onLiveWords", String::class.java).apply { isAccessible = true }
         live.invoke(service, "um see"); live.invoke(service, "um see you"); idle(200)
         assertEquals("Hi Sam. um see you", boxText)
-        val finish = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "injectText" && it.parameterCount == 4 }
+        val finish = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "injectText" }
         finish.isAccessible = true
-        finish.invoke(service, "See you.", "Inserted", false, false)
+        finish.invoke(service, "See you.")
         assertEquals("Hi Sam. See you.", boxText)
     }
 
