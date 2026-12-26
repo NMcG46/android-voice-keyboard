@@ -1,0 +1,320 @@
+package com.kafkasl.phonewhisper
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
+import okhttp3.Call
+import java.io.ByteArrayOutputStream
+import kotlin.concurrent.thread
+
+/** Where a session gets its sound. Tests pass their own. */
+interface AudioSource {
+    /** Blocks until some audio is ready. Returns the number of bytes, or a negative number when it ends. */
+    fun read(buffer: ByteArray): Int
+    /** Called once, from the thread that reads. */
+    fun release()
+}
+
+/**
+ * One dictation from microphone to cleaned-up text, for callers that have no accessibility service, such as
+ * a keyboard. It uses the same key, word list, style, tone and on-phone settings as the bubble.
+ *
+ * Call it from the main thread. Create one per dictation: start, then stop or cancel. After onError with
+ * canRetry, retry sends the same recording again.
+ */
+class DictationSession internal constructor(
+    context: Context,
+    private val listener: Listener,
+    private val openMic: () -> AudioSource?
+) {
+    constructor(context: Context, listener: Listener) : this(context, listener, ::openMicrophone)
+
+    /** Every call arrives on the main thread, except onLevel. Nothing arrives after cancel. */
+    interface Listener {
+        /** The microphone is open and the start tone, if any, has finished. */
+        fun onListening() {}
+        /** What has been heard so far. Never called in on-phone mode. */
+        fun onPartial(text: String) {}
+        /** Loudness from 0 to 1, from a background thread. Matches WaveView.level. */
+        fun onLevel(level: Float) {}
+        /** Recording has stopped, and the text is being finished. */
+        fun onWorking() {}
+        /** [raw] is exactly what was heard, for an undo button. */
+        fun onFinal(text: String, raw: String)
+        fun onError(problem: Problem.Explained, canRetry: Boolean)
+    }
+
+    private enum class State { NEW, RECORDING, WORKING, FAILED, OVER }
+
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+    private val main = Handler(Looper.getMainLooper())
+    private val preset = ShortcutStore.defaultPreset(prefs)
+    private val onPhone = prefs.getBoolean(AppPrefs.KEY_USE_LOCAL, false)
+    private val elevenLabs = AppPrefs.isElevenLabs(prefs)
+    private val key = AppPrefs.activeSttApiKey(prefs)
+
+    @Volatile private var state = State.NEW
+    @Volatile private var capturing = false
+    @Volatile private var live: LiveStreamSession? = null
+    private val audio = ByteArrayOutputStream()
+    private var peak = 0
+    private var liveText: String? = null
+    private var liveFailed = false
+    private var captureEnded = false
+    private var call: Call? = null
+    private val timeLimit = Runnable { stop() }
+
+    /** Returns false, after reporting why through onError, when dictation can't begin. */
+    fun start(): Boolean {
+        check(state == State.NEW) { "Create a new session for each dictation" }
+        if (!SelfCheck.micAllowed(app)) {
+            return refuse(Problem.Explained("The microphone isn't allowed yet", Problem.Fix.MICROPHONE))
+        }
+        if (!onPhone && key.isBlank()) {
+            return refuse(Problem.Explained("Your speech key isn't saved yet", Problem.Fix.KEY))
+        }
+        val mic = openMic() ?: return refuse(Problem.Explained("The microphone wouldn't open. Another app may be using it."))
+        state = State.RECORDING
+        capturing = true
+        Diag.log(app, "session start")
+        if (!onPhone) live = connect()
+        main.postDelayed(timeLimit, DictationPrefs.maxSeconds(prefs) * 1000L)
+        thread(name = "dictation-capture") { capture(mic) }
+        return true
+    }
+
+    /** Ends recording. The text follows in onFinal. */
+    fun stop() {
+        if (state != State.RECORDING) return
+        state = State.WORKING
+        capturing = false
+        main.removeCallbacks(timeLimit)
+        listener.onWorking()
+        if (captureEnded) finishUp()
+    }
+
+    fun cancel() {
+        state = State.OVER
+        capturing = false
+        main.removeCallbacksAndMessages(null)
+        live?.cancel()
+        live = null
+        call?.cancel()
+        call = null
+    }
+
+    fun retry() {
+        if (state != State.FAILED) return
+        state = State.WORKING
+        listener.onWorking()
+        if (onPhone) transcribeOnPhone() else sendRecording()
+    }
+
+    private fun capture(mic: AudioSource) {
+        try {
+            if (DictationPrefs.startTone(prefs)) StartTone.playAndWait()
+            if (capturing) main.post { if (state == State.RECORDING) listener.onListening() }
+            val buffer = ByteArray(2048)
+            while (capturing) {
+                val n = mic.read(buffer)
+                if (n < 0) break
+                if (n == 0) continue
+                synchronized(audio) { audio.write(buffer, 0, n) }
+                peak = maxOf(peak, SelfCheck.peakOf(buffer, n))
+                listener.onLevel(WaveView.levelOf(buffer, 0, n))
+                live?.sendPcm(buffer, n)
+            }
+        } finally {
+            mic.release()
+        }
+        main.post {
+            captureEnded = true
+            when (state) {
+                State.WORKING -> finishUp()
+                // The microphone ended by itself, so finish with what there is.
+                State.RECORDING -> stop()
+                else -> {}
+            }
+        }
+    }
+
+    private fun connect(): LiveStreamSession {
+        val events = object : StreamListener {
+            override fun onTranscriptUpdate(committed: String, interim: String) {
+                val text = listOf(committed.trim(), interim.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+                main.post { if (state == State.RECORDING && text.isNotEmpty()) listener.onPartial(text) }
+            }
+
+            override fun onFinalized(fullText: String) = onMain {
+                liveText = fullText.trim()
+                if (state == State.WORKING && captureEnded) useLiveText()
+            }
+
+            override fun onError(message: String, partialCommitted: String) = onMain {
+                Diag.log(app, "session live error: $message")
+                live = null
+                liveFailed = true
+                if (state == State.WORKING && captureEnded) sendRecording()
+            }
+        }
+        return if (elevenLabs) {
+            ElevenLabsLiveClient.startStream(key, AppPrefs.elevenLabsStreamModel(prefs), preset.languageCode, events)
+        } else {
+            GeminiLiveClient.startStream(key, AppPrefs.streamingModel(prefs), preset.toBcp47(), events)
+        }
+    }
+
+    private fun finishUp() {
+        val size = synchronized(audio) { audio.size() }
+        Diag.log(app, "session stop after $size bytes, loudest $peak")
+        when {
+            size == 0 -> fail(Problem.Explained("That was too short. Keep holding while you talk."), canRetry = false)
+            peak == 0 -> fail(Problem.Explained("Your phone sent only silence. Another app may be using the microphone."), canRetry = false)
+            onPhone -> transcribeOnPhone()
+            liveFailed -> sendRecording()
+            else -> live?.finish()
+        }
+    }
+
+    private fun useLiveText() {
+        live = null
+        val text = liveText.orEmpty()
+        if (text.isEmpty()) sendRecording() else clean(text)
+    }
+
+    /** Sends the whole recording at once. Used when the live connection dropped or heard nothing. */
+    private fun sendRecording() {
+        val wav = wav(recording())
+        val done: (RestResult) -> Unit = { result ->
+            onMain {
+                call = null
+                val text = result.text?.trim().orEmpty()
+                if (text.isNotEmpty()) clean(text) else fail(Problem.explain(result.error), canRetry = true)
+            }
+        }
+        call = if (elevenLabs) {
+            ElevenLabsLiveClient.transcribeWav(wav, key, AppPrefs.elevenLabsRetryModel(prefs), preset.languageCode, done)
+        } else {
+            GeminiLiveClient.transcribeWav(wav, key, AppPrefs.retryModel(prefs), preset.languageCode, done)
+        }
+    }
+
+    private fun transcribeOnPhone() {
+        thread(name = "dictation-on-phone") {
+            val text = try {
+                val saved = prefs.getString(AppPrefs.KEY_LOCAL_MODEL, "").orEmpty()
+                val model = saved.ifBlank { LocalTranscriber.availableModels(app).firstOrNull().orEmpty() }
+                if (model.isEmpty()) null else LocalTranscriber.create(app, model)?.transcribe(floats(recording()))
+            } catch (e: Exception) {
+                Diag.log(app, "session on-phone error: ${e.javaClass.simpleName}")
+                null
+            }
+            onMain {
+                when {
+                    text == null -> fail(Problem.Explained("The on-phone speech model isn't ready. Download it in Hold to Talk."), canRetry = true)
+                    text.isBlank() -> fail(Problem.Explained("I didn't hear any words. Try again a little louder."), canRetry = false)
+                    else -> clean(text.trim())
+                }
+            }
+        }
+    }
+
+    private fun clean(raw: String) {
+        if (!preset.postProcess) return finish(raw, raw)
+        val words = DictationPrefs.words(prefs)
+        val offline = Cleanup.offline(raw, words)
+        val cleanupKey = AppPrefs.effectiveCleanupApiKey(prefs)
+        if (onPhone || cleanupKey.isBlank()) return finish(offline, raw)
+        call = PostProcessor.process(
+            rawText = raw,
+            prompt = Cleanup.prompt(AppPrefs.cleanupPrompt(prefs), words, DictationPrefs.style(prefs)),
+            apiKey = cleanupKey,
+            baseUrl = AppPrefs.cleanupBaseUrl(prefs),
+            model = AppPrefs.cleanupModel(prefs),
+            languageCode = preset.languageCode
+        ) { result ->
+            onMain {
+                call = null
+                if (result.error != null) Diag.log(app, "session cleanup used phone rules: ${result.error}")
+                finish(result.text?.takeIf { it.isNotBlank() } ?: offline, raw)
+            }
+        }
+    }
+
+    private fun finish(text: String, raw: String) {
+        state = State.OVER
+        listener.onFinal(text, raw)
+    }
+
+    private fun refuse(problem: Problem.Explained): Boolean {
+        state = State.OVER
+        Diag.log(app, "session refused: ${problem.text}")
+        listener.onError(problem, false)
+        return false
+    }
+
+    private fun fail(problem: Problem.Explained, canRetry: Boolean) {
+        live?.cancel()
+        live = null
+        state = if (canRetry) State.FAILED else State.OVER
+        Diag.log(app, "session failed: ${problem.text}")
+        listener.onError(problem, canRetry)
+    }
+
+    /** Runs [block] on the main thread unless the session has ended by then. */
+    private fun onMain(block: () -> Unit) {
+        main.post { if (state != State.OVER) block() }
+    }
+
+    private fun recording(): ByteArray = synchronized(audio) { audio.toByteArray() }
+
+    internal companion object {
+        private const val RATE = 16000
+
+        @SuppressLint("MissingPermission")
+        private fun openMicrophone(): AudioSource? {
+            val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), 16384)
+            val rec = try {
+                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, size)
+            } catch (_: Exception) {
+                return null
+            }
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                rec.release()
+                return null
+            }
+            return object : AudioSource {
+                private var started = false
+
+                override fun read(buffer: ByteArray): Int {
+                    // Starting on the first read keeps the start tone out of the recording.
+                    if (!started) {
+                        started = true
+                        try { rec.startRecording() } catch (_: IllegalStateException) { return -1 }
+                    }
+                    return rec.read(buffer, 0, buffer.size)
+                }
+
+                override fun release() = rec.release()
+            }
+        }
+
+        fun wav(pcm: ByteArray): ByteArray {
+            val header = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            header.put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray())
+                .putInt(16).putShort(1).putShort(1).putInt(RATE).putInt(RATE * 2).putShort(2).putShort(16)
+                .put("data".toByteArray()).putInt(pcm.size)
+            return header.array() + pcm
+        }
+
+        fun floats(pcm: ByteArray) = FloatArray(pcm.size / 2) { i ->
+            ((pcm[i * 2 + 1].toInt() shl 8) or (pcm[i * 2].toInt() and 0xFF)) / 32768f
+        }
+    }
+}

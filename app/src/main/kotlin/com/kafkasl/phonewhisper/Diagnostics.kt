@@ -20,7 +20,7 @@ import kotlin.math.abs
 
 /** Turns raw service errors into a sentence that says what to do. */
 object Problem {
-    enum class Fix { NONE, KEY }
+    enum class Fix { NONE, KEY, MICROPHONE }
     data class Explained(val text: String, val fix: Fix = Fix.NONE)
 
     fun explain(raw: String?): Explained {

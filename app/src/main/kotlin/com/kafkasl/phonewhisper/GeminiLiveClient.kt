@@ -17,7 +17,8 @@ object GeminiLiveClient {
     /** Replaced in tests. */
     internal var wsEndpoint =
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
-    private const val REST_BASE =
+    /** Replaced in tests. */
+    internal var restBase =
         "https://generativelanguage.googleapis.com/v1beta/models"
 
     private const val MAX_PRE_SETUP_CHUNKS = 240
@@ -397,7 +398,7 @@ object GeminiLiveClient {
         )
         val cleanModel = model.trim().removePrefix("models/")
         val request = Request.Builder()
-            .url("$REST_BASE/$cleanModel:generateContent?key=$apiKey")
+            .url("$restBase/$cleanModel:generateContent?key=$apiKey")
             .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
             .build()
 
