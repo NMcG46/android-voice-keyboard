@@ -760,6 +760,12 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     private var isVoiceActive = false
+        set(value) {
+            field = value
+            // the row belongs to the dictation: one cross, the bars and the mic
+            if (!Settings.getValues().mSplitToolbar)
+                toolbarExpandKey.isVisible = !value && Settings.getValues().mToolbarMode == ToolbarMode.EXPANDABLE
+        }
     private var isVoiceError = false
     private var voiceErrorDismiss: Runnable? = null
 
@@ -1536,7 +1542,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 applyToolbarKeyLayoutParams(true)
             }
         } else {
-            toolbarExpandKey.isVisible = toolbarIsExpandable
+            toolbarExpandKey.isVisible = toolbarIsExpandable && !isVoiceActive
             // Don't manage visibility here - let setToolbarVisibility handle it
             // This prevents conflicts with auto-hide pinned keys logic
             val count = Settings.getValues().mSuggestionsCountInStrip

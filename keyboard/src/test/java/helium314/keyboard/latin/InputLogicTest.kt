@@ -267,7 +267,8 @@ class InputLogicTest {
             val before = latinIME.prefs().all.toMap()
             latinIME.keyboardActionListener.onCodeInput(-10079, 0, 0, false)
             latinIME.keyboardActionListener.onCodeInput(-10080, 0, 0, false)
-            assertEquals(before + mapOf(Settings.PREF_AUTO_CAP to false, Settings.PREF_FORCE_AUTO_CAPS to true), latinIME.prefs().all)
+            assertEquals(before + mapOf(Settings.PREF_AUTO_CAP to false, Settings.PREF_FORCE_AUTO_CAPS to true),
+                latinIME.prefs().all.filterKeys { it in before || !it.startsWith("pref_extracted_asset") }) // written in the background
             assertFalse(settingsValues.mAutoCap)
             assertTrue(settingsValues.mForceAutoCaps)
             assertTrue(settingsValues.mAutoCorrectEnabled)
@@ -337,6 +338,7 @@ class InputLogicTest {
         latinIME.prefs().edit {
             putBoolean(Settings.PREF_AUTO_SHOW_TOOLBAR, true)
             putBoolean(Settings.PREF_AUTO_HIDE_TOOLBAR, autoHide)
+            putBoolean(Settings.PREF_AUTO_SHOW_TOOLBAR_NO_SUGGESTIONS, false)
         }
         latinIME.settings.loadSettings(latinIME, Locale.US, settingsValues.mInputAttributes, ScriptUtils.SCRIPT_LATIN)
         val strip = SuggestionStripView(latinIME, null)
@@ -352,6 +354,7 @@ class InputLogicTest {
             latinIME.prefs().edit {
                 remove(Settings.PREF_AUTO_SHOW_TOOLBAR)
                 remove(Settings.PREF_AUTO_HIDE_TOOLBAR)
+                remove(Settings.PREF_AUTO_SHOW_TOOLBAR_NO_SUGGESTIONS)
             }
             latinIME.settings.loadSettings(latinIME, Locale.US, settingsValues.mInputAttributes, ScriptUtils.SCRIPT_LATIN)
         }
