@@ -28,7 +28,6 @@ import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -64,7 +63,6 @@ class WhisperAccessibilityService : AccessibilityService() {
         /** Gboard's toolbar is about as tall as the bubble, so this centres one on the other. */
         private const val TOOLBAR_OFFSET_DP = 1
         /** Marks the panel while it fades away, so news arriving meanwhile brings it back. */
-        private const val LEAVING = "leaving"
         /** The shortest time between two changes to the message box. */
         private const val LIVE_TYPING_MS = 80L
         private const val MIN_KEYBOARD_DP = 90
@@ -75,15 +73,8 @@ class WhisperAccessibilityService : AccessibilityService() {
         private const val COLOR_RECORDING = Look.DANGER
         private const val COLOR_ERROR = Look.DANGER
         private const val COLOR_PRIMARY = Look.ACCENT
-        private const val COLOR_PRIMARY_LIGHT = Look.ACCENT
         private const val COLOR_RING = Look.INK
-        private const val COLOR_BAR_BG = Look.CARD
-        private const val COLOR_BAR_STROKE = Look.LINE
         private const val COLOR_TEXT_PRIMARY = Look.INK
-        private const val COLOR_TEXT_PARTIAL = Look.MUTED
-        private const val COLOR_TEXT_MUTED = Look.MUTED
-        private const val COLOR_DOT_OFFLINE = Look.WARNING
-        private const val COLOR_DOT_ERROR = Look.DANGER
     }
 
     private enum class State { IDLE, RECORDING, POLISHING, ERROR_RETRY }
@@ -100,28 +91,9 @@ class WhisperAccessibilityService : AccessibilityService() {
     private var spinner: ProgressBar? = null
     private var holdRing: View? = null
 
-    private var liveBarView: LinearLayout? = null
-    private var liveBarParams: WindowManager.LayoutParams? = null
-    private var liveDot: View? = null
-    private var liveStatusText: TextView? = null
-    private var livePresetChip: TextView? = null
-    private var liveModeText: TextView? = null
-    private var liveTimerText: TextView? = null
-    private var liveTranscriptScroll: ScrollView? = null
-    private var liveTranscriptText: TextView? = null
-    private var liveActionsRow: LinearLayout? = null
-    private var usePartialBtn: TextView? = null
-    private var fixKeyBtn: TextView? = null
-    private var panelFix = Problem.Fix.NONE
-    private var retryBtn: TextView? = null
     private var stage: OrbStage? = null
     private var fingerDown = false
 
-    private var feedbackView: LinearLayout? = null
-    private var feedbackParams: WindowManager.LayoutParams? = null
-    private var feedbackText: TextView? = null
-    private var feedbackUndoBtn: TextView? = null
-    private var feedbackFlagBtn: TextView? = null
 
     // Active dictation session state
     private var activePreset: ShortcutPreset = ShortcutStore.defaults().first()
@@ -139,7 +111,6 @@ class WhisperAccessibilityService : AccessibilityService() {
     private var nextLiveWrite = 0L
     /** True when this dictation stays on the phone, by choice or because Google can't be used. */
     private var onPhone = false
-    private var phoneNote: String? = null
     private var liveWords = ""
     private var partialCount = 0
     private val typeLive = Runnable { typeLiveWords() }
@@ -147,8 +118,6 @@ class WhisperAccessibilityService : AccessibilityService() {
     private var latestInterimText = ""
     private var lastLiveDraftText = ""
     private var failedClip: SavedClip? = null
-    private var lastRawForUndo: String? = null
-    private var lastSavedClipId: String? = null
     private var recordingStartMs = 0L
     private var targetPackage = ""
     private var pendingRaw: String? = null
@@ -161,7 +130,6 @@ class WhisperAccessibilityService : AccessibilityService() {
     @Volatile private var audioPeak = 0
     @Volatile private var voiceFocus: VoiceFocus? = null
     private var updateOffered = false
-    private var feedbackAction: (() -> Unit)? = null
 
     private val refreshDock = Runnable { updateDockForKeyboard() }
     private val recheckDock = Runnable { updateDockForKeyboard() }
@@ -184,7 +152,7 @@ class WhisperAccessibilityService : AccessibilityService() {
     /** An update restarts this app, so it waits until nobody is typing, dictating or looking at it. */
     private fun installWhenQuiet() {
         val typing = keyboardWindow() != null
-        if (state != State.IDLE || typing || feedbackView?.visibility == View.VISIBLE || PhoneBackup.downloading) return
+        if (state != State.IDLE || typing || PhoneBackup.downloading) return
         Updater.installQuietly(this)
     }
 
@@ -196,7 +164,6 @@ class WhisperAccessibilityService : AccessibilityService() {
         override fun run() {
             if (state == State.RECORDING) {
                 val sec = ((System.currentTimeMillis() - recordingStartMs) / 1000L).toInt().coerceAtLeast(0)
-                liveTimerText?.text = formatDuration(sec)
                 if (sec >= DictationPrefs.maxSeconds(prefs())) {
                     stopRecordingAndFinalize()
                     return
@@ -204,12 +171,6 @@ class WhisperAccessibilityService : AccessibilityService() {
                 handler.postDelayed(this, 500L)
             }
         }
-    }
-    private val hideFeedback = Runnable {
-        feedbackView?.animate()?.alpha(0f)?.setDuration(180)?.withEndAction {
-            feedbackView?.visibility = View.GONE
-            setFeedbackTouchable(false)
-        }?.start()
     }
 
     private val dp get() = resources.displayMetrics.density
@@ -255,15 +216,6 @@ class WhisperAccessibilityService : AccessibilityService() {
             dock.visibility = View.VISIBLE
             dockView?.getChildAt(0)?.let(::popIn)
             Updater.checkIfDue(this)
-        }
-        // The usual notice can't show when notifications are off.
-        val muted = !getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
-        if (ime != null && muted && Updater.confirmIntent != null && !updateOffered) {
-            updateOffered = true
-            showFeedback("Version ${Updater.state.versionName} is ready", actionLabel = "Install", durationMs = 8000L) {
-                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(Updater.EXTRA_INSTALL, true))
-            }
         }
     }
 
@@ -334,9 +286,13 @@ class WhisperAccessibilityService : AccessibilityService() {
     private fun showOverlays() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         createDockOverlay(wm)
-        createLiveBarOverlay(wm)
-        createFeedbackOverlay(wm)
-        stage = OrbStage(this, wm, onFinish = { if (state == State.RECORDING) stopRecordingAndFinalize() }, onCancel = ::onCancelClicked)
+        stage = OrbStage(this, wm,
+            onFinish = {
+                val shown = closeHint()
+                if (shown != null) (shown.action ?: shown.then).invoke()
+                else if (state == State.RECORDING) stopRecordingAndFinalize()
+            },
+            onCancel = { closeHint()?.then?.invoke() ?: onCancelClicked() })
     }
 
     private fun createDockOverlay(wm: WindowManager) {
@@ -348,7 +304,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0x00000000)
-                setStroke((2.5f * dp).toInt(), COLOR_PRIMARY_LIGHT)
+                setStroke((2.5f * dp).toInt(), COLOR_PRIMARY)
             }
             visibility = View.GONE
         }
@@ -450,7 +406,6 @@ class WhisperAccessibilityService : AccessibilityService() {
         val holdRunnable = Runnable {
             if (gestureMode == 1 && startedByPress && state == State.RECORDING) {
                 gestureMode = 3
-                micWrap.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             }
         }
 
@@ -506,7 +461,6 @@ class WhisperAccessibilityService : AccessibilityService() {
                                 cancelActiveSession(silent = true)
                             startedByPress && trigger == DictationPrefs.Trigger.HOLD -> {
                                 cancelActiveSession(silent = true)
-                                showFeedback("Hold the bubble while you talk")
                             }
                             !startedByPress && ev.actionMasked == MotionEvent.ACTION_UP -> onMicTap()
                         }
@@ -530,407 +484,12 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun createLiveBarOverlay(wm: WindowManager) {
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = Look.CARD_CORNER * dp
-                setColor(COLOR_BAR_BG)
-                setStroke((1 * dp).toInt(), COLOR_BAR_STROKE)
-            }
-            visibility = View.GONE
-        }
-
-        // Header row
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        val dot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams((7 * dp).toInt(), (7 * dp).toInt()).apply {
-                marginEnd = (7 * dp).toInt()
-            }
-            background = circle(COLOR_RECORDING)
-        }
-        val statusTv = TextView(this).apply {
-            textSize = 11.5f
-            typeface = Look.regular(context)
-            setTextColor(COLOR_TEXT_MUTED)
-            text = "Streaming"
-        }
-        val chipTv = TextView(this).apply {
-            textSize = 10.5f
-            typeface = Look.strong(context)
-            setTextColor(COLOR_PRIMARY_LIGHT)
-            setPadding((6 * dp).toInt(), (1 * dp).toInt(), (6 * dp).toInt(), (1 * dp).toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 5 * dp
-                setColor(Look.TINT)
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (7 * dp).toInt() }
-        }
-        val modeTv = TextView(this).apply {
-            textSize = 11f
-            typeface = Look.regular(context)
-            setTextColor(COLOR_TEXT_MUTED)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = (7 * dp).toInt()
-                marginEnd = (8 * dp).toInt()
-            }
-        }
-        val timerTv = TextView(this).apply {
-            textSize = 11.5f
-            typeface = Typeface.MONOSPACE
-            setTextColor(COLOR_RING)
-            text = "0:00"
-        }
-
-        header.addView(dot)
-        header.addView(statusTv)
-        header.addView(chipTv)
-        header.addView(modeTv)
-        header.addView(timerTv)
-        bar.addView(header)
-
-        // Scrollable transcript text (capped to ~92dp height)
-        val transcriptTv = TextView(this).apply {
-            textSize = 14f
-            typeface = Look.regular(context)
-            setLineSpacing(2 * dp, 1f)
-            setTextColor(COLOR_TEXT_PRIMARY)
-        }
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (6 * dp).toInt() }
-            isVerticalScrollBarEnabled = false
-            addView(transcriptTv)
-        }
-        bar.addView(scroll)
-
-        // Recovery action row (visible only in ERROR_RETRY)
-        val actionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (8 * dp).toInt() }
-            visibility = View.GONE
-        }
-
-        val discardBtn = actionPill("Discard", 0x00000000, COLOR_TEXT_MUTED) { onDiscardFailedClip() }
-        val partialBtn = actionPill("Use partial", Look.TINT, COLOR_RING) { onUsePartialClip() }.apply {
-            (layoutParams as LinearLayout.LayoutParams).marginStart = (8 * dp).toInt()
-        }
-        val retryBtn = actionPill("Retry", COLOR_PRIMARY, Look.ON_FILL, bold = true) { onRetryFailedClip() }.apply {
-            (layoutParams as LinearLayout.LayoutParams).marginStart = (8 * dp).toInt()
-        }
-        val reportBtn = actionPill("Copy report", 0x00000000, COLOR_PRIMARY_LIGHT) { copyReport() }
-        val keyBtn = actionPill("Fix key", COLOR_PRIMARY, Look.ON_FILL, bold = true) {
-            if (panelFix == Problem.Fix.BACKUP) {
-                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(PhoneBackup.EXTRA_OFFER, true))
-            } else {
-                onDiscardFailedClip()
-                openSetup(SetupActivity.Step.KEY)
-            }
-        }.apply { (layoutParams as LinearLayout.LayoutParams).marginStart = (8 * dp).toInt() }
-        actionsRow.addView(reportBtn)
-        actionsRow.addView(discardBtn)
-        actionsRow.addView(partialBtn)
-        actionsRow.addView(retryBtn)
-        actionsRow.addView(keyBtn)
-        bar.addView(actionsRow)
-
-        val hMargin = (10 * dp).toInt()
-        val params = WindowManager.LayoutParams(
-            screenW - hMargin * 2,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            fromScreenEdge()
-            gravity = Gravity.TOP or Gravity.START
-            x = hMargin
-            // Below the live mic in the corner.
-            y = statusBarHeight() + (OrbStage.ORB_DP * dp).toInt()
-        }
-
-        wm.addView(bar, params)
-        liveBarView = bar
-        liveBarParams = params
-        liveDot = dot
-        liveStatusText = statusTv
-        livePresetChip = chipTv
-        liveModeText = modeTv
-        liveTimerText = timerTv
-        liveTranscriptScroll = scroll
-        liveTranscriptText = transcriptTv
-        liveActionsRow = actionsRow
-        usePartialBtn = partialBtn
-        fixKeyBtn = keyBtn
-        this.retryBtn = retryBtn
-    }
-
-    private fun actionPill(
-        label: String,
-        bgColor: Int,
-        textColor: Int,
-        bold: Boolean = false,
-        onClick: () -> Unit
-    ): TextView = TextView(this).apply {
-        text = label
-        textSize = 12.5f
-        typeface = if (bold) Look.strong(context) else Look.regular(context)
-        setTextColor(textColor)
-        setPadding((12 * dp).toInt(), (6 * dp).toInt(), (12 * dp).toInt(), (6 * dp).toInt())
-        if (bgColor != 0) {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 99 * dp
-                setColor(bgColor)
-            }
-        }
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        setOnClickListener { onClick() }
-    }
-
-    private fun createFeedbackOverlay(wm: WindowManager) {
-        val pill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding((13 * dp).toInt(), (8 * dp).toInt(), (13 * dp).toInt(), (8 * dp).toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = Look.CARD_CORNER * dp
-                setColor(COLOR_BAR_BG)
-                setStroke((1 * dp).toInt(), COLOR_BAR_STROKE)
-            }
-            alpha = 0f
-            visibility = View.GONE
-        }
-
-        val tv = TextView(this).apply {
-            textSize = 13f
-            typeface = Look.regular(context)
-            setTextColor(COLOR_TEXT_PRIMARY)
-        }
-        val undo = TextView(this).apply {
-            text = "Use my exact words"
-            textSize = 13f
-            typeface = Look.strong(context)
-            setTextColor(COLOR_PRIMARY_LIGHT)
-            setPadding((12 * dp).toInt(), 0, 0, 0)
-            visibility = View.GONE
-            setOnClickListener {
-                val action = feedbackAction
-                if (action != null) {
-                    feedbackAction = null
-                    handler.removeCallbacks(hideFeedback)
-                    handler.post(hideFeedback)
-                    action()
-                } else {
-                    onUndoPolishClicked()
-                }
-            }
-        }
-        val flag = TextView(this).apply {
-            text = "Flag"
-            textSize = 13f
-            typeface = Look.strong(context)
-            setTextColor(COLOR_DOT_OFFLINE)
-            setPadding((12 * dp).toInt(), 0, 0, 0)
-            visibility = View.GONE
-            setOnClickListener { onFlagLastClipClicked() }
-        }
-        pill.addView(tv)
-        pill.addView(undo)
-        pill.addView(flag)
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            fromScreenEdge()
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = statusBarHeight() + (12 * dp).toInt()
-        }
-
-        wm.addView(pill, params)
-        feedbackView = pill
-        feedbackParams = params
-        feedbackText = tv
-        feedbackUndoBtn = undo
-        feedbackFlagBtn = flag
-    }
-
     private fun removeOverlays() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         dockView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        liveBarView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        feedbackView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         stage?.remove()
         stage = null
         dockView = null
-        liveBarView = null
-        feedbackView = null
-    }
-
-    private fun setLiveBarTouchable(touchable: Boolean) {
-        val bar = liveBarView ?: return
-        val params = liveBarParams ?: return
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        params.flags = if (touchable) {
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        } else {
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
-        try { wm.updateViewLayout(bar, params) } catch (_: Exception) {}
-    }
-
-    private fun setFeedbackTouchable(touchable: Boolean) {
-        val view = feedbackView ?: return
-        val params = feedbackParams ?: return
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        params.flags = if (touchable) {
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        } else {
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
-        try { wm.updateViewLayout(view, params) } catch (_: Exception) {}
-    }
-
-    private fun showFeedback(
-        text: String,
-        allowUndoRaw: Boolean = false,
-        allowFlag: Boolean = false,
-        durationMs: Long = 2200L,
-        actionLabel: String? = null,
-        action: (() -> Unit)? = null
-    ) {
-        handler.post {
-            feedbackAction = action
-            val view = feedbackView ?: return@post
-            feedbackText?.text = text
-            feedbackUndoBtn?.text = actionLabel ?: "Use my exact words"
-            feedbackUndoBtn?.visibility = if (allowUndoRaw || action != null) View.VISIBLE else View.GONE
-            feedbackFlagBtn?.visibility = if (allowFlag) View.VISIBLE else View.GONE
-            val interactive = allowUndoRaw || allowFlag || action != null
-            setFeedbackTouchable(interactive)
-            handler.removeCallbacks(hideFeedback)
-            view.animate().cancel()
-            view.visibility = View.VISIBLE
-            view.alpha = 0f
-            view.animate().alpha(1f).setDuration(120).start()
-            handler.postDelayed(hideFeedback, if (interactive) maxOf(4500L, durationMs) else durationMs)
-        }
-    }
-
-    private fun updateLiveBar(
-        visible: Boolean,
-        dotColor: Int = COLOR_RECORDING,
-        status: String = "Streaming",
-        committed: String = latestCommittedText,
-        interim: String = latestInterimText,
-        showActions: Boolean = false,
-        showUsePartial: Boolean = false,
-        fix: Problem.Fix = Problem.Fix.NONE
-    ) {
-        handler.post {
-            val bar = liveBarView ?: return@post
-            // With live words in the message box and the live mic in the corner, a panel would only repeat them.
-            val wordsInBox = liveTyper?.hasStopped == false && !onPhone && !streamFailedDuringRecording
-            if (!visible || (wordsInBox && !showActions)) {
-                hidePanel(bar)
-                return@post
-            }
-            liveDot?.background = circle(dotColor)
-            liveStatusText?.text = status
-            // The language only needs a label when it isn't the usual one.
-            livePresetChip?.text = activePreset.badge
-            livePresetChip?.visibility = if (activePreset.languageCode == "en") View.GONE else View.VISIBLE
-
-            val ssb = SpannableStringBuilder()
-            val c = committed.trim()
-            val i = interim.trim()
-            if (c.isEmpty() && i.isEmpty()) {
-                val placeholder = if (state == State.RECORDING) "Speak now..." else ""
-                ssb.append(placeholder)
-                ssb.setSpan(ForegroundColorSpan(COLOR_TEXT_MUTED), 0, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            } else {
-                if (c.isNotEmpty()) {
-                    ssb.append(c)
-                    ssb.setSpan(ForegroundColorSpan(COLOR_TEXT_PRIMARY), 0, c.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                if (i.isNotEmpty()) {
-                    if (c.isNotEmpty()) ssb.append(" ")
-                    val start = ssb.length
-                    ssb.append(i)
-                    ssb.setSpan(ForegroundColorSpan(COLOR_TEXT_PARTIAL), start, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-            }
-            liveTranscriptText?.text = ssb
-            // The words are already in the message box, so the panel only needs the waves.
-            liveTranscriptScroll?.visibility =
-                if (liveTyper?.isTyping == true && !showActions) View.GONE else View.VISIBLE
-            liveTranscriptScroll?.let { sv ->
-                val maxH = (92 * dp).toInt()
-                sv.post {
-                    if (sv.height > maxH) {
-                        sv.layoutParams.height = maxH
-                        sv.requestLayout()
-                    }
-                    sv.fullScroll(View.FOCUS_DOWN)
-                }
-            }
-
-            liveActionsRow?.visibility = if (showActions) View.VISIBLE else View.GONE
-            usePartialBtn?.visibility = if (showActions && showUsePartial) View.VISIBLE else View.GONE
-            panelFix = fix
-            fixKeyBtn?.text = if (fix == Problem.Fix.BACKUP) "Get backup" else "Fix key"
-            fixKeyBtn?.visibility = if (showActions && fix != Problem.Fix.NONE) View.VISIBLE else View.GONE
-            retryBtn?.visibility = if (fix == Problem.Fix.KEY) View.GONE else View.VISIBLE
-            setLiveBarTouchable(showActions)
-            if (bar.visibility != View.VISIBLE || bar.tag == LEAVING) {
-                bar.tag = null
-                bar.animate().cancel()
-                bar.visibility = View.VISIBLE
-                bar.alpha = 0f
-                bar.translationY = -12 * dp
-                bar.animate().alpha(1f).translationY(0f).setDuration(200).withEndAction(null).start()
-            }
-        }
-    }
-
-    private fun hidePanel(bar: View) {
-        setLiveBarTouchable(false)
-        if (bar.visibility != View.VISIBLE || bar.tag == LEAVING) return
-        bar.tag = LEAVING
-        bar.animate().cancel()
-        bar.animate().alpha(0f).translationY(-12 * dp).setDuration(160).withEndAction {
-            if (bar.tag == LEAVING) {
-                bar.visibility = View.GONE
-                bar.tag = null
-            }
-        }.start()
     }
 
     private fun updateDockVisuals() {
@@ -938,7 +497,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             val busy = state == State.RECORDING || state == State.POLISHING
             moveOrb()
             // The mic itself moved to the corner, so nothing stays behind.
-            setDockAway(busy || stage?.isOut == true, busy && !fingerDown)
+            setDockAway(busy || hint != null || stage?.isOut == true, busy && !fingerDown)
             when (state) {
                 State.IDLE -> {
                     micButton?.background = Look.mic()
@@ -999,10 +558,13 @@ class WhisperAccessibilityService : AccessibilityService() {
         val y = if (hidden) -size else at[1] + size / 2
         when (state) {
             State.RECORDING -> if (!stage.isStaying) {
-                stage.goOut(x, y, disc, edgeLeft, statusBarHeight() + (2 * dp).toInt(), screenW)
+                stage.goOut(x, y, disc)
             }
             State.POLISHING -> stage.think()
-            State.IDLE, State.ERROR_RETRY -> stage.goBack(x, y, disc) {
+            State.IDLE, State.ERROR_RETRY -> hint?.let {
+                if (!stage.isStaying) stage.goOut(x, y, disc)
+                stage.hint(it.left, it.right)
+            } ?: stage.goBack(x, y, disc) {
                 if (state == State.IDLE || state == State.ERROR_RETRY) {
                     setDockAway(away = false, untouchable = false)
                     popIn(button)
@@ -1037,8 +599,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             sessionGen.incrementAndGet()
             activeCleanupCall?.cancel()
             activeCleanupCall = null
-            finishAndInject(raw, rawTextForUndo = null, badge = activePreset.badge, polished = false,
-                customFeedback = "Inserted as spoken")
+            finishAndInject(raw, badge = activePreset.badge, polished = false)
             return
         }
         cancelActiveSession(silent = false)
@@ -1071,9 +632,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         latestInterimText = ""
         state = State.IDLE
         updateDockVisuals()
-        updateLiveBar(visible = false)
         scheduleDockRefresh()
-        if (!silent) showFeedback("Dictation cancelled", allowUndoRaw = false, durationMs = 1500L)
     }
 
     private fun startRecording(preset: ShortcutPreset) {
@@ -1084,9 +643,8 @@ class WhisperAccessibilityService : AccessibilityService() {
             return
         }
 
-        phoneNote = null
         val limited = !prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false) && PhoneBackup.shouldUseNow(this)
-        if (limited) phoneNote = "Google's free limit is used up for now, so your phone wrote this"
+        if (limited) Diag.log(this, "Google's free limit is used up for now, so the phone is writing")
         val useLocal = limited || prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)
         onPhone = useLocal
         val useElevenLabs = AppPrefs.isElevenLabs(prefs())
@@ -1102,6 +660,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             return
         }
 
+        closeHint()
         val gen = sessionGen.incrementAndGet()
         targetPackage = findFocusedEditableNode()?.packageName?.toString() ?: activeAppPackage()
         Diag.log(this, "start in $targetPackage, keyboard ${if (imeTop > 0) "up" else "not up"}")
@@ -1129,8 +688,6 @@ class WhisperAccessibilityService : AccessibilityService() {
         latestInterimText = ""
         lastLiveDraftText = ""
         failedClip = null
-        lastRawForUndo = null
-        lastSavedClipId = null
 
         // The message so far and the last few dictations here help with unclear words. The chat itself only
         // goes along when the person has turned that on.
@@ -1183,19 +740,11 @@ class WhisperAccessibilityService : AccessibilityService() {
         state = State.RECORDING
 
         updateDockVisuals()
-        liveTimerText?.text = "0:00"
         handler.removeCallbacks(timerTicker)
         handler.post(timerTicker)
 
         // Start cloud live WebSocket stream when not in local mode
         if (!useLocal) {
-            updateLiveBar(
-                visible = true,
-                dotColor = COLOR_RECORDING,
-                status = "Listening",
-                committed = "",
-                interim = ""
-            )
             val streamListener = object : StreamListener {
                 override fun onReady() = timings.mark(Timings.Step.READY)
 
@@ -1211,13 +760,6 @@ class WhisperAccessibilityService : AccessibilityService() {
                         handler.post { if (gen == sessionGen.get()) onLiveWords(draft) }
                     }
                     if (state == State.RECORDING) {
-                        updateLiveBar(
-                            visible = true,
-                            dotColor = if (streamFailedDuringRecording) COLOR_DOT_OFFLINE else COLOR_RECORDING,
-                            status = if (streamFailedDuringRecording) "Still recording" else "Listening",
-                            committed = committed,
-                            interim = interim
-                        )
                     }
                 }
 
@@ -1229,13 +771,13 @@ class WhisperAccessibilityService : AccessibilityService() {
                         // Speech services sometimes make up a word out of a bump or a hum.
                         if ((voiceFocus?.voicedMs ?: 0) < VoiceFocus.MIN_SPEECH_MS) {
                             wavRecorder?.abortAndDelete()
-                            resetToIdle("I didn't hear any words. Try again a little closer.", report = true)
+                            resetToIdle("I didn't hear any words. Try again a little closer.")
                         } else if (finalRaw.isEmpty()) {
                             val wavPath = wavRecorder?.wavFile?.absolutePath
                             if (wavPath != null && File(wavPath).length() > 1000) {
                                 transcribeSavedWavFallback(gen, wavPath, preset, "")
                             } else {
-                                resetToIdle("I didn't hear any words. Try again a little louder.", report = true)
+                                resetToIdle("I didn't hear any words. Try again a little louder.")
                             }
                         } else {
                             latestCommittedText = finalRaw
@@ -1256,13 +798,6 @@ class WhisperAccessibilityService : AccessibilityService() {
                         streamFailedDuringRecording = true
                         if (quota) streamQuotaExceeded = true
                         if (state == State.RECORDING) {
-                            updateLiveBar(
-                                visible = true,
-                                dotColor = COLOR_DOT_OFFLINE,
-                                status = if (quota) "Out of credits · Still recording" else "Still recording",
-                                committed = latestCommittedText,
-                                interim = if (quota) "[will switch to local model on stop]" else "[live words stopped, but your voice is being saved]"
-                            )
                         } else if (state == State.POLISHING) {
                             val wavPath = wavRecorder?.wavFile?.absolutePath
                             if (wavPath != null && File(wavPath).exists()) {
@@ -1273,7 +808,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                                     transcribeSavedWavFallback(gen, wavPath, preset, latestCommittedText)
                                 }
                             } else {
-                                resetToIdle(Problem.explain(message).text, report = true)
+                                resetToIdle(Problem.explain(message).text)
                             }
                         }
                     }
@@ -1297,13 +832,6 @@ class WhisperAccessibilityService : AccessibilityService() {
             }
             if (preset.postProcess) PostProcessor.warmUp(AppPrefs.cleanupBaseUrl(prefs()))
         } else {
-            updateLiveBar(
-                visible = true,
-                dotColor = COLOR_RECORDING,
-                status = "Listening",
-                committed = "",
-                interim = "Your words appear when you finish"
-            )
         }
 
         thread(name = "pw-audio-capture") {
@@ -1330,7 +858,6 @@ class WhisperAccessibilityService : AccessibilityService() {
                     focus.process(buf, n)
                     diskRecorder.write(buf, 0, n)
                     meter.feed(buf, n)
-                    stage?.hearing = focus.speaking
                     if (!useLocal && !streamFailedDuringRecording) {
                         liveSession?.sendPcm(buf, n)
                     }
@@ -1369,7 +896,16 @@ class WhisperAccessibilityService : AccessibilityService() {
         if (audioPeak == 0) {
             diskRec.abortAndDelete()
             liveSession?.cancel()
-            resetToIdle("Your phone sent only silence. Another app may be using the microphone.", report = true)
+            resetToIdle("Your phone sent only silence. Another app may be using the microphone.")
+            // A long silence means someone was talking into a blocked microphone, not a bump.
+            if (bytesWritten > 3 * SAMPLE_RATE * 2) showHint("Mic is busy", "Try again")
+            return
+        }
+        if (nobodySpoke()) {
+            diskRec.abortAndDelete()
+            liveSession?.cancel()
+            liveSession = null
+            resetToIdle("nothing was said")
             return
         }
 
@@ -1377,13 +913,6 @@ class WhisperAccessibilityService : AccessibilityService() {
         updateDockVisuals()
 
         if (onPhone) {
-            updateLiveBar(
-                visible = true,
-                dotColor = COLOR_PRIMARY_LIGHT,
-                status = "Writing it down",
-                committed = "",
-                interim = "Processing..."
-            )
             transcribeOnPhone(gen, wavFile, activePreset)
             return
         }
@@ -1398,13 +927,6 @@ class WhisperAccessibilityService : AccessibilityService() {
             // Attempt immediate REST transcription of saved WAV; falls into ERROR_RETRY if still offline
             transcribeSavedWavFallback(gen, wavFile.absolutePath, activePreset, latestCommittedText)
         } else {
-            updateLiveBar(
-                visible = true,
-                dotColor = COLOR_PRIMARY_LIGHT,
-                status = "Writing it down",
-                committed = latestCommittedText,
-                interim = latestInterimText
-            )
             liveSession?.finish()
         }
     }
@@ -1417,7 +939,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             handler.post {
                 if (gen != sessionGen.get()) return@post
                 if (local != null) transcribeLocalFromWav(gen, wavFile, local, preset)
-                else resetToIdle("The on-phone speech model isn't ready. Download it in Hold to Talk.")
+                else enterOfflineRetryState(wavFile.absolutePath, preset, "", "on-phone model missing, limit reached")
             }
         }
     }
@@ -1431,10 +953,6 @@ class WhisperAccessibilityService : AccessibilityService() {
             return
         }
         Diag.log(this, "using the phone instead: $error")
-        phoneNote = if (Problem.isLimit(error)) "Google's free limit is used up for now, so your phone wrote this"
-            else "Google wasn't reachable, so your phone wrote this"
-        updateLiveBar(visible = true, dotColor = COLOR_PRIMARY_LIGHT, status = "Writing it down on your phone",
-            committed = partial, interim = "")
         transcribeOnPhone(gen, wavFile, preset)
     }
 
@@ -1463,7 +981,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                 handler.post {
                     if (gen != sessionGen.get()) return@post
                     if (text.isBlank()) {
-                        resetToIdle("I didn't hear any words. Try again a little louder.", report = true)
+                        resetToIdle("I didn't hear any words. Try again a little louder.")
                     } else {
                         onStage1Complete(gen, text.trim(), preset, wavFile.absolutePath)
                     }
@@ -1497,13 +1015,6 @@ class WhisperAccessibilityService : AccessibilityService() {
             return
         }
 
-        updateLiveBar(
-            visible = true,
-            dotColor = COLOR_PRIMARY_LIGHT,
-            status = "Trying again",
-            committed = partialSoFar,
-            interim = "Sending your recording..."
-        )
 
         thread(name = "pw-wav-retry") {
             val bytes = try { wavFile.readBytes() } catch (e: Exception) {
@@ -1555,7 +1066,7 @@ class WhisperAccessibilityService : AccessibilityService() {
 
         if (!preset.postProcess) {
             saveClipRecord(wavPath, durationSec, preset, rawText, rawText, RecordingStore.STATUS_COMPLETED)
-            finishAndInject(rawText, rawTextForUndo = null, badge = preset.badge, polished = false)
+            finishAndInject(rawText, badge = preset.badge, polished = false)
             return
         }
 
@@ -1567,7 +1078,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         if (cleanupKey.isBlank() || onPhone ||
             activeContext?.isEmpty() != false && Cleanup.isAlreadyClean(rawText, offlineText, style, preset.languageCode)) {
             saveClipRecord(wavPath, durationSec, preset, rawText, offlineText, RecordingStore.STATUS_COMPLETED)
-            finishAndInject(offlineText, rawTextForUndo = rawText.takeIf { it != offlineText },
+            finishAndInject(offlineText,
                 badge = preset.badge, polished = true)
             return
         }
@@ -1578,13 +1089,6 @@ class WhisperAccessibilityService : AccessibilityService() {
         liveTyper?.update(offlineText)
         timings.cleanedByGoogle()
 
-        updateLiveBar(
-            visible = true,
-            dotColor = COLOR_PRIMARY_LIGHT,
-            status = "Cleaning it up",
-            committed = rawText,
-            interim = ""
-        )
 
         activeCleanupCall = PostProcessor.process(
             rawText = rawText,
@@ -1602,12 +1106,10 @@ class WhisperAccessibilityService : AccessibilityService() {
                 val finalText = result.text?.takeIf { it.isNotBlank() }
                 if (finalText != null) {
                     saveClipRecord(wavPath, durationSec, preset, rawText, finalText, RecordingStore.STATUS_COMPLETED)
-                    val undoAvailable = finalText != rawText
                     finishAndInject(
                         text = finalText,
-                        rawTextForUndo = if (undoAvailable) rawText else null,
                         badge = preset.badge,
-                        polished = undoAvailable
+                        polished = finalText != rawText
                     )
                 } else {
                     Diag.log(this, "cleanup used phone rules: ${result.error}")
@@ -1615,10 +1117,8 @@ class WhisperAccessibilityService : AccessibilityService() {
                     saveClipRecord(wavPath, durationSec, preset, rawText, offlineText, RecordingStore.STATUS_COMPLETED)
                     finishAndInject(
                         text = offlineText,
-                        rawTextForUndo = rawText.takeIf { it != offlineText },
                         badge = preset.badge,
-                        polished = true,
-                        customFeedback = "Inserted with basic cleanup"
+                        polished = true
                     )
                 }
             }
@@ -1627,25 +1127,19 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     private fun finishAndInject(
         text: String,
-        rawTextForUndo: String?,
         badge: String,
-        polished: Boolean,
-        customFeedback: String? = null
+        polished: Boolean
     ) {
-        lastRawForUndo = rawTextForUndo
         pendingRaw = null
         recordHistory(text)
         wavRecorder = null
         failedClip = null
         state = State.IDLE
         updateDockVisuals()
-        updateLiveBar(visible = false)
 
         timings.mark(Timings.Step.DONE)
         Diag.log(this, timings.summary())
-        val msg = customFeedback ?: phoneNote ?: "Inserted"
-        phoneNote = null
-        injectText(text, feedback = msg, allowUndoRaw = rawTextForUndo != null)
+        injectText(text)
     }
 
     private fun handleOutOfCreditsFallback(
@@ -1660,22 +1154,13 @@ class WhisperAccessibilityService : AccessibilityService() {
         if (localTranscriber == null && installedModels.isEmpty()) {
             enterOfflineRetryState(
                 wavPath, preset, partialSoFar,
-                "Out of credits — download a local model or switch provider in Settings",
-                headerLabel = "Out of credits · Audio saved"
+                "Out of credits — download a local model or switch provider in Settings"
             )
             return
         }
 
         // Persist local mode until the user manually re-enables cloud in Settings
         prefs().edit().putBoolean(AppPrefs.KEY_USE_LOCAL, true).apply()
-        showFeedback("Out of credits. Switched to the on-phone model.")
-        updateLiveBar(
-            visible = true,
-            dotColor = COLOR_DOT_OFFLINE,
-            status = "Out of credits · Using local model",
-            committed = partialSoFar,
-            interim = "Transcribing locally..."
-        )
 
         val readyLocal = localTranscriber
         if (readyLocal != null) {
@@ -1694,8 +1179,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                         transcribeLocalFromWav(gen, wavFile, loaded, preset)
                     } else {
                         enterOfflineRetryState(
-                            wavPath, preset, partialSoFar, errorReason,
-                            headerLabel = "Out of credits · Audio saved"
+                            wavPath, preset, partialSoFar, errorReason
                         )
                     }
                 }
@@ -1703,13 +1187,20 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun nobodySpoke() = latestCommittedText.isBlank() && lastLiveDraftText.isBlank() &&
+        voiceFocus.let { it != null && it.voicedMs < VoiceFocus.MIN_SPEECH_MS }
+
     private fun enterOfflineRetryState(
         wavPath: String,
         preset: ShortcutPreset,
         partialText: String,
-        errorReason: String,
-        headerLabel: String = "Didn't work · Recording saved"
+        errorReason: String
     ) {
+        // A bump or a change of mind isn't worth a word, whatever else went wrong.
+        if (GeminiLiveClient.heardNothing(errorReason) || nobodySpoke()) {
+            resetToIdle("nothing was said, $errorReason")
+            return
+        }
         Diag.log(this, "failed: $errorReason")
         val problem = Problem.explain(errorReason)
         val durationSec = wavRecorder?.durationSeconds()
@@ -1731,22 +1222,55 @@ class WhisperAccessibilityService : AccessibilityService() {
         failedClip = clip
         state = State.ERROR_RETRY
         updateDockVisuals()
-        liveTimerText?.text = formatDuration(durationSec)
-        updateLiveBar(
-            visible = true,
-            dotColor = COLOR_DOT_ERROR,
-            status = headerLabel,
-            committed = partialText,
-            interim = (if (partialText.isBlank()) problem.text else "[${problem.text}]") +
-                if (problem.fix == Problem.Fix.BACKUP && !PhoneBackup.isReady(this)) " A small download lets your phone take over when this happens." else "",
-            showActions = true,
-            showUsePartial = partialText.isNotBlank(),
-            // Once the backup is on the phone there is nothing left to offer.
-            fix = problem.fix.takeUnless { it == Problem.Fix.BACKUP && PhoneBackup.isReady(this) } ?: Problem.Fix.NONE
-        )
+        val limit = Problem.isLimit(errorReason)
+        val offer = problem.fix == Problem.Fix.BACKUP && limit && !PhoneBackup.isReady(this)
+        // The words would be lost if nothing were said. Left alone, the recording waits under Saved recordings.
+        showHint(problem.short, if (problem.fix == Problem.Fix.KEY || offer) "Tap to fix" else "Tap to retry", then = ::leaveFailedClip) {
+            when {
+                problem.fix == Problem.Fix.KEY -> { leaveFailedClip(); openSetup(SetupActivity.Step.KEY) }
+                offer -> {
+                    leaveFailedClip()
+                    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra(PhoneBackup.EXTRA_OFFER, true))
+                }
+                else -> onRetryFailedClip()
+            }
+        }
+    }
+
+    private fun leaveFailedClip() {
+        if (state != State.ERROR_RETRY) return
+        handler.removeCallbacks(typeLive)
+        liveTyper = null
+        failedClip = null
+        wavRecorder = null
+        state = State.IDLE
+        updateDockVisuals()
+        scheduleDockRefresh()
+    }
+
+    private class Hint(val left: String, val right: String, val then: () -> Unit, val action: (() -> Unit)?)
+    private var hint: Hint? = null
+    private val endHint = Runnable { closeHint()?.then?.invoke() }
+
+    /** A few words in the pill itself, only for what the person has to know. A tap runs [action]. */
+    private fun showHint(left: String, right: String, then: () -> Unit = {}, action: (() -> Unit)? = null) {
+        hint = Hint(left, right, then, action)
+        handler.removeCallbacks(endHint)
+        handler.postDelayed(endHint, if (action == null) 2500L else 7000L)
+        updateDockVisuals()
+    }
+
+    private fun closeHint(): Hint? {
+        val was = hint ?: return null
+        hint = null
+        handler.removeCallbacks(endHint)
+        updateDockVisuals()
+        return was
     }
 
     private fun onRetryFailedClip() {
+        closeHint()
         val clip = failedClip ?: return
         val gen = sessionGen.incrementAndGet()
         val preset = ShortcutStore.findById(prefs(), clip.presetId)
@@ -1755,52 +1279,6 @@ class WhisperAccessibilityService : AccessibilityService() {
         state = State.POLISHING
         updateDockVisuals()
         transcribeSavedWavFallback(gen, clip.wavPath, preset, clip.partialText)
-    }
-
-    private fun onUsePartialClip() {
-        val clip = failedClip ?: return
-        val text = clip.partialText.trim()
-        if (text.isEmpty()) return
-        state = State.IDLE
-        failedClip = null
-        wavRecorder = null
-        updateDockVisuals()
-        updateLiveBar(visible = false)
-        injectText(text, feedback = "${clip.presetBadge} · Partial inserted (audio kept)", allowUndoRaw = false)
-    }
-
-    private fun onDiscardFailedClip() {
-        val clip = failedClip
-        if (clip != null) RecordingStore.deleteClip(this, clip.id)
-        clearLiveWords()
-        failedClip = null
-        wavRecorder = null
-        state = State.IDLE
-        updateDockVisuals()
-        updateLiveBar(visible = false)
-        showFeedback("Saved clip discarded", allowUndoRaw = false, durationMs = 1500L)
-    }
-
-    private fun onUndoPolishClicked() {
-        val raw = lastRawForUndo ?: return
-        lastRawForUndo = null
-        handler.removeCallbacks(hideFeedback)
-        feedbackView?.visibility = View.GONE
-        setFeedbackTouchable(false)
-        if (replaceLastInserted(raw)) {
-            showFeedback("Replaced with your exact words", durationMs = 1800L)
-            return
-        }
-        val clip = ClipData.newPlainText("dictation", raw)
-        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
-        showFeedback("Raw transcript copied to clipboard", allowUndoRaw = false, durationMs = 2200L)
-    }
-
-    private fun onFlagLastClipClicked() {
-        val id = lastSavedClipId ?: return
-        RecordingStore.setFlagged(this, id, true)
-        lastSavedClipId = null
-        showFeedback("Flagged for review", allowUndoRaw = false, allowFlag = false, durationMs = 1800L)
     }
 
     private fun saveClipRecord(
@@ -1826,7 +1304,6 @@ class WhisperAccessibilityService : AccessibilityService() {
             liveDraftText = lastLiveDraftText
         )
         RecordingStore.upsertClip(this, clip)
-        lastSavedClipId = clip.id
     }
 
     private fun recordHistory(text: String) = RecentWords.add(targetPackage, text)
@@ -1834,8 +1311,10 @@ class WhisperAccessibilityService : AccessibilityService() {
     /** Says why dictation can't start. Shown by the bubble itself because Android hides an app's toasts here. */
     private fun refuse(reason: String, fix: SetupActivity.Step? = null) {
         Diag.log(this, "refused: $reason")
-        if (fix == null) showFeedback(reason, durationMs = 3500L)
-        else showFeedback(reason, durationMs = 8000L, actionLabel = "Fix it") { openSetup(fix) }
+        when {
+            fix != null -> showHint(if (fix == SetupActivity.Step.KEY) "No key yet" else "Mic is off", "Tap to fix") { openSetup(fix) }
+            reason.startsWith("The microphone") -> showHint("Mic is busy", "Try again")
+        }
     }
 
     private fun openSetup(step: SetupActivity.Step) = startActivity(
@@ -1843,21 +1322,14 @@ class WhisperAccessibilityService : AccessibilityService() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
     )
 
-    private fun copyReport() {
-        Diag.copyReport(this)
-        showFeedback("Report copied. Paste it to Claude.", durationMs = 3500L)
-    }
-
-    private fun resetToIdle(msg: String, report: Boolean = false) {
+    /** Closes without a word. The reason goes in the report. */
+    private fun resetToIdle(msg: String) {
         Diag.log(this, "ended: $msg")
         clearLiveWords()
         wavRecorder = null
         liveSession = null
         state = State.IDLE
         updateDockVisuals()
-        updateLiveBar(visible = false)
-        if (report) showFeedback(msg, durationMs = 6000L, actionLabel = "Copy report") { copyReport() }
-        else showFeedback(msg, durationMs = 3500L)
         scheduleDockRefresh()
     }
 
@@ -1911,12 +1383,7 @@ class WhisperAccessibilityService : AccessibilityService() {
     private fun copy(text: String) = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
         .setPrimaryClip(ClipData.newPlainText("dictation", text))
 
-    private fun injectText(
-        text: String,
-        feedback: String? = "Inserted",
-        allowUndoRaw: Boolean = false,
-        allowFlag: Boolean = false
-    ) {
+    private fun injectText(text: String) {
         handler.removeCallbacks(typeLive)
         val typer = liveTyper
         liveTyper = null
@@ -1925,7 +1392,6 @@ class WhisperAccessibilityService : AccessibilityService() {
                 Diag.log(this, "live words replaced with ${text.length} characters")
                 lastInserted = text.trim()
                 watchForFixes(text)
-                feedback?.let { showFeedback(it, allowUndoRaw = allowUndoRaw, allowFlag = allowFlag) }
                 scheduleDockRefresh()
                 return
             }
@@ -1933,7 +1399,6 @@ class WhisperAccessibilityService : AccessibilityService() {
                 // Pasting now would repeat words that are already in the box.
                 Diag.log(this, "box changed during dictation, copied")
                 copy(text)
-                showFeedback("You edited the message, so the cleaned version was copied instead.", durationMs = 4500L)
                 scheduleDockRefresh()
                 return
             }
@@ -1955,10 +1420,9 @@ class WhisperAccessibilityService : AccessibilityService() {
         if (injected) {
             confirmPaste(node!!, insert)
             watchForFixes(insert)
-            feedback?.let { showFeedback(it, allowUndoRaw = allowUndoRaw, allowFlag = allowFlag) }
         } else {
-            val where = if (node == null) "Copied. Paste it wherever you like." else "Copied. Long-press the text box to paste."
-            showFeedback(where, allowUndoRaw = allowUndoRaw, durationMs = 3500L)
+            // The words went nowhere the person can see, so this one needs saying.
+            showHint("Copied", if (node == null) "Paste it" else "Hold to paste")
         }
         scheduleDockRefresh()
         Log.i(TAG, if (injected) "Text injected" else "Clipboard fallback only")
@@ -1987,13 +1451,8 @@ class WhisperAccessibilityService : AccessibilityService() {
         fixWatcher = FixWatcher({
             if (!node.refresh() || node.isShowingHintText) null else node.text?.toString()
         }, said) { fixes ->
-            val used = fixes.filter { Learner.learn(prefs(), it) }.map { it.meant }
-            Diag.log(this, "learned ${used.size} of ${fixes.size} fixes")
-            if (used.isNotEmpty() && state == State.IDLE) {
-                showFeedback("Learned ${used.joinToString(", ")}", actionLabel = "Undo", durationMs = 4000L) {
-                    used.forEach { Learner.forget(prefs(), it) }
-                }
-            }
+            fixes.forEach { Learner.learn(prefs(), it) }
+            Diag.log(this, "learned from ${fixes.size} fixes")
         }
         handler.postDelayed(checkFixes, 1000L)
     }
@@ -2024,7 +1483,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             Diag.log(this, "paste was ignored, setting text ${if (fixed) "worked" else "failed"}")
             if (!fixed) {
                 lastInserted = null
-                showFeedback("Copied. Long-press the text box to paste.", durationMs = 3500L)
+                showHint("Copied", "Hold to paste")
             }
         }, 450L)
     }
@@ -2047,25 +1506,6 @@ class WhisperAccessibilityService : AccessibilityService() {
         return false
     }
 
-    /** Swaps the text just inserted for [raw]. Fails safely if the field has changed since. */
-    private fun replaceLastInserted(raw: String): Boolean {
-        val inserted = lastInserted ?: return false
-        val node = findFocusedEditableNode()?.takeIf { it.isEditable && !it.isPassword } ?: return false
-        if (node.packageName?.toString().orEmpty() != targetPackage) return false
-        val current = node.text?.toString().orEmpty()
-        val at = current.lastIndexOf(inserted)
-        if (at < 0) return false
-        val replacement = if (inserted.startsWith(" ")) " $raw" else raw
-        val args = Bundle().apply {
-            putCharSequence(
-                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                current.replaceRange(at, at + inserted.length, replacement)
-            )
-        }
-        lastInserted = null
-        return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-    }
-
     // --- Helpers ---
 
     private fun circle(color: Int) = GradientDrawable().apply {
@@ -2076,12 +1516,6 @@ class WhisperAccessibilityService : AccessibilityService() {
     private fun statusBarHeight(): Int {
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
         return if (id > 0) resources.getDimensionPixelSize(id) else (28 * dp).toInt()
-    }
-
-    private fun formatDuration(sec: Int): String {
-        val m = sec / 60
-        val s = sec % 60
-        return "%d:%02d".format(m, s)
     }
 
     private fun prefs() = getSharedPreferences(AppPrefs.PREFS_NAME, MODE_PRIVATE)
