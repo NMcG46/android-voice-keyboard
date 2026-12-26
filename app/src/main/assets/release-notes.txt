@@ -1,3 +1,7 @@
+1.33
+- Fast typing is safer. Some apps restart their text box while you type, and a letter pressed at that very moment could get lost. The keyboard now notices and puts it back.
+- It never brings back a message you already sent, and never removes anything you wrote.
+
 1.32
 Size: 22.8 MB
 - A crisp new key click. It's made from real keyboard and wood recordings, and it's short and bright, so you hear it right away. The warm wood sound is still there under Sound and vibration.

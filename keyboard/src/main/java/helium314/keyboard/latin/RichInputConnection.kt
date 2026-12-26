@@ -22,6 +22,7 @@ import android.view.KeyEvent
 import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.CorrectionInfo
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
@@ -79,6 +80,8 @@ class RichInputConnection(private val mParent: InputMethodService) : PrivateComm
     // cursor start the editor last reported, to see how far it lags behind what we sent
     private var mReportedSelStart = INVALID_CURSOR_POSITION
 
+    private val mUnconfirmed = UnconfirmedText()
+
     private val mTempObjectForCommitText = SpannableStringBuilder()
 
     private var mLastSlowInputConnectionTime = -SLOW_INPUTCONNECTION_PERSIST_MS
@@ -128,6 +131,38 @@ class RichInputConnection(private val mParent: InputMethodService) : PrivateComm
         mReportedSelStart = selStart
     }
 
+    /** The app applied our edits up to this cursor. */
+    fun onEditsArrived(selStart: Int) = mUnconfirmed.confirm(selStart)
+
+    private fun textBeforeCursorAsSent() = StringBuilder(mCommittedTextBeforeComposingText).append(mComposingText)
+
+    /**
+     * The app restarted its text box: edits sent before we heard of it are lost, so send them again. To be called with the
+     * new connection, and before anything is reset. Returns how far that moved the cursor.
+     */
+    fun resendLostEdits(editorInfo: EditorInfo): Int {
+        if (mUnconfirmed.isEmpty) return 0
+        // web pages apply edits later, so what looks lost there may just be on its way
+        if (InputTypeUtils.isWebEditor(editorInfo) || editorInfo.initialSelStart != editorInfo.initialSelEnd || hasSelection()) {
+            mUnconfirmed.clear()
+            return 0
+        }
+        val ic = refreshInputConnection()
+        return try {
+            val actual = ic?.getTextBeforeCursor(UnconfirmedText.LENGTH, 0)
+            val missing = mUnconfirmed.missing(actual, SystemClock.uptimeMillis()) ?: return 0
+            ic!!.beginBatchEdit()
+            ic.finishComposingText()
+            if (missing.delete > 0) ic.deleteSurroundingText(missing.delete, 0)
+            if (missing.insert.isNotEmpty()) ic.commitText(missing.insert, 1)
+            ic.endBatchEdit()
+            missing.insert.length - missing.delete
+        } catch (e: Exception) {
+            Log.w(TAG, "resending lost edits threw in host app", e)
+            0
+        }
+    }
+
     /**
      * How many chars we deleted that the editor has not applied yet: it handles our edits later, so
      * held delete can run ahead of it. 0 if unknown, e.g. before the editor reported a cursor.
@@ -156,6 +191,7 @@ class RichInputConnection(private val mParent: InputMethodService) : PrivateComm
         mNestLevel = 0
         mPendingInFlightDeletions = 0
         mReportedSelStart = INVALID_CURSOR_POSITION
+        mUnconfirmed.clear()
     }
 
     private fun checkConsistencyForDebug() {
@@ -200,6 +236,7 @@ class RichInputConnection(private val mParent: InputMethodService) : PrivateComm
 
     fun beginBatchEdit() {
         if (++mNestLevel == 1) {
+            mUnconfirmed.beforeEdit(textBeforeCursorAsSent(), mExpectedSelStart)
             mIC = refreshInputConnection()
             if (isConnected()) {
                 try {
@@ -240,6 +277,7 @@ class RichInputConnection(private val mParent: InputMethodService) : PrivateComm
                     Log.w(TAG, "endBatchEdit threw", e)
                 }
             }
+            mUnconfirmed.afterEdit(textBeforeCursorAsSent(), mExpectedSelStart, SystemClock.uptimeMillis())
             if (!isSelectionUpdateInProgress && InputTypeUtils.isWebEditor(mParent.currentInputEditorInfo)) {
                 val now = SystemClock.uptimeMillis()
                 if (now - mLastCursorUpdateRequestTime >= 100L) {
@@ -296,6 +334,7 @@ class RichInputConnection(private val mParent: InputMethodService) : PrivateComm
         // that would block the IME thread while the host app finishes layout.
         if (hasRecentLargeCommit() && mExpectedSelStart == newSelStart && mExpectedSelEnd == newSelEnd) {
             mPendingInFlightDeletions = 0
+            mUnconfirmed.clear()
             return true
         }
 
@@ -306,6 +345,7 @@ class RichInputConnection(private val mParent: InputMethodService) : PrivateComm
         val didReloadTextSuccessfully = reloadTextCache()
 
         if (!didReloadTextSuccessfully) {
+            // what was sent stays in mUnconfirmed: a box about to restart gives no answer either
             Log.d(TAG, "Will try to retrieve text later.")
             return false
         }
@@ -318,6 +358,7 @@ class RichInputConnection(private val mParent: InputMethodService) : PrivateComm
             )
         }
 
+        mUnconfirmed.reloaded(textBeforeCursorAsSent(), mExpectedSelStart)
         return true
     }
 

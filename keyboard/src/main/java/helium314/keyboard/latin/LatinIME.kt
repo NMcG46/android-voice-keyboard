@@ -863,6 +863,13 @@ class LatinIME : InputMethodService(),
     fun onStartInputInternal(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInput(editorInfo, restarting)
         floatingKeyboardManager?.resetDragAndResizeState()
+        if (restarting && editorInfo != null) {
+            val moved = inputLogic.connection.resendLostEdits(editorInfo)
+            if (moved != 0 && editorInfo.initialSelStart >= 0) {
+                editorInfo.initialSelStart += moved
+                editorInfo.initialSelEnd += moved
+            }
+        }
         inputLogic.connection.onStartInput()
         
         val subtypeForApp = if (editorInfo == null) null else settings.getSubtypeForApp(editorInfo.packageName)
@@ -1225,6 +1232,7 @@ class LatinIME : InputMethodService(),
             if (!catchingUp && (newSelStart != it.cursor || newSelEnd != it.cursor)) dismissPhysicalKeyChoices()
         }
         inputLogic.connection.onEditorReportedSelection(newSelStart)
+        inputLogic.connection.onEditsArrived(newSelStart)
         voiceInputManager?.onFieldChanged()
         lastTyped?.onChanged()
         // between words, so a new message counts from the next word on
