@@ -74,6 +74,8 @@ class DictationSession internal constructor(
     private val key = AppPrefs.activeSttApiKey(prefs)
 
     @Volatile private var state = State.NEW
+    /** The live words so far. They are the result if nothing better comes. */
+    @Volatile private var heard = ""
     @Volatile private var capturing = false
     @Volatile private var live: LiveStreamSession? = null
     private val audio = ByteArrayOutputStream()
@@ -124,6 +126,9 @@ class DictationSession internal constructor(
     }
 
     fun cancel() {
+        if ((state == State.RECORDING || state == State.WORKING) && (heard.isNotBlank() || voice.voicedMs > 1000)) {
+            save(heard, heard.ifBlank { null }, RecordingStore.STATUS_COMPLETED)
+        }
         state = State.OVER
         capturing = false
         main.removeCallbacksAndMessages(null)
@@ -179,6 +184,7 @@ class DictationSession internal constructor(
             override fun onTranscriptUpdate(committed: String, interim: String) {
                 val text = listOf(committed.trim(), interim.trim()).filter { it.isNotEmpty() }.joinToString(" ")
                 timings.words()
+                if (text.isNotEmpty()) heard = Heard.whole(text, heard)
                 main.post { if (state == State.RECORDING && text.isNotEmpty()) listener.onPartial(text) }
             }
 
@@ -207,8 +213,8 @@ class DictationSession internal constructor(
         Diag.log(app, "session stop after $size bytes, loudest $peak")
         if (voice.voicedMs > 500) VoiceFocus.lastVoiceDb = voice.voiceDb
         when {
-            size == 0 -> nothing()
-            peak != 0 && voice.voicedMs < VoiceFocus.MIN_SPEECH_MS -> nothing()
+            size == 0 -> { heard = ""; nothing() }
+            peak != 0 && voice.voicedMs < VoiceFocus.MIN_SPEECH_MS && Heard.wordsOf(heard).size <= 3 -> { heard = ""; nothing() }
             peak == 0 -> fail(Problem.Explained("Your phone sent only silence. Another app may be using the microphone.", short = "Mic is busy"), canRetry = false)
             onPhone -> transcribeOnPhone()
             liveFailed -> sendRecording()
@@ -271,7 +277,8 @@ class DictationSession internal constructor(
         }
     }
 
-    private fun clean(raw: String) {
+    private fun clean(result: String) {
+        val raw = Heard.whole(result, heard)
         timings.mark(Timings.Step.WORDS)
         if (!preset.postProcess) return finish(raw, raw)
         val words = DictationPrefs.words(prefs)
@@ -317,6 +324,7 @@ class DictationSession internal constructor(
         if (appPackage.isNotEmpty()) RecentWords.add(appPackage, text)
         timings.mark(Timings.Step.DONE)
         Diag.log(app, "session ${timings.summary()}")
+        save(raw, text, RecordingStore.STATUS_COMPLETED)
         listener.onFinal(text, raw)
     }
 
@@ -328,6 +336,7 @@ class DictationSession internal constructor(
     }
 
     private fun nothing() {
+        if (heard.isNotBlank()) return clean(heard)
         live?.cancel()
         live = null
         state = State.OVER
@@ -339,6 +348,7 @@ class DictationSession internal constructor(
         live?.cancel()
         live = null
         state = if (canRetry) State.FAILED else State.OVER
+        save(heard, null, RecordingStore.STATUS_FAILED)
         Diag.log(app, "session failed: ${problem.text}")
         listener.onError(problem, canRetry)
     }
@@ -347,6 +357,24 @@ class DictationSession internal constructor(
     private fun onMain(block: () -> Unit) {
         main.post { if (state != State.OVER) block() }
     }
+
+    /** Keeps the recording under Recent dictations, so nothing said is ever gone for good. */
+    private fun save(raw: String, text: String?, status: String) {
+        val pcm = recording()
+        if (pcm.isEmpty()) return
+        val clip = SavedClip(clipId, RecordingStore.createWavFile(app, clipId).absolutePath, System.currentTimeMillis(), pcm.size / (RATE * 2),
+            preset.id, preset.badge, preset.languageCode, raw, text, status, liveDraftText = heard)
+        thread(name = "dictation-save") {
+            try {
+                PcmWavFileRecorder(java.io.File(clip.wavPath)).run { write(pcm); finish() }
+                RecordingStore.upsertClip(app, clip)
+            } catch (e: java.io.IOException) {
+                Diag.log(app, "couldn't save the recording: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private val clipId = RecordingStore.newClipId()
 
     private fun recording(): ByteArray = synchronized(audio) { audio.toByteArray() }
 

@@ -66,7 +66,7 @@ class PcmWavFileRecorder(
         } catch (_: Exception) {}
 
         val dataSize = pcmBytesWritten.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        val header = buildHeader(dataSize)
+        val header = buildHeader(dataSize, sampleRate, channels, bitsPerSample)
         RandomAccessFile(wavFile, "rw").use { raf ->
             raf.seek(0)
             raf.write(header)
@@ -83,31 +83,38 @@ class PcmWavFileRecorder(
         try { wavFile.delete() } catch (_: Exception) {}
     }
 
-    private fun buildHeader(dataSize: Int): ByteArray {
-        val byteRate = sampleRate * channels * bitsPerSample / 8
-        val blockAlign = channels * bitsPerSample / 8
-        val header = ByteArray(44)
-        fun putStr(off: Int, s: String) = s.forEachIndexed { i, c -> header[off + i] = c.code.toByte() }
-        fun putInt(off: Int, v: Int) { for (i in 0..3) header[off + i] = (v shr (8 * i) and 0xFF).toByte() }
-        fun putShort(off: Int, v: Int) {
-            header[off] = (v and 0xFF).toByte()
-            header[off + 1] = (v shr 8 and 0xFF).toByte()
+    companion object {
+        fun repairHeader(file: File) {
+            val size = (file.length() - 44).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+            if (size > 0) RandomAccessFile(file, "rw").use { it.write(buildHeader(size, 16000, 1, 16)) }
         }
 
-        putStr(0, "RIFF")
-        putInt(4, 36 + dataSize)
-        putStr(8, "WAVE")
-        putStr(12, "fmt ")
-        putInt(16, 16)
-        putShort(20, 1)
-        putShort(22, channels)
-        putInt(24, sampleRate)
-        putInt(28, byteRate)
-        putShort(32, blockAlign)
-        putShort(34, bitsPerSample)
-        putStr(36, "data")
-        putInt(40, dataSize)
-        return header
+        private fun buildHeader(dataSize: Int, sampleRate: Int, channels: Int, bitsPerSample: Int): ByteArray {
+            val byteRate = sampleRate * channels * bitsPerSample / 8
+            val blockAlign = channels * bitsPerSample / 8
+            val header = ByteArray(44)
+            fun putStr(off: Int, s: String) = s.forEachIndexed { i, c -> header[off + i] = c.code.toByte() }
+            fun putInt(off: Int, v: Int) { for (i in 0..3) header[off + i] = (v shr (8 * i) and 0xFF).toByte() }
+            fun putShort(off: Int, v: Int) {
+                header[off] = (v and 0xFF).toByte()
+                header[off + 1] = (v shr 8 and 0xFF).toByte()
+            }
+
+            putStr(0, "RIFF")
+            putInt(4, 36 + dataSize)
+            putStr(8, "WAVE")
+            putStr(12, "fmt ")
+            putInt(16, 16)
+            putShort(20, 1)
+            putShort(22, channels)
+            putInt(24, sampleRate)
+            putInt(28, byteRate)
+            putShort(32, blockAlign)
+            putShort(34, bitsPerSample)
+            putStr(36, "data")
+            putInt(40, dataSize)
+            return header
+        }
     }
 }
 
@@ -117,6 +124,7 @@ object RecordingStore {
     private const val DIR_NAME = "recordings"
     private const val INDEX_FILE = "index.json"
     private const val MAX_CLIPS = 10
+    private const val STRAY_AFTER_MS = 12 * 60 * 1000L
 
     private val lock = Any()
 
@@ -192,7 +200,7 @@ object RecordingStore {
         val existing = listClips(baseDir).filterNot { it.id == clip.id }
         val updated = listOf(clip) + existing
         val pinned = updated.filter { it.flagged }
-        val unflagged = updated.filterNot { it.flagged }
+        val unflagged = updated.filterNot { it.flagged }.sortedByDescending { it.createdAtMs }
         val kept = pinned + unflagged.take(MAX_CLIPS)
         val evicted = unflagged.drop(MAX_CLIPS)
         for (old in evicted) {
@@ -202,6 +210,18 @@ object RecordingStore {
     }
 
     fun upsertClip(context: Context, clip: SavedClip) = upsertClip(context.filesDir, clip)
+
+    /** Lists recordings that were left on the phone without being listed, so they can be turned into text after all. */
+    fun adoptStrays(baseDir: File, now: Long = System.currentTimeMillis()) = synchronized(lock) {
+        val known = listClips(baseDir).map { File(it.wavPath).name }.toSet()
+        recordingsDir(baseDir).listFiles { f -> f.name.endsWith(".wav") && f.name !in known && now - f.lastModified() > STRAY_AFTER_MS }
+            .orEmpty().sortedByDescending { it.lastModified() }.take(MAX_CLIPS).forEach { f ->
+                // One that was never closed has an empty header, which speech services would read as no sound.
+                PcmWavFileRecorder.repairHeader(f)
+                upsertClip(baseDir, SavedClip(f.nameWithoutExtension, f.absolutePath, f.lastModified(), ((f.length() - 44) / 32000).toInt().coerceAtLeast(0),
+                    "default", "EN", "en", "", null, STATUS_FAILED))
+            }
+    }
 
     fun setFlagged(baseDir: File, clipId: String, flagged: Boolean): Boolean = synchronized(lock) {
         val dir = recordingsDir(baseDir)

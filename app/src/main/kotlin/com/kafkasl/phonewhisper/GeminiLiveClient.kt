@@ -215,6 +215,10 @@ object GeminiLiveClient {
         private var interimText: String = ""
         /** The last guess, kept after the finished text arrives in case that text stops short. */
         private var lastInterim = ""
+        /** Guesses that Google dropped by starting over before it had finished them. */
+        private var stranded = ""
+        /** The fullest text so far, so a finished text that stops short can be completed. */
+        private var fullest = ""
         private val manual = !plainSetup
         private var finalAfterStop = false
         private var setupComplete = false
@@ -281,7 +285,9 @@ object GeminiLiveClient {
         fun currentCommittedText(): String = committedSegments.joinToString(" ").trim()
 
         @Synchronized
-        fun currentFullText(): String {
+        fun currentFullText(): String = Heard.whole(textSoFar(), fullest)
+
+        private fun textSoFar(): String {
             val c = currentCommittedText()
             val i = newWords(c, interimText)
             if (c.isNotEmpty() && i.isEmpty()) {
@@ -319,10 +325,13 @@ object GeminiLiveClient {
                             readyCallback = true
                         }
                         is ServerEvent.Interim -> if (!finalAfterStop) {
+                            if (Heard.startedOver(interimText, ev.text)) stranded = "$stranded $interimText".trim()
                             interimText = ev.text
                             lastInterim = ev.text
-                            val committed = currentCommittedText()
+                            val committed = "${currentCommittedText()} $stranded".trim()
                             updatePair = committed to newWords(committed, interimText)
+                            val all = "$committed ${updatePair!!.second}".trim()
+                            if (wordsOf(all).size >= wordsOf(fullest).size) fullest = all
                             // Google is still catching up, so give it longer.
                             if (streamEndSent) scheduleFinishTimeout()
                         }
@@ -330,10 +339,13 @@ object GeminiLiveClient {
                             val clean = ev.text.trim()
                             if (clean.isNotEmpty()) committedSegments.add(clean)
                             interimText = ""
-                            updatePair = currentCommittedText() to ""
+                            stranded = ""
+                            updatePair = Heard.whole(currentCommittedText(), fullest) to ""
                             if (streamEndSent) {
                                 finalAfterStop = manual
-                                scheduleFinishTimeout(if (manual) SETTLE_MS else FINISH_TIMEOUT_MS)
+                                // A long message comes in several pieces, so wait on while words are still missing.
+                                val complete = wordsOf(currentCommittedText()).size + 2 > wordsOf(fullest).size
+                                scheduleFinishTimeout(if (manual && complete) SETTLE_MS else FINISH_TIMEOUT_MS)
                             }
                         }
                         is ServerEvent.GenerationComplete -> {
@@ -402,7 +414,7 @@ object GeminiLiveClient {
             finishTimer?.cancel(false)
             val afterMs = if (streamEndSent && manual && currentFullText().isNotEmpty()) {
                 val waited = (System.nanoTime() - endSentAt) / 1_000_000
-                minOf(longest, SHORT_FINISH_MS, LONGEST_FINISH_MS - waited).coerceAtLeast(0)
+                minOf(longest, SHORT_FINISH_MS, LONGEST_FINISH_MS - waited).coerceAtLeast(SETTLE_MS)
             } else longest
             finishTimer = scheduler.schedule({
                 if (!terminated.compareAndSet(false, true)) return@schedule

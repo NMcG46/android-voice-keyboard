@@ -70,6 +70,9 @@ class WhisperAccessibilityService : AccessibilityService() {
         private const val POLISH_WAIT_MS = 5000L
         /** Less voice than this, with no words from Google, isn't worth asking a second time. */
         private const val WORTH_ASKING_MS = 400
+        private const val WORTH_SAVING_MS = 1000
+        /** Speech services make up a word or two out of a hum, not more. */
+        private const val MADE_UP_WORDS = 3
         /** The shortest time between two changes to the message box. */
         private const val LIVE_TYPING_MS = 80L
         private const val MIN_KEYBOARD_DP = 90
@@ -278,7 +281,7 @@ class WhisperAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
-        cancelActiveSession(silent = true)
+        cancelActiveSession(silent = true, keepWords = true)
         instance = null
         handler.removeCallbacksAndMessages(null)
         try { unregisterReceiver(screenOffReceiver) } catch (_: Exception) {}
@@ -617,7 +620,17 @@ class WhisperAccessibilityService : AccessibilityService() {
         cancelActiveSession(silent = false)
     }
 
-    private fun cancelActiveSession(silent: Boolean) {
+    /** Even a dictation that was thrown away stays under Saved recordings for a while, in case that was a slip. */
+    private fun keepDiscarded() {
+        val recorder = wavRecorder ?: return
+        val heard = lastLiveDraftText
+        if (heard.isBlank() && (voiceFocus?.voicedMs ?: 0) < WORTH_SAVING_MS) return recorder.abortAndDelete()
+        val seconds = recorder.durationSeconds()
+        try { recorder.finish() } catch (_: Exception) { return }
+        saveClipRecord(recorder.wavFile.absolutePath, seconds, activePreset, heard, heard.ifBlank { null }, RecordingStore.STATUS_COMPLETED)
+    }
+
+    private fun cancelActiveSession(silent: Boolean, keepWords: Boolean = false) {
         polish?.let { settle(it, it.quick) }
         sessionGen.incrementAndGet()
         recordingActive.set(false)
@@ -636,10 +649,14 @@ class WhisperAccessibilityService : AccessibilityService() {
         activeCleanupCall = null
         pendingRaw = null
 
-        wavRecorder?.abortAndDelete()
+        keepDiscarded()
         wavRecorder = null
 
-        clearLiveWords()
+        if (keepWords) {
+            handler.removeCallbacks(typeLive)
+            liveWords = ""
+            liveTyper = null
+        } else clearLiveWords()
         failedClip = null
         latestCommittedText = ""
         latestInterimText = ""
@@ -770,7 +787,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                     val draft = listOf(committed.trim(), interim.trim())
                         .filter { it.isNotEmpty() }.joinToString(" ")
                     if (draft.isNotEmpty()) {
-                        lastLiveDraftText = draft
+                        lastLiveDraftText = Heard.whole(draft, lastLiveDraftText)
                         handler.post { if (gen == sessionGen.get()) onLiveWords(draft) }
                     }
                 }
@@ -781,10 +798,11 @@ class WhisperAccessibilityService : AccessibilityService() {
                         if (gen != sessionGen.get()) return@post
                         val finalRaw = fullText.trim()
                         // Speech services sometimes make up a word out of a bump or a hum.
-                        if ((voiceFocus?.voicedMs ?: 0) < VoiceFocus.MIN_SPEECH_MS) {
+                        if ((voiceFocus?.voicedMs ?: 0) < VoiceFocus.MIN_SPEECH_MS && Heard.wordsOf(finalRaw).size <= MADE_UP_WORDS) {
+                            lastLiveDraftText = ""
                             wavRecorder?.abortAndDelete()
                             resetToIdle("I didn't hear any words. Try again a little closer.")
-                        } else if (finalRaw.isEmpty() && (voiceFocus?.voicedMs ?: 0) < WORTH_ASKING_MS) {
+                        } else if (finalRaw.isEmpty() && lastLiveDraftText.isBlank() && (voiceFocus?.voicedMs ?: 0) < WORTH_ASKING_MS) {
                             wavRecorder?.abortAndDelete()
                             resetToIdle("nothing heard in a short sound")
                         } else if (finalRaw.isEmpty()) {
@@ -909,7 +927,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             resetToIdle("That was too short. Keep holding while you talk.")
             return
         }
-        if (audioPeak == 0) {
+        if (audioPeak == 0 && lastLiveDraftText.isBlank()) {
             diskRec.abortAndDelete()
             liveSession?.cancel()
             resetToIdle("Your phone sent only silence. Another app may be using the microphone.")
@@ -1074,7 +1092,11 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun onStage1Complete(gen: Long, rawText: String, preset: ShortcutPreset, wavPath: String?) {
+    private fun onStage1Complete(gen: Long, result: String, preset: ShortcutPreset, wavPath: String?) {
+        // Whatever the last step came back with, words that were already on screen don't disappear.
+        val rawText = Heard.whole(result, lastLiveDraftText)
+        if (rawText != result.trim()) Diag.log(this, "result had ${Heard.wordsOf(result).size} words, " +
+            "live had ${Heard.wordsOf(lastLiveDraftText).size}, kept ${Heard.wordsOf(rawText).size}")
         liveSession = null
         timings.mark(Timings.Step.WORDS)
         val durationSec = wavRecorder?.durationSeconds()
@@ -1263,6 +1285,10 @@ class WhisperAccessibilityService : AccessibilityService() {
         errorReason: String
     ) {
         // A bump or a change of mind isn't worth a word, whatever else went wrong.
+        if (GeminiLiveClient.heardNothing(errorReason) && lastLiveDraftText.isNotBlank()) {
+            onStage1Complete(sessionGen.get(), lastLiveDraftText, preset, wavPath)
+            return
+        }
         if (GeminiLiveClient.heardNothing(errorReason) || nobodySpoke()) {
             resetToIdle("nothing was said, $errorReason")
             return
@@ -1307,10 +1333,13 @@ class WhisperAccessibilityService : AccessibilityService() {
     private fun leaveFailedClip() {
         if (state != State.ERROR_RETRY) return
         handler.removeCallbacks(typeLive)
+        // The live words stay in the box. Where they couldn't be typed, they go in now.
+        val unseen = lastLiveDraftText.takeIf { it.isNotBlank() && liveTyper?.isTyping != true }
         liveTyper = null
         failedClip = null
         wavRecorder = null
         state = State.IDLE
+        unseen?.let { injectText(Cleanup.offline(it, DictationPrefs.words(prefs()))) }
         updateDockVisuals()
         scheduleDockRefresh()
     }
@@ -1391,6 +1420,11 @@ class WhisperAccessibilityService : AccessibilityService() {
     /** Closes without a word. The reason goes in the report. */
     private fun resetToIdle(msg: String) {
         Diag.log(this, "ended: $msg")
+        if (lastLiveDraftText.isNotBlank()) {
+            // Words were heard, so they are the result, whatever went wrong afterwards.
+            onStage1Complete(sessionGen.get(), lastLiveDraftText, activePreset, wavRecorder?.wavFile?.absolutePath?.takeIf { File(it).exists() })
+            return
+        }
         clearLiveWords()
         wavRecorder = null
         liveSession = null

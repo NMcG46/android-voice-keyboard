@@ -7,6 +7,7 @@ import com.voicerewriter.textproc.VocabCorrector
  * swap a misheard word for one that sounds like it. It may never add a word of its own.
  */
 object Faithful {
+    private const val LONG_MESSAGE = 25
     private val word = Regex("[\\p{L}\\p{N}]+(?:['\\u2019][\\p{L}\\p{N}]+)*")
     private val small = setOf("a", "an", "the", "to", "of", "is", "are", "am", "and", "in", "on", "at", "for", "it", "be", "that", "i")
     private val numbers = Regex("\\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\\w+teen|twenty|thirty|" +
@@ -43,7 +44,10 @@ object Faithful {
 
     fun isFaithful(raw: String, cleaned: String, names: List<String> = emptyList(), context: String = ""): Boolean {
         val before = words(raw).size
-        val lost = before >= 10 && words(cleaned).size < before * 0.4 && !changedMind.containsMatchIn(raw.lowercase())
+        val left = words(cleaned).size
+        // Taking back a few words is normal. Half of a long message going missing never is.
+        val lost = before >= LONG_MESSAGE && left < before * 0.6 ||
+            before >= 10 && left < before * 0.4 && !changedMind.containsMatchIn(raw.lowercase())
         return !lost && added(raw, cleaned, names, context).isEmpty()
     }
 
