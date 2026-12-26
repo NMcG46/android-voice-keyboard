@@ -2383,7 +2383,6 @@ class LatinIME : InputMethodService(),
         if (forceUnbindVoice && !currentInputStarted && SwipeDecoder.available) SwipeDecoder.release()
         helium314.keyboard.latin.ocr.OcrPluginLoader.release()
         helium314.keyboard.latin.translation.TranslationLoader.unloadPlugin()
-        helium314.keyboard.latin.gif.GifImageLoader.clearMemory()
         voiceInputManager?.release()
         if (forceUnbindVoice) {
         } else {

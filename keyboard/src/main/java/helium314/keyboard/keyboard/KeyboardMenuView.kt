@@ -36,6 +36,7 @@ import helium314.keyboard.latin.AudioAndHapticFeedbackManager
 import helium314.keyboard.latin.FloatingKeyboardManager
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.ColorType
+import helium314.keyboard.latin.gif.Klipy
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.ToolbarKey
@@ -46,6 +47,7 @@ import helium314.keyboard.latin.utils.prefs
 enum class MenuTile(val key: ToolbarKey?, @StringRes val label: Int, @DrawableRes val icon: Int = 0) {
     SETTINGS(ToolbarKey.SETTINGS, R.string.settings),
     CLIPBOARD(ToolbarKey.CLIPBOARD, R.string.clipboard),
+    GIF(ToolbarKey.GIF, R.string.menu_gif),
     SIZE(null, R.string.menu_size, R.drawable.ic_keyboard_size),
     COLORS(null, R.string.menu_colors, R.drawable.ic_keyboard_colors),
     SOUND(null, R.string.menu_sound, R.drawable.ic_keyboard_sound),
@@ -66,11 +68,12 @@ enum class MenuTile(val key: ToolbarKey?, @StringRes val label: Int, @DrawableRe
     val staysOpen get() = this == AUTOCORRECT || this == INCOGNITO || this == SOUND || this == VIBRATION
 
     companion object {
-        private val shownByDefault = entries - setOf(TOUCHPAD, SPLIT, REDO)
+        val available get() = if (Klipy.isAvailable) entries.toList() else entries - GIF
+        private val shownByDefault get() = available - setOf(TOUCHPAD, SPLIT, REDO)
 
         fun shown(prefs: SharedPreferences): List<MenuTile> =
             prefs.getString(Settings.PREF_MENU_TILES, null)
-                ?.split(",")?.mapNotNull { name -> entries.firstOrNull { it.name == name } }?.distinct()
+                ?.split(",")?.mapNotNull { name -> available.firstOrNull { it.name == name } }?.distinct()
                 ?.takeIf { it.isNotEmpty() }
                 ?: shownByDefault
 
@@ -272,8 +275,8 @@ class KeyboardMenuView @JvmOverloads constructor(
         val list = RecyclerView(context)
         lateinit var helper: ItemTouchHelper
         val adapter = object : RecyclerView.Adapter<Holder>() {
-            private fun hidden() = MenuTile.entries - shown.toSet()
-            override fun getItemCount() = MenuTile.entries.size
+            private fun hidden() = MenuTile.available - shown.toSet()
+            override fun getItemCount() = MenuTile.available.size
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(FrameLayout(context).apply {
                 layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, 54.dp)
             })

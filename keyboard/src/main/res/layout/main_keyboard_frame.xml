@@ -17,9 +17,10 @@
         android:id="@+id/strip_container"
         layout="@layout/strip_container" />
 
-    <include
+    <helium314.keyboard.latin.gif.GifPickerView
         android:id="@+id/gif_picker_view"
-        layout="@layout/gif_picker_view"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:visibility="gone" />
 
     <!-- To ensure that key preview popup is correctly placed when the current system locale is

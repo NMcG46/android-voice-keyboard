@@ -24,6 +24,8 @@ android {
         buildConfigField("String", "APPLICATION_ID", "\"app.holdtotalk\"")
         buildConfigField("String", "FLAVOR", "\"standard\"")
         buildConfigField("boolean", "LITE", "true")
+        // for GIFs, free from partner.klipy.com. It is not in the code; without it the keyboard has no GIF button
+        buildConfigField("String", "KLIPY_KEY", "\"${System.getenv("KLIPY_KEY").orEmpty()}\"")
     }
 
     externalNativeBuild { ndkBuild { path = file("src/main/jni/Android.mk") } }
@@ -32,7 +34,6 @@ android {
         viewBinding = true
         buildConfig = true
         compose = true
-        aidl = true
     }
 
     compileOptions {
@@ -55,7 +56,6 @@ dependencies {
     implementation("androidx.autofill:autofill:1.3.0")
     implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("androidx.emoji2:emoji2:1.4.0")
-    implementation("io.coil-kt:coil:2.6.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation(platform("androidx.compose:compose-bom:2025.11.01"))
     implementation("androidx.compose.material3:material3")

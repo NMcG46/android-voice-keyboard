@@ -1,1358 +1,587 @@
+// SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin.gif
 
-import helium314.keyboard.latin.utils.keyboardSearchBarBackground
-import helium314.keyboard.latin.utils.keyboardCornerRadiusPx
-import android.graphics.drawable.GradientDrawable
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.ImageDecoder
-import android.graphics.Typeface
+import android.graphics.Outline
 import android.graphics.drawable.AnimatedImageDrawable
-import android.net.Uri
-import android.os.Build
-import android.os.ParcelFileDescriptor
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.TextUtils
+import android.text.style.BackgroundColorSpan
 import android.util.AttributeSet
-import android.util.Log
-import android.view.HapticFeedbackConstants
-import android.view.LayoutInflater
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
-import android.widget.HorizontalScrollView
-import android.widget.ImageButton
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
-import androidx.core.widget.TextViewCompat
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import helium314.keyboard.latin.common.loopOverCodePoints
-import coil.dispose
-import coil.load
-import coil.size.Precision
-import com.leanbitlab.leantype.gif.Contract
-import com.leanbitlab.leantype.gif.GifItem
-import com.leanbitlab.leantype.gif.IGifCallback
-import com.leanbitlab.leantype.gif.IGifEngine
-import com.leanbitlab.leantype.gif.ProviderInfo
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
+import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
+import helium314.keyboard.latin.AudioAndHapticFeedbackManager
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Constants
-import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.dpToPx
-import helium314.keyboard.latin.utils.prefs
-import helium314.keyboard.settings.SettingsActivity
-import helium314.keyboard.settings.SettingsDestination
-import kotlinx.coroutines.*
-import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+/**
+ * GIFs, stickers, memes and emojis from KLIPY. While looking around, the pictures take the place of the keys.
+ * While searching, the keys are back and the results are one row above them.
+ */
 class GifPickerView @JvmOverloads constructor(
     context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : LinearLayout(context, attrs, defStyleAttr) {
-
-    private val manager = GifPluginManager.get(context)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val query = StringBuilder()
-    private var cursorPos = 0
-
-    private var activeProviderId: String = ""
-    private var activeProviderName: String = ""
-    private var activeProviderKinds: Int = Contract.KINDS_GIF
-    private var activeProviderCaps: Int = 0
-    private var selectedKind: Int = Contract.KIND_GIF
-    private var cachedProviders: List<ProviderInfo> = emptyList()
-    private var queryJob: Job? = null
-    private var pagingJob: Job? = null
-    private var stateJob: Job? = null
-    private var currentRequestId: Int? = null
-    private var loadSeq = 0
-    private var opened = false
-
-    private var nextPos: String? = null
-    private var isPaging = false
-    private var hasMore = true
-
-    // pack shown in the grid, null on the kind's top level where pack tiles come first
-    private var openPack: GifItem? = null
-    // getPack id the current list pages through, null when it comes from trending or search
-    private var listPackId: String? = null
-    // top level list kept while a pack is open, so going back restores it without reloading
-    private var browseState: BrowseState? = null
-
-    private class BrowseState(
-        val items: List<GifItem>, val nextPos: String?, val hasMore: Boolean,
-        val listPackId: String?, val firstVisible: Int, val firstOffset: Int
-    )
-
-    private lateinit var searchContainer: LinearLayout
-    private lateinit var searchIcon: ImageView
-    private lateinit var searchText: TextView
-    private lateinit var cursorIndicator: View
-    private lateinit var providerBadge: TextView
-    private lateinit var clearQueryButton: ImageButton
-    private lateinit var closeButton: ImageButton
-    private lateinit var categoryTabsScroll: HorizontalScrollView
-    private lateinit var packHeader: TextView
-    private lateinit var tabRecent: TextView
-    private lateinit var tabGifs: TextView
-    private lateinit var tabStickers: TextView
-    private lateinit var tabMemes: TextView
-    private lateinit var tabEmojis: TextView
-    private lateinit var recycler: RecyclerView
-    private lateinit var layoutManager: LinearLayoutManager
-    private lateinit var progress: ProgressBar
-    private lateinit var statusContainer: LinearLayout
-    private lateinit var statusText: TextView
-    private lateinit var statusAction: TextView
-
-    private val adapter = GifAdapter(context, scope) { onGifClicked(it) }
-    private val isInserting = AtomicBoolean(false)
-
+    attrs: AttributeSet? = null
+) : LinearLayout(context, attrs) {
     var targetProvider: (() -> Pair<InputConnection?, EditorInfo?>)? = null
     var sessionProvider: (() -> Long)? = null
     var onCloseRequested: (() -> Unit)? = null
+    /** Shows or hides the keys below. */
+    var onKeysWanted: ((Boolean) -> Unit)? = null
+    /** All the room of the keyboard, for looking around. */
+    var fullHeight = 0
 
-    override fun onFinishInflate() {
-        super.onFinishInflate()
-        searchContainer = findViewById(R.id.searchContainer)
-        searchIcon = findViewById(R.id.searchIcon)
-        searchText = findViewById(R.id.searchText)
-        cursorIndicator = findViewById(R.id.cursorIndicator)
-        searchText.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateCursorPosition() }
-        providerBadge = findViewById(R.id.providerBadge)
-        clearQueryButton = findViewById(R.id.clearQueryButton)
-        closeButton = findViewById(R.id.closeButton)
-        categoryTabsScroll = findViewById(R.id.categoryTabsScroll)
-        packHeader = findViewById(R.id.packHeader)
-        packHeader.setOnClickListener { closePack() }
-        tabRecent = findViewById(R.id.tabRecent)
-        tabGifs = findViewById(R.id.tabGifs)
-        tabStickers = findViewById(R.id.tabStickers)
-        tabMemes = findViewById(R.id.tabMemes)
-        tabEmojis = findViewById(R.id.tabEmojis)
-        recycler = findViewById(R.id.recycler)
-        progress = findViewById(R.id.progress)
-        statusContainer = findViewById(R.id.statusContainer)
-        statusText = findViewById(R.id.statusText)
-        statusAction = findViewById(R.id.statusAction)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var opened = false
+    private var searching = false
+    /** null is what was sent last */
+    private var kind: GifKind? = GifKind.GIF
 
-        tabRecent.setOnClickListener { selectKind(KIND_RECENT) }
-        tabGifs.setOnClickListener { selectKind(Contract.KIND_GIF) }
-        tabStickers.setOnClickListener { selectKind(Contract.KIND_STICKER) }
-        tabMemes.setOnClickListener { selectKind(Contract.KIND_MEME) }
-        tabEmojis.setOnClickListener { selectKind(Contract.KIND_ANIMATED_EMOJI) }
+    private val query = StringBuilder()
+    private var cursor = 0
+    private var loading: Job? = null
+    private var sending: Job? = null
+    private var page = 0
+    private var hasNext = false
 
-        val lm = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
-        layoutManager = lm
-        recycler.layoutManager = lm
-        recycler.setHasFixedSize(true)
-        recycler.adapter = adapter
+    private val colors get() = Settings.getValues().mColors
+    private val ink get() = colors.get(ColorType.KEY_TEXT)
+    private val muted get() = colors.get(ColorType.KEY_HINT_TEXT)
 
-        closeButton.setOnClickListener { onCloseRequested?.invoke() }
-        clearQueryButton.setOnClickListener {
-            query.clear()
-            cursorPos = 0
-            renderQuery()
-            reload(debounce = false)
-        }
-        @SuppressLint("ClickableViewAccessibility")
-        searchText.setOnTouchListener { _, event ->
-            if (event.action == MotionEvent.ACTION_UP && query.isNotEmpty()) {
-                val layout = searchText.layout
-                if (layout != null) {
-                    val x = event.x - searchText.totalPaddingLeft + searchText.scrollX
-                    val offset = layout.getOffsetForHorizontal(0, x)
-                    cursorPos = offset.coerceIn(0, query.length)
-                    renderQuery()
-                }
-            }
-            false
-        }
-        providerBadge.setOnClickListener { toggleProvider() }
+    private var searchText: TextView? = null
+    private var caret: View? = null
+    private var clear: View? = null
+    private var tabs: LinearLayout? = null
+    private var list: RecyclerView? = null
+    private var status: LinearLayout? = null
+    private val adapter = Tiles()
 
-        recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (dx <= 0) return
-                val total = lm.itemCount
-                val lastVisible = lm.findLastVisibleItemPosition()
-                if (total > 0 && lastVisible >= total - 4 && !isPaging && hasMore && !nextPos.isNullOrEmpty()) {
-                    loadNextPage()
-                }
-            }
-        })
-
-        applyTheme()
+    init {
+        orientation = VERTICAL
+        isClickable = true
     }
 
     fun open() {
         if (opened) return
         opened = true
-        adapter.autoplay = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-            context.prefs().getBoolean(Settings.PREF_GIF_AUTOPLAY, Defaults.PREF_GIF_AUTOPLAY)
-        loadSeq++
+        kind = GifKind.GIF
         query.clear()
-        cursorPos = 0
-        nextPos = null
-        isPaging = false
-        hasMore = true
-        selectedKind = Contract.KIND_GIF
-        resetPack()
-        renderQuery()
-        statusContainer.visibility = View.GONE
-        providerBadge.visibility = View.GONE
-        adapter.submit(emptyList())
-        applyTheme()
-        manager.acquire("picker")
-
-        stateJob?.cancel()
-        stateJob = scope.launch {
-            manager.state.collect { state ->
-                if (!opened) return@collect
-                when (state) {
-                    GifPluginManager.State.CONNECTED -> {
-                        loadSeq++
-                        updateProvider()
-                        reload(debounce = false)
-                    }
-                    GifPluginManager.State.CONNECTING -> {
-                        progress.visibility = View.VISIBLE
-                        statusContainer.visibility = View.GONE
-                    }
-                    GifPluginManager.State.NOT_INSTALLED -> {
-                        progress.visibility = View.GONE
-                        showStatus(context.getString(R.string.gif_error_plugin_not_installed), context.getString(R.string.gif_open_settings)) {
-                            openGifSettings()
-                        }
-                    }
-                    GifPluginManager.State.UNTRUSTED_PLUGIN -> {
-                        progress.visibility = View.GONE
-                        showStatus(context.getString(R.string.gif_plugin_untrusted_desc), context.getString(R.string.gif_open_settings)) {
-                            openGifSettings()
-                        }
-                    }
-                    GifPluginManager.State.PLUGIN_TOO_OLD -> {
-                        progress.visibility = View.GONE
-                        showStatus(context.getString(R.string.gif_error_plugin_too_old))
-                    }
-                    GifPluginManager.State.HOST_TOO_OLD -> {
-                        progress.visibility = View.GONE
-                        showStatus(context.getString(R.string.gif_error_host_too_old))
-                    }
-                    GifPluginManager.State.UNAVAILABLE -> {
-                        progress.visibility = View.GONE
-                        showStatus(context.getString(R.string.gif_error_unavailable))
-                    }
-                    else -> {}
-                }
-            }
+        cursor = 0
+        build()
+        browse()
+        reload()
+        val duration = Settings.getAnimationDuration(140)
+        if (duration > 0L) {
+            alpha = 0f
+            animate().alpha(1f).setDuration(duration).withLayer().start()
         }
     }
 
     fun close() {
         if (!opened) return
         opened = false
-        deleteSwipeStartPos = -1
-        currentDeleteSwipePos = -1
-        removeCallbacks(cursorBlinkRunnable)
-        activeProviderId = ""
-        activeProviderName = ""
-        providerBadge.visibility = View.GONE
-        resetPack()
-        loadSeq++
-        queryJob?.cancel()
-        pagingJob?.cancel()
-        stateJob?.cancel()
-        cancelCurrent()
-        manager.release("picker")
-        adapter.submit(emptyList())
-        // the hidden list gets no layout, so it would keep the tiles and play them: this recycles them now
-        recycler.adapter = null
-        recycler.adapter = adapter
-    }
-
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        if (!isShown) {
-            removeCallbacks(cursorBlinkRunnable)
-        } else if (opened && isAttachedToWindow && windowVisibility == View.VISIBLE) {
-            resetCursorBlink()
-        }
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (visibility != View.VISIBLE) {
-            removeCallbacks(cursorBlinkRunnable)
-        } else if (opened && isAttachedToWindow && isShown) {
-            resetCursorBlink()
-        }
+        animate().cancel()
+        alpha = 1f
+        scope.coroutineContext.cancelChildren()
+        list?.adapter = null // stops all pictures
+        adapter.show(emptyList())
+        removeAllViews()
+        onKeysWanted?.invoke(true)
+        val app = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch { Klipy.clean(app) }
     }
 
     override fun onDetachedFromWindow() {
-        removeCallbacks(cursorBlinkRunnable)
         close()
-        scope.coroutineContext.cancelChildren()
         super.onDetachedFromWindow()
     }
 
-    /**
-     * Called by host input pipeline for keystrokes while picker is open.
-     * Returns true if consumed.
-     */
-    fun onHostKey(code: Int): Boolean {
-        when {
-            code == KeyCode.DELETE || code == -5 -> {
-                deleteSwipeStartPos = -1
-                currentDeleteSwipePos = -1
-                if (cursorPos > 0) {
-                    val prevPos = query.offsetByCodePoints(cursorPos, -1)
-                    query.delete(prevPos, cursorPos)
-                    cursorPos = prevPos
-                    renderQuery()
-                    reload(debounce = true)
+    // ---- parts ----
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun build() {
+        removeAllViews()
+        setBackgroundColor(colors.get(ColorType.MAIN_BACKGROUND))
+
+        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(icon(R.drawable.ic_arrow_back, R.string.action_back) { onCloseRequested?.invoke() }, LayoutParams(44.dp, 44.dp))
+        val text = label("", 16f, ink).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.START
+            hint = "Search KLIPY" // the words KLIPY asks for
+            setHintTextColor(muted)
+            setOnTouchListener { view, event ->
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    if (searching && query.isNotEmpty()) cursor = getOffsetForPosition(event.x, event.y).coerceIn(0, query.length)
+                    search()
+                    view.performClick()
                 }
-                return true
+                true
             }
-            code == Constants.CODE_ENTER || code == '\n'.code -> {
-                reload(debounce = false)
-                return true
-            }
-            code == KeyCode.ARROW_LEFT -> {
-                return onMoveCursor(-1)
-            }
-            code == KeyCode.ARROW_RIGHT -> {
-                return onMoveCursor(1)
-            }
-            code >= 32 -> {
-                if (query.codePointCount(0, query.length) < MAX_QUERY_CODE_POINTS) {
-                    val str = String(Character.toChars(code))
-                    query.insert(cursorPos, str)
-                    cursorPos += str.length
-                    renderQuery()
-                    reload(debounce = true)
+        }
+        val line = View(context).apply { setBackgroundColor(colors.get(ColorType.ACTION_KEY_BACKGROUND)) }
+        val field = FrameLayout(context)
+        field.addView(text, FrameLayout.LayoutParams(MATCH, MATCH))
+        field.addView(line, FrameLayout.LayoutParams(2.dp, 20.dp, Gravity.CENTER_VERTICAL))
+        val erase = icon(R.drawable.ic_close_rounded, R.string.gif_search_clear) {
+            query.clear()
+            cursor = 0
+            reload()
+        }
+        val bar = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = pill(colors.get(ColorType.KEY_BACKGROUND))
+            setPadding(14.dp, 0, 2.dp, 0)
+        }
+        bar.addView(ImageView(context).apply {
+            setImageResource(R.drawable.sym_keyboard_search_rounded)
+            setColorFilter(muted)
+        }, LayoutParams(20.dp, 20.dp).apply { marginEnd = 10.dp })
+        bar.addView(field, LayoutParams(0, MATCH, 1f))
+        bar.addView(erase, LayoutParams(40.dp, 40.dp))
+        header.addView(bar, LayoutParams(0, 40.dp, 1f).apply { marginEnd = 8.dp })
+        addView(header, LayoutParams(MATCH, 48.dp))
+
+        val pictures = RecyclerView(context).apply {
+            setHasFixedSize(true)
+            itemAnimator = null
+            clipToPadding = false
+            setPadding(5.dp, 0, 5.dp, 0)
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    if ((dx > 0 || dy > 0) && nearEnd()) more()
                 }
-                return true
-            }
-            else -> return false
+            })
+        }
+        val message = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(24.dp, 0, 24.dp, 0)
+        }
+        val content = FrameLayout(context)
+        content.addView(pictures, FrameLayout.LayoutParams(MATCH, MATCH))
+        content.addView(message, FrameLayout.LayoutParams(MATCH, MATCH))
+        addView(content, LayoutParams(MATCH, 0, 1f))
+
+        val bottom = LinearLayout(context).apply { setPadding(6.dp, 4.dp, 6.dp, 6.dp) }
+        addView(bottom, LayoutParams(MATCH, 46.dp))
+
+        searchText = text
+        caret = line
+        clear = erase
+        list = pictures
+        status = message
+        tabs = bottom
+        showTabs()
+        showQuery()
+    }
+
+    private fun showTabs() {
+        val row = tabs ?: return
+        row.removeAllViews()
+        val names = listOf(
+            null to R.string.gif_category_recent, GifKind.GIF to R.string.gif_category_gifs, GifKind.STICKER to R.string.gif_category_stickers,
+            GifKind.MEME to R.string.gif_category_memes, GifKind.EMOJI to R.string.gif_category_emojis
+        )
+        for ((tab, name) in names) {
+            val on = tab == kind
+            val content = if (on) colors.get(ColorType.ACTION_KEY_ICON) else ink
+            row.addView(label(context.getString(name), 13f, content).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                isSelected = on
+                background = pressable(pill(if (on) colors.get(ColorType.ACTION_KEY_BACKGROUND) else Color.TRANSPARENT))
+                onTap {
+                    kind = tab
+                    showTabs()
+                    reload()
+                }
+            }, LayoutParams(0, MATCH, 1f))
         }
     }
 
-    fun onHostText(text: String): Boolean {
-        var added = false
-        loopOverCodePoints(text) { cp, _ ->
-            if (query.codePointCount(0, query.length) < MAX_QUERY_CODE_POINTS) {
-                val str = String(Character.toChars(cp))
-                query.insert(cursorPos, str)
-                cursorPos += str.length
-                added = true
+    /** The pictures fill the keyboard. */
+    private fun browse() {
+        searching = false
+        onKeysWanted?.invoke(false)
+        tabs?.visibility = VISIBLE
+        layoutParams = layoutParams.apply { height = fullHeight }
+        val columns = (resources.displayMetrics.widthPixels / 125.dp).coerceAtLeast(2)
+        list?.layoutManager = StaggeredGridLayoutManager(columns, RecyclerView.VERTICAL)
+        list?.adapter = adapter
+        showQuery()
+    }
+
+    /** The keys are back, with one row of pictures above them. */
+    private fun search() {
+        if (!searching) {
+            searching = true
+            if (kind == null) {
+                kind = GifKind.GIF
+                showTabs()
+                reload()
             }
-            false
+            tabs?.visibility = GONE
+            layoutParams = layoutParams.apply { height = 48.dp + 104.dp }
+            list?.layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
+            list?.adapter = adapter
+            onKeysWanted?.invoke(true)
         }
-        if (added) {
-            renderQuery()
-            reload(debounce = true)
+        showQuery()
+    }
+
+    private fun showQuery(selected: IntRange? = null) {
+        val text = searchText ?: return
+        text.text = if (selected == null) query.toString() else SpannableString(query).apply {
+            setSpan(BackgroundColorSpan(ColorUtils.setAlphaComponent(ink, 0x50)), selected.first, selected.last, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        clear?.visibility = if (query.isEmpty()) GONE else VISIBLE
+        caret?.visibility = if (searching && selected == null) VISIBLE else GONE
+        val before = text.paint.measureText(query, 0, cursor)
+        text.post { caret?.translationX = before.coerceIn(0f, (text.width - 2.dp).coerceAtLeast(0).toFloat()) }
+    }
+
+    // ---- typing, sent here by the keyboard while this is open ----
+
+    fun onHostKey(code: Int): Boolean {
+        when {
+            code == KeyCode.DELETE -> {
+                if (cursor == 0) return true
+                val start = query.offsetByCodePoints(cursor, -1)
+                query.delete(start, cursor)
+                cursor = start
+            }
+            code == Constants.CODE_ENTER -> {
+                browse()
+                return true
+            }
+            code == KeyCode.ARROW_LEFT -> return onMoveCursor(-1)
+            code == KeyCode.ARROW_RIGHT -> return onMoveCursor(1)
+            code >= Constants.CODE_SPACE -> return onHostText(String(Character.toChars(code)))
+            else -> return false
+        }
+        reload(typing = true)
+        return true
+    }
+
+    fun onHostText(text: String): Boolean {
+        search()
+        if (query.length + text.length <= MAX_QUERY) {
+            query.insert(cursor, text)
+            cursor += text.length
+            reload(typing = true)
         }
         return true
     }
 
+    private fun moved(from: Int, steps: Int): Int {
+        val count = steps.coerceIn(-query.codePointCount(0, from), query.codePointCount(from, query.length))
+        return query.offsetByCodePoints(from, count)
+    }
+
     fun onMoveCursor(steps: Int): Boolean {
-        if (query.isEmpty() || steps == 0) return false
-        var pos = cursorPos
-        if (steps > 0) {
-            var c = steps
-            while (c > 0 && pos < query.length) {
-                pos = query.offsetByCodePoints(pos, 1)
-                c--
-            }
-        } else {
-            var c = -steps
-            while (c > 0 && pos > 0) {
-                pos = query.offsetByCodePoints(pos, -1)
-                c--
-            }
-        }
-        if (pos != cursorPos) {
-            cursorPos = pos
-            renderQuery()
-            return true
-        }
-        return false
+        val to = moved(cursor, steps)
+        if (to == cursor) return false
+        cursor = to
+        showQuery()
+        return true
     }
 
-    private var isCursorVisible = true
-    private val cursorBlinkRunnable = object : Runnable {
-        override fun run() {
-            if (!opened || !isAttachedToWindow || !isShown || windowVisibility != View.VISIBLE) return
-            isCursorVisible = !isCursorVisible
-            cursorIndicator.visibility = if (isCursorVisible) View.VISIBLE else View.INVISIBLE
-            postDelayed(this, 500)
-        }
-    }
+    private var deleteTo = -1
 
-    private fun resetCursorBlink() {
-        isCursorVisible = true
-        cursorIndicator.visibility = View.VISIBLE
-        removeCallbacks(cursorBlinkRunnable)
-        if (opened && isAttachedToWindow && isShown && windowVisibility == View.VISIBLE) {
-            postDelayed(cursorBlinkRunnable, 500)
-        }
-    }
-
-    private fun updateCursorPosition() {
-        val text = query.toString()
-        if (text.isEmpty()) {
-            cursorIndicator.translationX = 0f
-        } else {
-            val textBeforeCursor = text.substring(0, cursorPos.coerceIn(0, text.length))
-            val textWidth = if (textBeforeCursor.isEmpty()) 0f else searchText.paint.measureText(textBeforeCursor)
-            val delta = 4.dpToPx(resources).toFloat()
-            val maxTranslation = (searchText.width - 20.dpToPx(resources)).toFloat().coerceAtLeast(0f)
-            cursorIndicator.translationX = (textWidth + delta).coerceAtMost(maxTranslation)
-        }
-    }
-
-    private fun renderQuery() {
-        val text = query.toString()
-        searchText.text = text
-        clearQueryButton.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
-        resetCursorBlink()
-        updateCursorPosition()
-    }
-
-    private var deleteSwipeStartPos = -1
-    private var currentDeleteSwipePos = -1
-
+    /** Sliding from the delete key marks what goes when the finger lifts. */
     fun onMoveDeletePointer(stepsX: Int, stepsY: Int) {
         if (query.isEmpty()) return
-        if (deleteSwipeStartPos == -1) {
-            deleteSwipeStartPos = cursorPos
-            currentDeleteSwipePos = cursorPos
-        }
-        if (stepsY < 0) {
-            currentDeleteSwipePos = 0
-        } else if (stepsY > 0) {
-            currentDeleteSwipePos = deleteSwipeStartPos
-        } else if (stepsX != 0) {
-            var pos = currentDeleteSwipePos
-            if (stepsX > 0) {
-                var c = stepsX
-                while (c > 0 && pos < query.length) {
-                    pos = query.offsetByCodePoints(pos, 1)
-                    c--
-                }
-            } else {
-                var c = -stepsX
-                while (c > 0 && pos > 0) {
-                    pos = query.offsetByCodePoints(pos, -1)
-                    c--
-                }
-            }
-            currentDeleteSwipePos = pos
-        }
-        renderQueryWithSelection(
-            minOf(deleteSwipeStartPos, currentDeleteSwipePos),
-            maxOf(deleteSwipeStartPos, currentDeleteSwipePos)
-        )
+        if (deleteTo < 0) deleteTo = cursor
+        deleteTo = if (stepsY < 0) 0 else if (stepsY > 0) cursor else moved(deleteTo, stepsX)
+        showQuery(minOf(cursor, deleteTo)..maxOf(cursor, deleteTo))
     }
 
     fun onUpWithDeletePointerActive() {
-        if (deleteSwipeStartPos != -1 && currentDeleteSwipePos != -1) {
-            val start = minOf(deleteSwipeStartPos, currentDeleteSwipePos)
-            val end = maxOf(deleteSwipeStartPos, currentDeleteSwipePos)
-            if (start < end) {
-                query.delete(start, end)
-                cursorPos = start
-                reload(debounce = true)
-            }
-        }
-        deleteSwipeStartPos = -1
-        currentDeleteSwipePos = -1
-        renderQuery()
+        if (deleteTo < 0) return
+        val start = minOf(cursor, deleteTo)
+        val end = maxOf(cursor, deleteTo)
+        deleteTo = -1
+        query.delete(start, end)
+        cursor = start
+        if (start < end) reload(typing = true) else showQuery()
     }
 
-    private fun renderQueryWithSelection(selStart: Int, selEnd: Int) {
-        val text = query.toString()
-        if (selStart >= 0 && selEnd > selStart && selEnd <= text.length) {
-            val sb = android.text.SpannableStringBuilder(text)
-            val textColor = Settings.getValues().mColors.get(ColorType.KEY_TEXT)
-            val highlightColor = (textColor and 0x00FFFFFF) or 0x50000000
-            sb.setSpan(
-                android.text.style.BackgroundColorSpan(highlightColor),
-                selStart,
-                selEnd,
-                android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
-            searchText.text = sb
-            cursorIndicator.visibility = View.INVISIBLE
-            removeCallbacks(cursorBlinkRunnable)
-        } else {
-            renderQuery()
-        }
-    }
+    // ---- loading ----
 
-    private fun selectKind(kind: Int) {
-        if (selectedKind == kind) return
-        selectedKind = kind
-        resetPack()
-        updateCategoryTabsUI()
-        updateSearchHint()
-        reload(debounce = false)
-    }
-
-    private fun updateCategoryTabsVisibility() {
-        val hasStickers = (activeProviderKinds and Contract.KINDS_STICKER) != 0
-        val hasMemes = (activeProviderKinds and Contract.KINDS_MEME) != 0
-        val hasEmojis = (activeProviderKinds and Contract.KINDS_ANIMATED_EMOJI) != 0
-
-        tabStickers.visibility = if (hasStickers) View.VISIBLE else View.GONE
-        tabMemes.visibility = if (hasMemes) View.VISIBLE else View.GONE
-        tabEmojis.visibility = if (hasEmojis) View.VISIBLE else View.GONE
-
-        if (selectedKind != KIND_RECENT && (
-            selectedKind == Contract.KIND_STICKER && !hasStickers ||
-            selectedKind == Contract.KIND_MEME && !hasMemes ||
-            selectedKind == Contract.KIND_ANIMATED_EMOJI && !hasEmojis
-        )) {
-            selectedKind = Contract.KIND_GIF
-        }
-        updateCategoryTabsUI()
-    }
-
-    private fun updateCategoryTabsUI() {
-        val colors = Settings.getValues().mColors
-        val activeBg = colors?.get(ColorType.ACTION_KEY_BACKGROUND) ?: 0x33888888
-        val activeText = colors?.get(ColorType.ACTION_KEY_ICON) ?: 0xFFFFFFFF.toInt()
-        val inactiveText = colors?.get(ColorType.KEY_HINT_TEXT) ?: 0x88FFFFFF.toInt()
-
-        val tabs = listOf(
-            tabRecent to KIND_RECENT,
-            tabGifs to Contract.KIND_GIF,
-            tabStickers to Contract.KIND_STICKER,
-            tabMemes to Contract.KIND_MEME,
-            tabEmojis to Contract.KIND_ANIMATED_EMOJI
-        )
-        for ((tab, kind) in tabs) {
-            val isSelected = (selectedKind == kind)
-            if (isSelected) {
-                tab.background = GradientDrawable().apply {
-                    cornerRadius = keyboardCornerRadiusPx(resources)
-                    setColor(activeBg)
-                }
-                tab.setTextColor(activeText)
-                tab.setTypeface(null, Typeface.BOLD)
-            } else {
-                tab.background = null
-                tab.setTextColor(inactiveText)
-                tab.setTypeface(null, Typeface.NORMAL)
-            }
-        }
-    }
-
-    private fun updateSearchHint() {
-        if (activeProviderId == "disabled") {
-            searchText.hint = context.getString(R.string.gif_search_hint)
+    private fun reload(typing: Boolean = false) {
+        showQuery()
+        loading?.cancel()
+        page = 0
+        hasNext = false
+        val words = query.toString().trim()
+        if (typing && words.length == 1) return // too little to search for
+        val chosen = kind
+        if (chosen == null) {
+            val recents = GifRecentManager.getRecents(context).filter { it.title.contains(words, ignoreCase = true) }
+            adapter.show(recents)
+            if (recents.isEmpty()) say(R.string.gif_no_recent_items) else say(null)
             return
         }
-        val categoryName = when (selectedKind) {
-            KIND_RECENT -> context.getString(R.string.gif_category_recent)
-            Contract.KIND_STICKER -> context.getString(R.string.gif_category_stickers)
-            Contract.KIND_MEME -> context.getString(R.string.gif_category_memes)
-            Contract.KIND_ANIMATED_EMOJI -> context.getString(R.string.gif_category_emojis)
-            else -> context.getString(R.string.gif_category_gifs)
-        }
-        val isKlipy = activeProviderId == "klipy"
-        val isGiphy = activeProviderId == "giphy"
-        val isLocal = activeProviderId == "local"
-        searchText.hint = when {
-            selectedKind == KIND_RECENT -> "Filter recent items"
-            isKlipy -> "Search KLIPY $categoryName"
-            isGiphy -> "Search GIPHY $categoryName"
-            isLocal -> "Search local $categoryName"
-            activeProviderName.isNotEmpty() -> "Search $categoryName ($activeProviderName)"
-            else -> "Search $categoryName"
+        loading = scope.launch {
+            if (typing) delay(TYPING_PAUSE)
+            if (!typing) {
+                adapter.show(emptyList())
+                say(null)
+            }
+            load(chosen, words)
         }
     }
 
-    /**
-     * Asks the plugin for its providers and uses the one chosen in the settings, unless something else was loaded or
-     * the panel was closed meanwhile. Returns why the plugin did not answer, or null.
-     */
-    private suspend fun updateProvider(timeoutMs: Long = 3_000): Throwable? {
-        val seq = loadSeq
-        val result = manager.call(timeoutMs) { engine ->
-            try { engine.listProviders() } catch (_: Exception) { emptyList() }
-        }
-        val list = result.getOrElse { return it }
-        if (!opened || seq != loadSeq) return null
-        cachedProviders = list
-        val prefs = context.prefs()
-        val rawPref = prefs.getString(Settings.PREF_GIF_PROVIDER, "") ?: Settings.getValues().mGifProvider
-        val usable = list.filter { it.configured && Settings.isGifProviderEnabled(prefs, it.id) }
-        setProvider(if (rawPref.isEmpty()) usable.firstOrNull() else usable.firstOrNull { it.id == rawPref })
-        return null
-    }
-
-    /** null if there is no usable one */
-    private fun setProvider(provider: ProviderInfo?) {
-        activeProviderId = provider?.id ?: "disabled"
-        activeProviderName = provider?.displayName ?: ""
-        activeProviderKinds = if (provider == null) 0 else provider.kinds.takeIf { it != 0 } ?: Contract.KINDS_GIF
-        activeProviderCaps = provider?.capabilities ?: 0
-        providerBadge.text = activeProviderName.uppercase()
-        providerBadge.visibility = if (activeProviderName.isNotEmpty()) View.VISIBLE else View.GONE
-        updateCategoryTabsVisibility()
-        updateSearchHint()
-        if (provider == null) {
-            progress.visibility = View.GONE
-            showStatus(context.getString(R.string.gif_disabled_message), context.getString(R.string.gif_open_settings)) {
-                openGifSettings()
-            }
-        }
-    }
-
-    private fun toggleProvider() {
-        scope.launch {
-            val list = manager.call { it.listProviders() }.getOrNull()
-                ?.also { cachedProviders = it }
-                ?: cachedProviders
-            if (!opened || list.isEmpty()) return@launch
-
-            val prefs = context.prefs()
-            val candidates = list.filter { it.configured && Settings.isGifProviderEnabled(prefs, it.id) }
-            if (candidates.isEmpty()) {
-                setProvider(null)
-                return@launch
-            }
-
-            val currentIndex = candidates.indexOfFirst { it.id == activeProviderId }
-            val nextProvider = if (currentIndex >= 0) {
-                if (candidates.size <= 1) return@launch
-                candidates[(currentIndex + 1) % candidates.size]
-            } else {
-                candidates[0]
-            }
-            if (nextProvider.id == activeProviderId) return@launch
-
-            resetPack()
-            prefs.edit().putString(Settings.PREF_GIF_PROVIDER, nextProvider.id).apply()
-            setProvider(nextProvider)
-
-            Toast.makeText(
-                context,
-                context.getString(R.string.gif_switched_to, activeProviderName),
-                Toast.LENGTH_SHORT
-            ).show()
-
-            reload(debounce = false)
-        }
-    }
-
-    private fun applyTheme() {
-        val colors = Settings.getValues().mColors ?: return
-        val stripBg = colors.get(ColorType.STRIP_BACKGROUND)
-        val textCol = colors.get(ColorType.KEY_TEXT)
-        setBackgroundColor(stripBg)
-
-        searchContainer.background = keyboardSearchBarBackground(resources)
-        cursorIndicator.setBackgroundColor(textCol)
-        statusAction.backgroundTintList = ColorStateList.valueOf(colors.get(ColorType.ACTION_KEY_BACKGROUND))
-
-        val iconColor = colors.get(ColorType.KEY_ICON)
-        searchIcon.imageTintList = ColorStateList.valueOf(iconColor)
-        clearQueryButton.imageTintList = ColorStateList.valueOf(iconColor)
-        closeButton.imageTintList = ColorStateList.valueOf(iconColor)
-        progress.indeterminateTintList = ColorStateList.valueOf(iconColor)
-
-        searchText.setTextColor(colors.get(ColorType.KEY_TEXT))
-        searchText.setHintTextColor(colors.get(ColorType.KEY_HINT_TEXT))
-        val pillBg = colors.get(ColorType.ACTION_KEY_BACKGROUND)
-        providerBadge.backgroundTintList = ColorStateList.valueOf(pillBg)
-        providerBadge.setTextColor(colors.get(ColorType.KEY_TEXT))
-        statusText.setTextColor(colors.get(ColorType.KEY_HINT_TEXT))
-        statusAction.setTextColor(colors.get(ColorType.KEY_TEXT))
-        packHeader.setTextColor(colors.get(ColorType.KEY_TEXT))
-        TextViewCompat.setCompoundDrawableTintList(packHeader, ColorStateList.valueOf(iconColor))
-
-        updateCategoryTabsUI()
-    }
-
-    private fun reload(debounce: Boolean) {
-        val seq = ++loadSeq
-        queryJob?.cancel()
-        pagingJob?.cancel()
-        isPaging = false
-        nextPos = null
-        hasMore = true
-        listPackId = null
-        // searching covers the whole kind, so it leaves an open pack
-        if (openPack != null && query.isNotBlank()) resetPack()
-        if (activeProviderId == "disabled") {
-            showStatus(context.getString(R.string.gif_disabled_message), context.getString(R.string.gif_open_settings)) {
-                openGifSettings()
-            }
-            return
-        }
-        statusContainer.visibility = View.GONE
-
-        if (selectedKind == KIND_RECENT) {
-            queryJob = scope.launch {
-                if (debounce) delay(150)
-                if (!isActive || seq != loadSeq) return@launch
-                cancelCurrent()
-                progress.visibility = View.GONE
-                val recents = GifRecentManager.getRecents(context)
-                val q = query.toString().trim()
-                val filtered = if (q.isNotEmpty()) {
-                    recents.filter {
-                        (it.attribution ?: "").contains(q, ignoreCase = true) ||
-                        it.id.contains(q, ignoreCase = true)
-                    }
-                } else {
-                    recents
-                }
-                adapter.submit(filtered)
-                if (filtered.isEmpty()) {
-                    showStatus(context.getString(R.string.gif_no_recent_items))
-                } else {
-                    statusContainer.visibility = View.GONE
-                }
-            }
-            return
-        }
-
-        queryJob = scope.launch {
-            if (debounce) delay(300)
-            if (!isActive || seq != loadSeq) return@launch
-            if (activeProviderId.isEmpty()) { // the plugin was not ready when the panel was opened
-                progress.visibility = View.VISIBLE
-                val error = updateProvider(12_000)
-                if (!isActive || seq != loadSeq) return@launch
-                if (error != null || activeProviderId == "disabled") {
-                    progress.visibility = View.GONE
-                    if (error != null) showErrorStatus(error)
-                    return@launch
-                }
-            }
-            val provider = activeProviderId
-            val kind = selectedKind
-            val q = query.toString().trim()
-            val pack = openPack
-            var packTiles = emptyList<GifItem>()
-            if (pack != null) {
-                listPackId = pack.id
-            } else if (q.isEmpty() && (activeProviderCaps and Contract.CAP_PACKS) != 0) {
-                // pack tiles first, then the items without a pack. If the packs can't be listed, show everything flat.
-                val tiles = fetchPackTiles()
-                if (!isActive || seq != loadSeq) return@launch
-                if (tiles != null) {
-                    packTiles = tiles
-                    listPackId = "$selectedKind:"
-                }
-            }
-            val packId = listPackId
-            runRequest(isPage = false, seq = seq, prefix = packTiles) { engine, id, cb ->
-                val isV2 = manager.contractVersion >= 2
-                if (packId != null) {
-                    engine.getPack(id, provider, packId, "", PAGE_SIZE, cb)
-                } else if (q.isEmpty()) {
-                    if (isV2) {
-                        engine.trendingKind(id, provider, kind, "", PAGE_SIZE, cb)
-                    } else {
-                        engine.trending(id, provider, "", PAGE_SIZE, cb)
-                    }
-                } else {
-                    if (isV2) {
-                        engine.searchKind(id, provider, kind, q, "", PAGE_SIZE, cb)
-                    } else {
-                        engine.search(id, provider, q, "", PAGE_SIZE, cb)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun loadNextPage() {
-        if (selectedKind == KIND_RECENT) return
-        if (isPaging || !hasMore) return
-        val pos = nextPos ?: return
-        if (pos.isEmpty()) return
-        isPaging = true
-
-        val seq = loadSeq
-        pagingJob?.cancel()
-        pagingJob = scope.launch {
-            val q = query.toString().trim()
-            val provider = activeProviderId
-            val kind = selectedKind
-            val packId = listPackId
-            runRequest(isPage = true, seq = seq) { engine, id, cb ->
-                val isV2 = manager.contractVersion >= 2
-                if (packId != null) {
-                    engine.getPack(id, provider, packId, pos, PAGE_SIZE, cb)
-                } else if (q.isEmpty()) {
-                    if (isV2) {
-                        engine.trendingKind(id, provider, kind, pos, PAGE_SIZE, cb)
-                    } else {
-                        engine.trending(id, provider, pos, PAGE_SIZE, cb)
-                    }
-                } else {
-                    if (isV2) {
-                        engine.searchKind(id, provider, kind, q, pos, PAGE_SIZE, cb)
-                    } else {
-                        engine.search(id, provider, q, pos, PAGE_SIZE, cb)
-                    }
-                }
-            }
-        }
-    }
-
-    private suspend fun runRequest(
-        isPage: Boolean,
-        seq: Int,
-        prefix: List<GifItem> = emptyList(),
-        call: (IGifEngine, Int, IGifCallback) -> Unit
-    ) {
-        if (!isPage) {
-            cancelCurrent()
-            statusContainer.visibility = View.GONE
-            progress.visibility = View.VISIBLE
-        }
-        val gen = manager.connectionGeneration.value
-        val id = manager.nextRequestId().also { currentRequestId = it }
-
-        val deferred = CompletableDeferred<Pair<List<GifItem>, String?>>()
-        val cb = object : IGifCallback.Stub() {
-            override fun onItems(requestId: Int, items: MutableList<GifItem>, newNextPos: String?) {
-                if (requestId == id) deferred.complete(items to newNextPos)
-            }
-            override fun onFetched(requestId: Int, pfd: ParcelFileDescriptor?, mimeType: String?, width: Int, height: Int) {
-                runCatching { pfd?.close() }
-            }
-            override fun onError(requestId: Int, code: Int, message: String?) {
-                if (requestId == id) deferred.completeExceptionally(PluginException(code, message ?: ""))
-            }
-        }
-
-        val result = manager.call(12_000) { engine ->
-            call(engine, id, cb)
-        }
-
-        if (result.isFailure) {
-            if (currentRequestId == id) currentRequestId = null
-            val err = result.exceptionOrNull()
-            if (err is CancellationException && err !is TimeoutCancellationException) return // the panel was closed
-            if (isPage) {
-                isPaging = false
-            } else if (opened && seq == loadSeq && currentCoroutineContext().isActive) {
-                progress.visibility = View.GONE
-                showErrorStatus(err ?: Exception())
-            }
-            return
-        }
-
-        val response = try {
-            withTimeout(12_000) { deferred.await() }
-        } catch (e: Exception) {
-            runCatching { manager.call { it.cancel(id) } }
-            if (currentRequestId == id) currentRequestId = null
-            if (e is CancellationException && e !is TimeoutCancellationException) { // the panel was closed
-                if (isPage) isPaging = false
-            } else if (isPage) {
-                isPaging = false
-            } else if (opened && seq == loadSeq && currentCoroutineContext().isActive) {
-                progress.visibility = View.GONE
-                showErrorStatus(e)
-            }
-            return
-        }
-
-        if (currentRequestId == id) currentRequestId = null
-        if (!opened || seq != loadSeq || gen != manager.connectionGeneration.value || !currentCoroutineContext().isActive) {
-            if (isPage) isPaging = false
-            return
-        }
-
-        val (pageItems, returnedPos) = response
-        nextPos = returnedPos
-        hasMore = !returnedPos.isNullOrEmpty() && pageItems.isNotEmpty()
-        val itemsResult = if (prefix.isEmpty()) pageItems else prefix + pageItems
-
-        if (!isPage) {
-            progress.visibility = View.GONE
-            adapter.submit(itemsResult)
-            if (itemsResult.isEmpty()) {
-                val q = query.toString().trim()
-                if (q.isNotEmpty()) {
-                    showStatus(
-                        context.getString(R.string.gif_no_results_query, q),
-                        context.getString(R.string.gif_search_clear)
-                    ) {
-                        query.clear()
-                        cursorPos = 0
-                        renderQuery()
-                        reload(debounce = false)
-                    }
-                } else {
-                    showStatus(context.getString(R.string.gif_no_results))
-                }
-            } else {
-                statusContainer.visibility = View.GONE
-            }
-        } else {
-            isPaging = false
-            if (itemsResult.isNotEmpty()) {
-                adapter.append(itemsResult)
-            }
-        }
-    }
-
-    private fun cancelCurrent() {
-        currentRequestId?.let { id ->
-            scope.launch {
-                runCatching { manager.call { it.cancel(id) } }
-            }
-        }
-        currentRequestId = null
-    }
-
-    private fun showStatus(msg: String, actionText: String? = null, onAction: (() -> Unit)? = null) {
-        statusText.text = msg
-        if (actionText != null && onAction != null) {
-            statusAction.text = actionText
-            statusAction.setOnClickListener { onAction() }
-            statusAction.visibility = View.VISIBLE
-        } else {
-            statusAction.visibility = View.GONE
-        }
-        statusContainer.visibility = View.VISIBLE
-    }
-
-    private fun showErrorStatus(t: Throwable) {
-        val pluginState = manager.state.value
-        val isNotConfigured = (t as? PluginException)?.code == Contract.ERR_NOT_CONFIGURED
-        val isNotInstalled = pluginState == GifPluginManager.State.NOT_INSTALLED
-        val isUntrusted = pluginState == GifPluginManager.State.UNTRUSTED_PLUGIN
-
-        val msg = failureMessage(t)
-        when {
-            isNotConfigured || isNotInstalled || isUntrusted -> {
-                showStatus(msg, context.getString(R.string.gif_open_settings)) {
-                    openGifSettings()
-                }
-            }
-            else -> {
-                showStatus(msg, context.getString(R.string.gif_retry)) {
-                    reload(debounce = false)
-                }
-            }
-        }
-    }
-
-    private fun openGifSettings() {
-        val intent = Intent(context, SettingsActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        }
-        SettingsDestination.navigateTo(SettingsDestination.Gif)
-        context.startActivity(intent)
-        onCloseRequested?.invoke()
-    }
-
-    private fun failureMessage(t: Throwable): String = when (manager.state.value) {
-        GifPluginManager.State.NOT_INSTALLED -> context.getString(R.string.gif_error_plugin_not_installed)
-        GifPluginManager.State.UNTRUSTED_PLUGIN -> context.getString(R.string.gif_error_untrusted)
-        GifPluginManager.State.HOST_TOO_OLD -> context.getString(R.string.gif_error_host_too_old)
-        GifPluginManager.State.PLUGIN_TOO_OLD -> context.getString(R.string.gif_error_plugin_too_old)
-        GifPluginManager.State.UNAVAILABLE -> context.getString(R.string.gif_error_unavailable)
-        else -> when {
-            t is PluginBusy -> context.getString(R.string.gif_error_busy)
-            (t as? PluginException)?.code == Contract.ERR_NOT_CONFIGURED -> context.getString(R.string.gif_error_not_configured)
-            (t as? PluginException)?.code == Contract.ERR_RATE_LIMITED -> context.getString(R.string.gif_error_rate_limited)
-            (t as? PluginException)?.code == Contract.ERR_TIMEOUT || t is TimeoutException || t is TimeoutCancellationException -> context.getString(R.string.gif_error_timeout)
-            else -> context.getString(R.string.gif_error_generic)
-        }
-    }
-
-    /**
-     * Pack tiles of the selected kind, null when the plugin could not list them. The caller then shows the items flat
-     * instead of only the ones without a pack.
-     */
-    private suspend fun fetchPackTiles(): List<GifItem>? {
-        val id = manager.nextRequestId()
-        val deferred = CompletableDeferred<List<GifItem>>()
-        val cb = object : IGifCallback.Stub() {
-            override fun onItems(requestId: Int, items: MutableList<GifItem>, nextPos: String?) {
-                if (requestId == id) deferred.complete(items)
-            }
-            override fun onFetched(requestId: Int, pfd: ParcelFileDescriptor?, mimeType: String?, width: Int, height: Int) {
-                runCatching { pfd?.close() }
-            }
-            override fun onError(requestId: Int, code: Int, message: String?) {
-                if (requestId == id) deferred.completeExceptionally(PluginException(code, message ?: ""))
-            }
-        }
-        val provider = activeProviderId
-        if (manager.call { it.listPacks(id, provider, "", PAGE_SIZE, cb) }.isFailure) return null
-        val tiles = try {
-            withTimeout(5_000) { deferred.await() }
-        } catch (e: TimeoutCancellationException) {
-            runCatching { manager.call { it.cancel(id) } }
-            Log.w(TAG, "listing packs timed out, showing items flat")
-            return null
+    private suspend fun load(chosen: GifKind, words: String) {
+        val answer = try {
+            Klipy.load(context, chosen, words, page + 1)
         } catch (e: CancellationException) {
-            runCatching { manager.call { it.cancel(id) } }
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "listing packs failed, showing items flat", e)
-            return null
-        }
-        return tiles.filter { it.isPack && it.kind == selectedKind }
-    }
-
-    private fun openPackTile(tile: GifItem) {
-        val first = layoutManager.findFirstVisibleItemPosition()
-        browseState = BrowseState(
-            adapter.currentItems(), nextPos, hasMore, listPackId,
-            first.coerceAtLeast(0), layoutManager.findViewByPosition(first)?.left ?: 0
-        )
-        openPack = tile
-        updatePackHeader()
-        reload(debounce = false)
-    }
-
-    private fun closePack() {
-        val state = browseState
-        resetPack()
-        if (state == null) {
-            reload(debounce = false)
+            if (page == 0) {
+                adapter.show(emptyList())
+                say(if ((e as? GifException)?.busy == true) R.string.gif_error_busy else R.string.gif_error_offline, retry = true)
+            }
             return
         }
-        loadSeq++
-        queryJob?.cancel()
-        pagingJob?.cancel()
-        cancelCurrent()
-        isPaging = false
-        progress.visibility = View.GONE
-        statusContainer.visibility = View.GONE
-        nextPos = state.nextPos
-        hasMore = state.hasMore
-        listPackId = state.listPackId
-        adapter.submit(state.items)
-        layoutManager.scrollToPositionWithOffset(state.firstVisible, state.firstOffset)
+        page++
+        hasNext = answer.hasNext
+        if (page == 1) {
+            adapter.show(answer.gifs)
+            list?.scrollToPosition(0)
+            if (answer.gifs.isEmpty()) say(R.string.gif_no_results) else say(null)
+        } else adapter.add(answer.gifs)
     }
 
-    private fun resetPack() {
-        openPack = null
-        browseState = null
-        updatePackHeader()
+    private fun nearEnd(): Boolean {
+        val last = when (val manager = list?.layoutManager) {
+            is LinearLayoutManager -> manager.findLastVisibleItemPosition()
+            is StaggeredGridLayoutManager -> manager.findLastVisibleItemPositions(null).max()
+            else -> return false
+        }
+        return last >= adapter.itemCount - 8
     }
 
-    private fun updatePackHeader() {
-        val pack = openPack
-        if (pack == null) {
-            packHeader.visibility = View.GONE
-            categoryTabsScroll.visibility = View.VISIBLE
-        } else {
-            packHeader.text = context.getString(R.string.gif_pack_label, pack.attribution.orEmpty(), pack.extra.orEmpty())
-            categoryTabsScroll.visibility = View.GONE
-            packHeader.visibility = View.VISIBLE
-        }
+    private fun more() {
+        val chosen = kind ?: return
+        if (!hasNext || loading?.isActive == true) return
+        loading = scope.launch { load(chosen, query.toString().trim()) }
     }
 
-    private fun onGifClicked(item: GifItem) {
-        if (item.isPack) {
-            openPackTile(item)
-            return
-        }
-        if (!isInserting.compareAndSet(false, true)) return
-        val (ic, ei) = targetProvider?.invoke() ?: run {
-            isInserting.set(false)
-            return
-        }
-        if (ic == null || ei == null) {
-            isInserting.set(false)
-            return
-        }
-        val capturedSession = sessionProvider?.invoke() ?: 0L
+    private fun say(text: Int?, retry: Boolean = false) {
+        val box = status ?: return
+        box.removeAllViews()
+        box.visibility = if (text == null) GONE else VISIBLE
+        if (text == null) return
+        box.addView(label(context.getString(text), 15f, muted).apply { gravity = Gravity.CENTER })
+        if (retry) box.addView(label(context.getString(R.string.gif_retry), 15f, colors.get(ColorType.ACTION_KEY_ICON)).apply {
+            gravity = Gravity.CENTER
+            background = pressable(pill(colors.get(ColorType.ACTION_KEY_BACKGROUND)))
+            setPadding(20.dp, 0, 20.dp, 0)
+            onTap { reload() }
+        }, LayoutParams(WRAP, 36.dp).apply { topMargin = 10.dp })
+    }
 
-        adapter.setInsertingId(item.id)
+    // ---- sending ----
 
-        scope.launch {
-            manager.acquire("insert")
+    private fun send(gif: Gif, tile: View) {
+        if (sending?.isActive == true) return
+        val (connection, editor) = targetProvider?.invoke() ?: return
+        if (connection == null || editor == null) return
+        val session = sessionProvider?.invoke()
+        sending = scope.launch {
+            tile.alpha = 0.4f
             try {
-                val id = manager.nextRequestId()
-                val d = CompletableDeferred<Pair<ParcelFileDescriptor, String>>()
-
-                val result = manager.call(12_000) { engine ->
-                    engine.fetch(id, item, object : IGifCallback.Stub() {
-                        override fun onFetched(requestId: Int, pfd: ParcelFileDescriptor?, mimeType: String?, width: Int, height: Int) {
-                            if (requestId != id || pfd == null) {
-                                runCatching { pfd?.close() }
-                                return
-                            }
-                            if (!d.complete(pfd to (mimeType ?: "image/gif"))) {
-                                runCatching { pfd.close() }
-                            }
-                        }
-                        override fun onItems(requestId: Int, items: MutableList<GifItem>, nextPos: String?) {}
-                        override fun onError(requestId: Int, code: Int, message: String?) {
-                            if (requestId == id) d.completeExceptionally(PluginException(code, message ?: ""))
-                        }
-                    })
-                }
-
-                if (result.isFailure) {
-                    Toast.makeText(context.applicationContext, failureMessage(result.exceptionOrNull() ?: Exception()), Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-
-                val pfdPair = try {
-                    withTimeout(12_000) { d.await() }
-                } catch (e: Exception) {
-                    // a file that arrives from now on is closed by the callback, one that already arrived is closed here
-                    d.cancel() // does nothing if it already completed
-                    if (!d.isCancelled) runCatching { d.getCompleted().first.close() }
-                    runCatching { manager.call { it.cancel(id) } }
-                    if (e is CancellationException && e !is TimeoutCancellationException) throw e // the panel was closed
-                    Toast.makeText(context.applicationContext, context.getString(R.string.gif_error_timeout), Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-
-                val (pfd, mime) = pfdPair
-                val currentSession = sessionProvider?.invoke() ?: 0L
-                if (!opened || currentSession != capturedSession) {
-                    runCatching { pfd.close() }
-                    return@launch
-                }
-
-                val inserted = GifInserter.commit(context.applicationContext, pfd, mime, ic, ei, item.kind)
-                if (inserted) GifRecentManager.addRecent(context.applicationContext, item)
+                val file = Klipy.file(context, gif.toSend(GifInserter.formats(editor, gif.kind)) ?: return@launch)
+                if (sessionProvider?.invoke() != session) return@launch // another field meanwhile
+                if (GifInserter.commit(context, file, connection, editor, gif.kind)) GifRecentManager.addRecent(context, gif)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                GifInserter.toast(context, R.string.gif_error_offline)
             } finally {
-                adapter.setInsertingId(null)
-                manager.release("insert")
-                isInserting.set(false)
+                tile.alpha = 1f
             }
         }
     }
 
-    private class GifAdapter(
-        private val context: Context,
-        private val scope: CoroutineScope,
-        private val onClick: (GifItem) -> Unit
-    ) : RecyclerView.Adapter<GifAdapter.VH>() {
-        private var items = listOf<GifItem>()
-        private var insertingId: String? = null
-        private var liveItemId: String? = null
-        private var liveJob: Job? = null
-        /** Play every attached (visible) tile instead of the long-pressed one; set on open, Android 9+ only. */
-        var autoplay = false
+    // ---- pictures ----
+
+    private inner class Tiles : RecyclerView.Adapter<Tile>() {
+        private val gifs = ArrayList<Gif>()
 
         @SuppressLint("NotifyDataSetChanged")
-        fun submit(new: List<GifItem>) {
-            items = new
-            liveItemId = null
-            liveJob?.cancel()
+        fun show(new: List<Gif>) {
+            gifs.clear()
+            gifs.addAll(new)
             notifyDataSetChanged()
         }
 
-        fun currentItems(): List<GifItem> = items
-
-        fun append(newItems: List<GifItem>) {
-            if (newItems.isEmpty()) return
-            val start = items.size
-            items = items + newItems
-            notifyItemRangeInserted(start, newItems.size)
+        fun add(new: List<Gif>) {
+            val known = gifs.mapTo(HashSet()) { it.id }
+            val added = new.filter { it.id !in known }
+            gifs.addAll(added)
+            notifyItemRangeInserted(gifs.size - added.size, added.size)
         }
 
-        fun setInsertingId(id: String?) {
-            if (insertingId == id) return
-            val oldId = insertingId
-            insertingId = id
-            val oldPos = items.indexOfFirst { it.id == oldId }
-            val newPos = items.indexOfFirst { it.id == insertingId }
-            if (oldPos != -1) notifyItemChanged(oldPos)
-            if (newPos != -1 && newPos != oldPos) notifyItemChanged(newPos)
-        }
+        override fun getItemCount() = gifs.size
 
-        class VH(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            val imageView: ImageView = itemView.findViewById(R.id.gifThumbImage)
-            val liveBadge: TextView = itemView.findViewById(R.id.liveBadge)
-            val packLabel: TextView = itemView.findViewById(R.id.packLabel)
-            val packCount: TextView = itemView.findViewById(R.id.packCount)
-            val insertOverlay: View = itemView.findViewById(R.id.insertOverlay)
-            var autoplayUri: Uri? = null
-            var autoplayJob: Job? = null
-        }
+        override fun getItemViewType(position: Int) = if (searching) 1 else 0
 
-        override fun onViewAttachedToWindow(holder: VH) {
-            super.onViewAttachedToWindow(holder)
-            startAutoplay(holder)
-        }
-
-        override fun onViewDetachedFromWindow(holder: VH) {
-            super.onViewDetachedFromWindow(holder)
-            stopAutoplay(holder)
-        }
-
-        /** Decodes the tile downsampled to its height and plays it; only attached tiles run, so off-screen ones cost no CPU. */
-        private fun startAutoplay(holder: VH) {
-            if (!autoplay || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-            val uri = holder.autoplayUri ?: return
-            (holder.imageView.drawable as? AnimatedImageDrawable)?.let { it.start(); return }
-            holder.autoplayJob?.cancel()
-            val h = context.resources.getDimensionPixelSize(R.dimen.gif_thumb_height)
-            holder.autoplayJob = scope.launch {
-                val drawable = withContext(Dispatchers.IO) {
-                    try {
-                        ImageDecoder.decodeDrawable(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-                            if (info.size.height > h) decoder.setTargetSize(info.size.width * h / info.size.height, h)
-                        }
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-                if (drawable !is AnimatedImageDrawable || holder.autoplayUri != uri || !holder.itemView.isAttachedToWindow) return@launch
-                holder.imageView.dispose()
-                holder.imageView.setImageDrawable(drawable)
-                drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                drawable.start()
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Tile(ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, 10f.dp)
             }
-        }
+            setBackgroundColor(colors.get(ColorType.KEY_BACKGROUND))
+        })
 
-        private fun stopAutoplay(holder: VH) {
-            holder.autoplayJob?.cancel()
-            holder.autoplayJob = null
-            stopAnimation(holder.imageView)
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val view = LayoutInflater.from(parent.context).inflate(R.layout.item_gif_thumb, parent, false)
-            return VH(view)
-        }
-
-        override fun onViewRecycled(holder: VH) {
-            super.onViewRecycled(holder)
-            holder.autoplayUri = null
-            stopAutoplay(holder)
-            holder.imageView.dispose()
-            holder.imageView.setImageDrawable(null)
-        }
-
-        private fun stopAnimation(imageView: ImageView) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val d = imageView.drawable
-                if (d is AnimatedImageDrawable) {
-                    d.stop()
-                }
-            }
-        }
-
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val item = items[position]
-            val isCurrentInserting = item.id == insertingId
-            holder.insertOverlay.visibility = if (isCurrentInserting) View.VISIBLE else View.GONE
-
-            val uri = Uri.parse(item.previewUri)
-            if (uri.scheme != "content" || uri.authority != THUMB_AUTHORITY) {
-                return
-            }
-
-            val lp = holder.itemView.layoutParams
-            val h = context.resources.getDimensionPixelSize(R.dimen.gif_thumb_height)
-            lp.height = h
-            val computedWidth = (h * item.width.toFloat() / item.height.coerceAtLeast(1)).toInt()
-            // pack tiles are square, so a narrow cover image doesn't squeeze the pack name
-            lp.width = if (item.isPack) h else computedWidth.coerceIn((h * 0.5f).toInt(), (h * 2.0f).toInt())
-            holder.itemView.layoutParams = lp
-
-            if (item.isPack) {
-                holder.packLabel.text = item.attribution.orEmpty()
-                holder.packLabel.visibility = View.VISIBLE
-                holder.packCount.text = item.extra.orEmpty()
-                holder.packCount.visibility = if (item.extra.isNullOrEmpty()) View.GONE else View.VISIBLE
-            } else {
-                holder.packLabel.visibility = View.GONE
-                holder.packCount.visibility = View.GONE
-            }
-
-            stopAutoplay(holder)
-            holder.autoplayUri = if (autoplay && !item.isPack) uri else null
-            val isLive = !autoplay && item.id == liveItemId
-            holder.liveBadge.visibility = if (isLive) View.VISIBLE else View.GONE
-
-            if (isLive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                holder.imageView.dispose()
-                stopAnimation(holder.imageView)
-                bindLive(holder, uri, item.id)
-            } else {
-                holder.imageView.dispose()
-                stopAnimation(holder.imageView)
-                holder.imageView.load(uri, GifImageLoader.get(context)) {
-                    placeholder(R.drawable.ic_gif_placeholder)
-                    precision(Precision.INEXACT)
-                }
-                if (holder.itemView.isAttachedToWindow) startAutoplay(holder)
-            }
-
-            holder.itemView.setOnClickListener { onClick(item) }
-            holder.itemView.setOnLongClickListener {
-                // a pack tile only opens, its cover is not previewed live; with autoplay every tile already plays
-                if (item.isPack || autoplay) return@setOnLongClickListener false
-                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                val oldLiveId = liveItemId
-                liveItemId = if (liveItemId == item.id) null else item.id
-                val oldPos = items.indexOfFirst { it.id == oldLiveId }
-                val newPos = items.indexOfFirst { it.id == liveItemId }
-                if (oldPos != -1) notifyItemChanged(oldPos)
-                if (newPos != -1 && newPos != oldPos) notifyItemChanged(newPos)
-                true
-            }
-        }
-
-        private fun bindLive(holder: VH, uri: Uri, itemId: String) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-            liveJob?.cancel()
-            liveJob = scope.launch(Dispatchers.IO) {
-                val drawable = try {
-                    val source = ImageDecoder.createSource(context.contentResolver, uri)
-                    ImageDecoder.decodeDrawable(source)
-                } catch (_: Exception) {
-                    null
-                }
-                withContext(Dispatchers.Main) {
-                    if (liveItemId == itemId && holder.bindingAdapterPosition != RecyclerView.NO_POSITION) {
-                        holder.imageView.dispose()
-                        if (drawable is AnimatedImageDrawable) {
-                            holder.imageView.setImageDrawable(drawable)
-                            drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                            drawable.start()
-                        } else if (drawable != null) {
-                            holder.imageView.setImageDrawable(drawable)
-                        }
-                    }
-                }
-            }
-        }
-
-        override fun getItemCount(): Int = items.size
+        override fun onBindViewHolder(holder: Tile, position: Int) = holder.bind(gifs[position])
+        override fun onViewAttachedToWindow(holder: Tile) = holder.play()
+        override fun onViewDetachedFromWindow(holder: Tile) = holder.stop()
+        override fun onViewRecycled(holder: Tile) = holder.clear()
     }
 
-    companion object {
-        private const val TAG = "GifPickerView"
-        private const val KIND_RECENT = -1
-        private const val PAGE_SIZE = 24
-        private const val MAX_QUERY_CODE_POINTS = 80
-        private const val THUMB_AUTHORITY = "com.leanbitlab.leantype.gif.thumbs"
+    /** Only the pictures on screen move, the others cost nothing. */
+    private inner class Tile(private val image: ImageView) : RecyclerView.ViewHolder(image) {
+        private var gif: Gif? = null
+        private var job: Job? = null
+
+        fun bind(new: Gif) {
+            clear()
+            gif = new
+            val ratio = (new.width.toFloat() / new.height).coerceIn(0.5f, 2.2f)
+            val row = list?.layoutManager is LinearLayoutManager
+            val size = if (row) RecyclerView.LayoutParams((98.dp * ratio).toInt(), 98.dp) else {
+                val manager = list?.layoutManager as? StaggeredGridLayoutManager
+                val width = ((list?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - 10.dp) / (manager?.spanCount ?: 3)
+                StaggeredGridLayoutManager.LayoutParams(MATCH, ((width - 6.dp) / ratio).toInt())
+            }
+            image.layoutParams = size.apply { setMargins(3.dp, 3.dp, 3.dp, 3.dp) }
+            image.contentDescription = new.title
+            image.onTap { send(new, image) }
+            if (image.isAttachedToWindow) play()
+        }
+
+        fun play() {
+            val shown = gif ?: return
+            (image.drawable as? AnimatedImageDrawable)?.let { return it.start() }
+            if (image.drawable != null || job?.isActive == true) return
+            job = scope.launch {
+                val picture = try {
+                    val file = Klipy.file(context, shown.preview)
+                    withContext(Dispatchers.IO) { ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return@launch // the tile stays empty
+                }
+                show(picture)
+            }
+        }
+
+        private fun show(picture: Drawable) {
+            image.setImageDrawable(picture)
+            image.setBackgroundColor(Color.TRANSPARENT)
+            (picture as? AnimatedImageDrawable)?.start()
+            val duration = Settings.getAnimationDuration(120)
+            if (duration > 0L) picture.alpha = 0
+            if (duration > 0L) android.animation.ObjectAnimator.ofInt(picture, "alpha", 0, 255).setDuration(duration).start()
+        }
+
+        fun stop() {
+            job?.cancel()
+            (image.drawable as? AnimatedImageDrawable)?.stop()
+        }
+
+        fun clear() {
+            stop()
+            gif = null
+            image.setImageDrawable(null)
+            image.setBackgroundColor(colors.get(ColorType.KEY_BACKGROUND))
+        }
+    }
+
+    // ---- looks ----
+
+    private fun label(text: String, size: Float, color: Int) = TextView(context).apply {
+        this.text = text
+        textSize = size
+        setTextColor(color)
+        Settings.getInstance().customTypeface?.let { typeface = it }
+    }
+
+    private fun icon(picture: Int, description: Int, action: () -> Unit) = ImageView(context).apply {
+        setImageResource(picture)
+        setColorFilter(ink)
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        setPadding(9.dp, 9.dp, 9.dp, 9.dp)
+        contentDescription = context.getString(description)
+        background = pressable(pill(Color.TRANSPARENT))
+        onTap(action)
+    }
+
+    private fun View.onTap(action: () -> Unit) {
+        isHapticFeedbackEnabled = false
+        isSoundEffectsEnabled = false
+        setOnClickListener {
+            AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, it, HapticEvent.KEY_PRESS)
+            action()
+        }
+    }
+
+    private fun pill(color: Int) = GradientDrawable().apply {
+        cornerRadius = 100f.dp
+        setColor(color)
+    }
+
+    private fun pressable(shape: GradientDrawable) =
+        RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(ink, 0x30)), shape, pill(Color.WHITE))
+
+    private val Int.dp get() = dpToPx(resources)
+    private val Float.dp get() = this * resources.displayMetrics.density
+
+    private companion object {
+        const val MATCH = LayoutParams.MATCH_PARENT
+        const val WRAP = LayoutParams.WRAP_CONTENT
+        const val MAX_QUERY = 60
+        const val TYPING_PAUSE = 650L // each search counts against the hour's limit
     }
 }

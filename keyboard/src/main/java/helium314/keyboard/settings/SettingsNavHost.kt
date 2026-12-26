@@ -250,7 +250,6 @@ object SettingsDestination {
     const val OCR = "ocr"
     const val Sound = "sound"
     const val AppQuirks = "app_quirks"
-    const val Gif = "gif"
     const val Cjk = "cjk"
 
     private val navChannel = Channel<String>(Channel.BUFFERED)

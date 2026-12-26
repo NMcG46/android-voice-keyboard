@@ -20,8 +20,10 @@ import android.widget.FrameLayout
 import android.view.ContextThemeWrapper
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
-import com.leanbitlab.leantype.gif.GifItem
 import helium314.keyboard.latin.database.ClipboardDao
+import helium314.keyboard.latin.gif.Gif
+import helium314.keyboard.latin.gif.GifFile
+import helium314.keyboard.latin.gif.GifKind
 import helium314.keyboard.latin.gif.GifRecentManager
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.ExecutorUtils
@@ -201,7 +203,7 @@ class ClipboardPrivacyTest {
     // -------- GIF recents --------
 
     @Test fun `incognito mode adds no recent GIFs and keeps the others`() {
-        fun gif(id: String) = GifItem(id, "p", 0, "content://x/$id", 1, 1, false)
+        fun gif(id: String) = Gif(id, GifKind.GIF, id, listOf(GifFile("https://x/$id", "gif", 1, 1, 1)))
         fun incognito(on: Boolean) {
             context.prefs().edit { putBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, on) }
             reloadSettings()
