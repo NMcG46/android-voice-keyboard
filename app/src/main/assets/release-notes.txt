@@ -1,4 +1,5 @@
 1.32
+Size: 22.8 MB
 - A crisp new key click. It's made from real keyboard and wood recordings, and it's short and bright, so you hear it right away. The warm wood sound is still there under Sound and vibration.
 - Make clicks instant: your phone plays the click in several ways, listens with its microphone, and keeps the fastest one. Find it in Hold to Talk under Help, "Make key clicks instant". Nothing is saved or sent.
 - Prefer to judge by ear? The same page has big test keys for each way.
