@@ -1,82 +1,59 @@
 package com.kafkasl.phonewhisper
 
-import android.Manifest
-import android.app.AlertDialog
+import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.content.res.ColorStateList
-import android.net.Uri
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.os.Build
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Bundle
-import android.provider.Settings
-import android.text.InputFilter
-import android.text.InputType
 import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsetsController
 import android.view.inputmethod.InputMethodManager
-import android.widget.*
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.materialswitch.MaterialSwitch
-import com.google.android.material.progressindicator.LinearProgressIndicator
-import com.google.android.material.radiobutton.MaterialRadioButton
+import com.kafkasl.phonewhisper.Look.Icon
+import com.kafkasl.phonewhisper.Parts.Companion.MATCH
+import com.kafkasl.phonewhisper.Parts.Companion.WRAP
+import com.kafkasl.phonewhisper.Parts.Companion.add
+import com.kafkasl.phonewhisper.Parts.Kind
 import helium314.keyboard.latin.utils.UncachedInputMethodManagerUtils
 import helium314.keyboard.settings.SettingsActivity
 import java.io.File
 import kotlin.concurrent.thread
 
+/** The app itself: a home with one tile for each part, and a page behind each tile. */
 class MainActivity : AppCompatActivity() {
+    enum class Page(val title: String) {
+        HOME("Hold to Talk"), BUBBLE("Bubble"), VOICE("Voice"), WORDS("Your words"), MESSAGES("Messages"),
+        RECENT("Recent dictations"), LOOK("Theme"), HELP("Help"), BLOCKED("Blocked apps"), ABOUT("About"), BUG("Report a bug"), CREDITS("Credits"), SPEECH("Speech")
+    }
 
-    private lateinit var statusTitle: TextView
-    private lateinit var statusSubtitle: TextView
-    private lateinit var shortcutsContainer: LinearLayout
-    private lateinit var recoverySub: TextView
-    private lateinit var recoveryBadge: TextView
-    private lateinit var cloudSwitch: MaterialSwitch
-    private lateinit var cloudSub: TextView
-    private lateinit var cloudContainer: LinearLayout
-    private lateinit var localContainer: LinearLayout
-    private lateinit var providerSub: TextView
-    private lateinit var sttKeyTitle: TextView
-    private lateinit var sttKeySub: TextView
-    private lateinit var streamModelSub: TextView
-    private lateinit var retryModelSub: TextView
-    private lateinit var cleanupUrlSub: TextView
-    private lateinit var cleanupModelSub: TextView
-    private lateinit var cleanupKeySub: TextView
-    private lateinit var promptRowSub: TextView
-
-    private lateinit var keyboardSub: TextView
-    private lateinit var wordsSub: TextView
-    private lateinit var triggerSub: TextView
-    private lateinit var soundSub: TextView
-    private lateinit var backupSub: TextView
-    private lateinit var styleSub: TextView
-    private lateinit var limitSub: TextView
-    private lateinit var blockedSub: TextView
-    private lateinit var updateSub: TextView
-    private lateinit var learnedSub: TextView
-    private lateinit var updateBanner: UpdateBanner
-
-    private val modelRows = mutableMapOf<String, ModelRowViews>()
-
-    private data class ModelRowViews(
-        val radio: MaterialRadioButton,
-        val progress: LinearProgressIndicator,
-        val subtitle: TextView,
-        val dlBtn: MaterialButton
-    )
+    private lateinit var stage: FrameLayout
+    private val parts by lazy { Parts(this) }
+    private var page = Page.HOME
+    /** Brings what the page in view says up to date. */
+    private val refreshers = mutableListOf<() -> Unit>()
+    private val goBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = show(when (page) {
+            Page.BLOCKED -> Page.BUBBLE
+            Page.BUG, Page.CREDITS -> Page.ABOUT
+            else -> Page.HOME
+        }, forward = false)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Look.apply(this)
         super.onCreate(savedInstanceState)
+        Look.follow(this)
         Smooth.screen(this)
         if (!SetupActivity.isDone(this)) {
             startActivity(Intent(this, SetupActivity::class.java)
@@ -84,324 +61,35 @@ class MainActivity : AppCompatActivity() {
             finish()
             return
         }
+        stage = FrameLayout(this).apply { fitsSystemWindows = true }
+        setContentView(stage)
+        paint()
+        onBackPressedDispatcher.addCallback(this, goBack)
+        page = savedInstanceState?.getString(STATE_PAGE)?.let { name -> Page.entries.firstOrNull { it.name == name } } ?: Page.HOME
+        goBack.isEnabled = page != Page.HOME
+        redraw()
+        val last = prefs().getInt(KEY_LAST_VERSION, 0)
+        prefs().edit().putInt(KEY_LAST_VERSION, BuildConfig.VERSION_CODE).apply()
+        if (last in 1 until BuildConfig.VERSION_CODE) stage.postDelayed({ if (!isDestroyed) say("Updated to version ${BuildConfig.VERSION_NAME}") }, 600L)
+    }
 
-        val root = vertical(0, 0)
-
-        val top = hero()
-        root.addView(top)
-        updateBanner = UpdateBanner(this)
-        root.addView(updateBanner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LP_WRAP).apply {
-            setMargins(dp(16), 0, dp(16), dp(12))
-        })
-
-        root.addView(sectionHeader("Keyboard"))
-        val keyboardRow = settingsRow("Hold to Talk keyboard", "") {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
-        keyboardSub = keyboardRow.findViewWithTag("subtitle")
-        root.addView(keyboardRow)
-
-        root.addView(sectionHeader("Talking"))
-        shortcutsContainer = vertical(0)
-        root.addView(shortcutsContainer)
-        val triggerRow = settingsRow("How the bubble works", "") { promptTrigger() }
-        triggerSub = triggerRow.findViewWithTag("subtitle")
-        root.addView(triggerRow)
-        root.addView(switchRow("Live words in the box", "See your words in the message as you talk, then cleaned up",
-            DictationPrefs.liveTyping(prefs())) { on ->
-            prefs().edit().putBoolean(DictationPrefs.KEY_LIVE_TYPING, on).apply()
-        })
-        val soundRow = settingsRow("Start sound", "") { promptStartSound() }
-        soundSub = soundRow.findViewWithTag("subtitle")
-        root.addView(soundRow)
-        root.addView(switchRow("Keep the bubble on screen", "Off: it shows only while a keyboard is open",
-            DictationPrefs.alwaysShow(prefs())) { on ->
-            prefs().edit().putBoolean(DictationPrefs.KEY_ALWAYS_SHOW, on).apply()
-            WhisperAccessibilityService.instance?.refreshBubble()
-        })
-        root.addView(switchRow("Focus on my voice", "Turns down people talking further away",
-            DictationPrefs.focusVoice(prefs())) { on ->
-            prefs().edit().putBoolean(DictationPrefs.KEY_FOCUS_VOICE, on).apply()
-        })
-        root.addView(switchRow("Use the chat for context", "Sends the messages on screen to Google to get unclear words right",
-            DictationPrefs.readChat(prefs()), ::setReadChat))
-        root.addView(settingsRow("Talk without a keyboard",
-            "Add a button to the panel you swipe down from the top. With no text box, your words are copied.") {
-            if (!TalkTile.offer(this)) {
-                AlertDialog.Builder(this).setTitle("Add the Hold to Talk button")
-                    .setMessage("Swipe down twice from the top of your screen, tap the pencil, and drag Hold to Talk into the panel.")
-                    .setPositiveButton("OK", null).show()
-            }
-        })
-        val backupRow = settingsRow("On-phone backup", "") { offerBackup() }
-        backupSub = backupRow.findViewWithTag("subtitle")
-        root.addView(backupRow)
-        root.addView(sectionHeader("Your words"))
-        wordsSub = addTextRow(root, "Words to recognize", DictationPrefs.KEY_WORDS,
-            "One per line, such as a name or business term.\nAdd mishearings after an equals sign:\nName = misheard one, misheard two")
-        val learnedRow = settingsRow("Learned from you", "") { showLearned() }
-        learnedSub = learnedRow.findViewWithTag("subtitle")
-        root.addView(learnedRow)
-        styleSub = addTextRow(root, "Writing style", DictationPrefs.KEY_STYLE,
-            "How you write, such as: short, friendly sentences, no emoji")
-        root.addView(sectionHeader("Limits"))
-        val limitRow = settingsRow("Longest dictation", "") {
-            promptTextSetting("Longest dictation, in seconds (10 to 600)", "120",
-                DictationPrefs.maxSeconds(prefs()).toString(), DictationPrefs.KEY_MAX_SECONDS, "120")
-        }
-        limitSub = limitRow.findViewWithTag("subtitle")
-        root.addView(limitRow)
-        val blockedRow = settingsRow("Blocked apps", "") { promptBlockedApps() }
-        blockedSub = blockedRow.findViewWithTag("subtitle")
-        root.addView(blockedRow)
-
-        root.addView(sectionHeader("App updates"))
-        val updateRow = settingsRow("Version ${BuildConfig.VERSION_NAME}", "") { onUpdateRow() }
-        updateSub = updateRow.findViewWithTag("subtitle")
-        root.addView(updateRow)
-
-        root.addView(sectionHeader("Help"))
-        root.addView(settingsRow("Not working?", "Find out what's wrong and copy a report to send") { runSelfCheck() })
-        root.addView(settingsRow("Setup guide", "Go through each step again, with buttons to the right screens") {
-            openSetup(SetupActivity.Step.WELCOME)
-        })
-        root.addView(settingsRow("Practice", "Try the bubble in a test box") { openSetup(SetupActivity.Step.TRY) })
-        root.addView(settingsRow("Bubble keeps disappearing?", "Tap here, then Battery, then Unrestricted") {
-            SetupLinks.open(this, SetupLinks.appInfo(this))
-        })
-
-        val advanced = vertical(0).apply { visibility = View.GONE }
-        root.addView(settingsRow("Recent dictations", "Your last 10, to copy again or turn back into text") { showSavedRecordingsDialog() })
-        root.addView(settingsRow("Advanced", "Speech service and cleanup. You don't need these.") {
-            advanced.visibility = if (advanced.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        })
-        root.addView(advanced)
-
-        // --- Recovery Section ---
-        advanced.addView(sectionHeader("Recovery"))
-        recoveryBadge = TextView(this).apply {
-            text = "Review"
-            textSize = 13f
-            typeface = Look.strong(context)
-            setTextColor(attrColor(com.google.android.material.R.attr.colorPrimary))
-        }
-        val recoveryRow = settingsRow("Saved recordings", "Checking...", recoveryBadge) {
-            showSavedRecordingsDialog()
-        }
-        recoverySub = recoveryRow.findViewWithTag("subtitle")
-        advanced.addView(recoveryRow)
-
-        // --- Transcription Section ---
-        advanced.addView(sectionHeader("Speech to text"))
-
-        val isCloud = !prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)
-        cloudSwitch = Look.switch(this).apply {
-            isChecked = isCloud
-            isClickable = false
-        }
-        val cloudRow = settingsRow(
-            "Use Google Gemini or another online service",
-            "Shows your words live as you talk",
-            cloudSwitch
-        ) {
-            val newCloud = !cloudSwitch.isChecked
-            prefs().edit().putBoolean(AppPrefs.KEY_USE_LOCAL, !newCloud).apply()
-            cloudSwitch.isChecked = newCloud
-            if (!newCloud) WhisperAccessibilityService.instance?.reloadModel()
-            refresh()
-        }
-        cloudSub = cloudRow.findViewWithTag("subtitle")
-        advanced.addView(cloudRow)
-
-        // Cloud settings group
-        cloudContainer = vertical(0)
-        val providerRow = settingsRow("Online service", "ElevenLabs Scribe v3 Live") {
-            val next = if (AppPrefs.isElevenLabs(prefs())) AppPrefs.PROVIDER_GEMINI else AppPrefs.PROVIDER_ELEVENLABS
-            prefs().edit().putString(AppPrefs.KEY_STT_PROVIDER, next).apply()
-            refresh()
-        }
-        providerSub = providerRow.findViewWithTag("subtitle")
-        cloudContainer.addView(providerRow)
-
-        val keyRow = settingsRow("ElevenLabs API key", "Tap to set") {
-            val isEl = AppPrefs.isElevenLabs(prefs())
-            promptTextSetting(
-                title = if (isEl) "ElevenLabs API key" else "Gemini API key",
-                hint = if (isEl) "sk_..." else "AIza...",
-                current = AppPrefs.activeSttApiKey(prefs()),
-                prefKey = if (isEl) AppPrefs.KEY_ELEVENLABS_API_KEY else AppPrefs.KEY_GEMINI_API_KEY
-            )
-        }
-        sttKeyTitle = (keyRow.getChildAt(0) as LinearLayout).getChildAt(0) as TextView
-        sttKeySub = keyRow.findViewWithTag("subtitle")
-        cloudContainer.addView(keyRow)
-
-        val streamRow = settingsRow("Streaming model", AppPrefs.DEFAULT_ELEVENLABS_STREAM_MODEL) {
-            val isEl = AppPrefs.isElevenLabs(prefs())
-            promptTextSetting(
-                title = "Streaming model",
-                hint = if (isEl) AppPrefs.DEFAULT_ELEVENLABS_STREAM_MODEL else AppPrefs.DEFAULT_STREAMING_MODEL,
-                current = if (isEl) AppPrefs.elevenLabsStreamModel(prefs()) else AppPrefs.streamingModel(prefs()),
-                prefKey = if (isEl) AppPrefs.KEY_ELEVENLABS_STREAM_MODEL else AppPrefs.KEY_STREAMING_MODEL,
-                defaultVal = if (isEl) AppPrefs.DEFAULT_ELEVENLABS_STREAM_MODEL else AppPrefs.DEFAULT_STREAMING_MODEL
-            )
-        }
-        streamModelSub = streamRow.findViewWithTag("subtitle")
-        cloudContainer.addView(streamRow)
-
-        val retryRow = settingsRow("Offline retry model", AppPrefs.DEFAULT_ELEVENLABS_RETRY_MODEL) {
-            val isEl = AppPrefs.isElevenLabs(prefs())
-            promptTextSetting(
-                title = "Offline retry model",
-                hint = if (isEl) AppPrefs.DEFAULT_ELEVENLABS_RETRY_MODEL else AppPrefs.DEFAULT_RETRY_MODEL,
-                current = if (isEl) AppPrefs.elevenLabsRetryModel(prefs()) else AppPrefs.retryModel(prefs()),
-                prefKey = if (isEl) AppPrefs.KEY_ELEVENLABS_RETRY_MODEL else AppPrefs.KEY_RETRY_MODEL,
-                defaultVal = if (isEl) AppPrefs.DEFAULT_ELEVENLABS_RETRY_MODEL else AppPrefs.DEFAULT_RETRY_MODEL
-            )
-        }
-        retryModelSub = retryRow.findViewWithTag("subtitle")
-        cloudContainer.addView(retryRow)
-        advanced.addView(cloudContainer)
-
-        // Local models group (hidden when cloud streaming is enabled)
-        localContainer = vertical(0)
-        localContainer.addView(sectionHeader("On-phone models"))
-        for (m in MODEL_CATALOG) localContainer.addView(buildModelRow(m))
-        advanced.addView(localContainer)
-
-        // --- Cleanup Model Section (OpenAI-Compatible) ---
-        advanced.addView(sectionHeader("Cleanup"))
-
-        val cleanupModelRow = settingsRow("Model", AppPrefs.DEFAULT_CLEANUP_MODEL) {
-            promptTextSetting(
-                title = "Cleanup model",
-                hint = AppPrefs.DEFAULT_CLEANUP_MODEL,
-                current = AppPrefs.cleanupModel(prefs()),
-                prefKey = AppPrefs.KEY_CLEANUP_MODEL,
-                defaultVal = AppPrefs.DEFAULT_CLEANUP_MODEL
-            )
-        }
-        cleanupModelSub = cleanupModelRow.findViewWithTag("subtitle")
-        advanced.addView(cleanupModelRow)
-
-        val cleanupUrlRow = settingsRow("Base URL", AppPrefs.DEFAULT_CLEANUP_BASE_URL) {
-            promptTextSetting(
-                title = "OpenAI-compatible base URL",
-                hint = AppPrefs.DEFAULT_CLEANUP_BASE_URL,
-                current = AppPrefs.cleanupBaseUrl(prefs()),
-                prefKey = AppPrefs.KEY_CLEANUP_BASE_URL,
-                defaultVal = AppPrefs.DEFAULT_CLEANUP_BASE_URL
-            )
-        }
-        cleanupUrlSub = cleanupUrlRow.findViewWithTag("subtitle")
-        advanced.addView(cleanupUrlRow)
-
-        val cleanupKeyRow = settingsRow("Separate cleanup API key", "Using Gemini API key") {
-            promptTextSetting(
-                title = "Separate cleanup API key (optional)",
-                hint = "Leave blank to use Gemini API key",
-                current = prefs().getString(AppPrefs.KEY_CLEANUP_API_KEY, "") ?: "",
-                prefKey = AppPrefs.KEY_CLEANUP_API_KEY
-            )
-        }
-        cleanupKeySub = cleanupKeyRow.findViewWithTag("subtitle")
-        advanced.addView(cleanupKeyRow)
-
-        val promptRow = settingsRow("Cleanup prompt", PostProcessor.DEFAULT_PROMPT) {
-            promptCleanupInstructions()
-        }
-        promptRowSub = promptRow.findViewWithTag("subtitle")
-        promptRowSub.maxLines = 2
-        promptRowSub.ellipsize = TextUtils.TruncateAt.END
-        advanced.addView(promptRow)
-
-        cards(advanced)
-        cards(root, keep = setOf(top, updateBanner, advanced))
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(Look.BACKGROUND)
-            isVerticalScrollBarEnabled = false
-            addView(root)
-        })
-
-        refresh()
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_PAGE, page.name)
     }
 
     override fun onResume() {
         super.onResume()
         if (isFinishing) return
-        refresh()
-        Updater.onChange = { runOnUiThread { refreshUpdateRow() } }
+        Updater.onChange = { runOnUiThread(::refresh) }
+        PhoneBackup.onChange = { runOnUiThread(::refresh) }
         Updater.onScreenShown(this)
-        PhoneBackup.onChange = { runOnUiThread { refreshBackup() } }
+        Health.check(this) { refresh() }
+        refresh()
         if (intent.getBooleanExtra(PhoneBackup.EXTRA_OFFER, false)) {
             intent.removeExtra(PhoneBackup.EXTRA_OFFER)
             offerBackup()
         }
-    }
-
-    private fun refreshBackup() {
-        backupSub.text = when {
-            PhoneBackup.status.isNotEmpty() -> PhoneBackup.status
-            PhoneBackup.isReady(this) -> "Ready. Your phone takes over when Google's limit runs out or you're offline."
-            else -> "Tap to download, so you can still talk when Google's free limit runs out or you're offline"
-        }
-    }
-
-    private fun refreshLearned() {
-        val words = Learner.all(prefs())
-        learnedSub.text = when {
-            !Learner.isOn(prefs()) -> "Off"
-            words.isEmpty() -> "Fix a dictated name in a message, and it's remembered here"
-            else -> words.reversed().joinToString(", ") { it.word }
-        }
-    }
-
-    private fun showLearned() {
-        val on = Learner.isOn(prefs())
-        val words = Learner.all(prefs()).reversed()
-        val dialog = AlertDialog.Builder(this).setTitle(if (words.isEmpty()) "Learned from you" else "Tap a word to forget it")
-            .setPositiveButton("Done", null)
-            .setNeutralButton(if (on) "Stop learning" else "Start learning") { _, _ ->
-                prefs().edit().putBoolean(Learner.KEY_ON, !on).apply()
-                refreshLearned()
-            }
-        if (words.isEmpty()) {
-            dialog.setMessage("When you fix a dictated name or term before you send a message, the app remembers your spelling. " +
-                "The words stay on this phone, and go to Google only as spelling hints while you dictate.")
-        } else {
-            dialog.setItems(words.map { w ->
-                val heard = w.heard.keys.filterNot { it.equals(w.word, true) }
-                if (heard.isEmpty()) w.word else "${w.word}  (heard as ${heard.joinToString(", ")})"
-            }.toTypedArray()) { _, i ->
-                Learner.forget(prefs(), words[i].word)
-                refreshLearned()
-                if (words.size > 1) showLearned()
-            }
-        }
-        dialog.show()
-    }
-
-    private fun setReadChat(on: Boolean) {
-        if (!on) return prefs().edit().putBoolean(DictationPrefs.KEY_READ_CHAT, false).apply()
-        AlertDialog.Builder(this).setTitle("Send the chat along?")
-            .setMessage("Each time you dictate, the messages on your screen go to Google with your words, including what " +
-                "other people wrote. On the free plan, Google may use what it receives to improve its products, and people may review it.\n\n" +
-                "It helps with names and unclear words. It never runs in password boxes or apps you've blocked.")
-            .setPositiveButton("Turn on") { _, _ -> prefs().edit().putBoolean(DictationPrefs.KEY_READ_CHAT, true).apply() }
-            .setNegativeButton("Keep off") { _, _ -> recreate() }
-            .setOnCancelListener { recreate() }
-            .show()
-    }
-
-    private fun offerBackup() {
-        if (PhoneBackup.downloading || PhoneBackup.isReady(this)) return
-        AlertDialog.Builder(this).setTitle("Get the on-phone backup?")
-            .setMessage("It's a free, one-time ${PhoneBackup.MODEL.sizeMb} MB download for English, so Wi-Fi is best. " +
-                "When Google's free limit runs out or you're offline, your phone writes your words itself. " +
-                "They appear when you finish instead of live, and cleanup is simpler.\n\nKeep the app open until it's done.")
-            .setPositiveButton("Download") { _, _ -> PhoneBackup.download(this) }
-            .setNegativeButton("Not now", null)
-            .show()
     }
 
     override fun onPause() {
@@ -411,411 +99,626 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    private fun addTextRow(root: LinearLayout, title: String, key: String, hint: String): TextView {
-        val row = settingsRow(title, "") {
-            val input = EditText(this).apply {
-                this.hint = hint
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                minLines = 4
-                gravity = Gravity.TOP or Gravity.START
-                setText(prefs().getString(key, ""))
-                setPadding(dp(24), dp(12), dp(24), dp(12))
-            }
-            AlertDialog.Builder(this).setTitle(title).setView(input)
-                .setPositiveButton("Save") { _, _ ->
-                    prefs().edit().putString(key, input.text.toString().trim()).apply()
-                    refresh()
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-        root.addView(row)
-        return row.findViewWithTag("subtitle")
-    }
-
-    private fun switchRow(title: String, subtitle: String, on: Boolean, onChange: (Boolean) -> Unit): View {
-        val switch = Look.switch(this).apply { isChecked = on; isClickable = false }
-        return settingsRow(title, subtitle, switch) {
-            switch.isChecked = !switch.isChecked
-            onChange(switch.isChecked)
-        }
-    }
-
-    /** Back to the top right of the keyboard. */
-    private fun resetBubblePlace() {
-        WhisperAccessibilityService.instance?.resetSpot() ?: prefs().edit().remove(AppPrefs.KEY_OVERLAY_EDGE_LEFT)
-            .remove(AppPrefs.KEY_OVERLAY_Y).remove(AppPrefs.KEY_OVERLAY_KEYBOARD_OFFSET).apply()
-    }
-
-    private fun promptTrigger() {
-        val choices = DictationPrefs.Trigger.entries
-        AlertDialog.Builder(this).setTitle("How the bubble works")
-            .setSingleChoiceItems(choices.map { it.label }.toTypedArray(), DictationPrefs.trigger(prefs()).ordinal) { dialog, i ->
-                prefs().edit().putString(DictationPrefs.KEY_TRIGGER, choices[i].name).apply()
-                dialog.dismiss()
-                refresh()
-            }
-            .setNeutralButton("Reset its place") { _, _ -> resetBubblePlace() }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    /** Each choice plays as it's tapped, so the list doubles as a preview. */
-    private fun promptStartSound() {
-        val choices = StartSound.entries
-        AlertDialog.Builder(this).setTitle("Tap to hear each one")
-            .setSingleChoiceItems(choices.map { it.label }.toTypedArray(), DictationPrefs.startSound(prefs()).ordinal) { _, i ->
-                prefs().edit().putString(DictationPrefs.KEY_START_SOUND, choices[i].name).apply()
-                refresh()
-                if (choices[i] != StartSound.OFF && !StartTone.canPlay(this)) {
-                    Toast.makeText(this, "Turn your ringer and media volume up to hear it", Toast.LENGTH_SHORT).show()
-                }
-                thread { StartTone.playAndWait(applicationContext) }
-            }
-            .setPositiveButton("Done", null)
-            .show()
-    }
-
-    private fun runSelfCheck() {
-        val waiting = AlertDialog.Builder(this).setTitle("Checking...")
-            .setMessage("Say something out loud. This takes a few seconds.").show()
-        SelfCheck.run(applicationContext) { lines ->
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                waiting.dismiss()
-                AlertDialog.Builder(this)
-                    .setTitle(if (lines.all { it.ok }) "Everything checks out" else "Found a problem")
-                    .setMessage(lines.joinToString("\n\n") { "${if (it.ok) "✓" else "✗"} ${it.text}" } +
-                        "\n\nThe report has these results, recent errors and the app you were in. It never includes your key or your words.")
-                    .setPositiveButton("Copy report") { _, _ ->
-                        Diag.copyReport(this, lines)
-                        Toast.makeText(this, "Copied. Paste it to Claude.", Toast.LENGTH_LONG).show()
-                    }
-                    .setNegativeButton("Close", null)
-                    .show()
-            }
-        }
-    }
-
-    private fun promptBlockedApps() {
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(launcher, 0)
-            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
-            .distinctBy { it.first }
-            .sortedBy { it.second.lowercase() }
-        val blocked = DictationPrefs.blockedApps(prefs()).toMutableSet()
-        AlertDialog.Builder(this).setTitle("Never show the bubble in")
-            .setMultiChoiceItems(
-                apps.map { it.second }.toTypedArray(),
-                BooleanArray(apps.size) { apps[it].first in blocked }
-            ) { _, i, on -> if (on) blocked.add(apps[i].first) else blocked.remove(apps[i].first) }
-            .setPositiveButton("Save") { _, _ ->
-                prefs().edit().putStringSet(DictationPrefs.KEY_BLOCKED_APPS, blocked).apply()
-                refresh()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun onUpdateRow() = Updater.installNow(this)
-
-    private fun refreshUpdateRow() {
-        updateBanner.refresh()
-        updateSub.text = if (!packageManager.canRequestPackageInstalls()) "Tap to allow this app to update itself"
-            else Updater.state.text
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
     }
 
-    private fun openSetup(step: SetupActivity.Step) =
-        startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_STEP, step.name))
+    // --- Moving between pages, and between light and dark ---
 
-    /** The first setup step still in the way of dictating, or null when everything is ready. */
-    private fun missingStep(): SetupActivity.Step? = when {
-        !hasPerm(Manifest.permission.RECORD_AUDIO) -> SetupActivity.Step.MICROPHONE
-        WhisperAccessibilityService.instance == null -> SetupActivity.Step.BUBBLE
-        !prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false) && !AppPrefs.isElevenLabs(prefs()) &&
-            AppPrefs.geminiApiKey(prefs()).isBlank() -> SetupActivity.Step.KEY
-        else -> null
+    private fun show(to: Page, forward: Boolean = true) {
+        val old = stage.getChildAt(0)
+        page = to
+        goBack.isEnabled = to != Page.HOME
+        val new = draw()
+        stage.addView(new)
+        currentFocus?.clearFocus()
+        if (!ValueAnimator.areAnimatorsEnabled()) { stage.removeView(old); return }
+        // The new page comes in from the side it belongs to while the old one makes room.
+        val way = if (forward) 1 else -1
+        new.translationX = way * stage.width * 0.22f
+        new.alpha = 0f
+        new.animate().translationX(0f).alpha(1f).setDuration(PAGE_MS).setInterpolator(Look.EASE).withLayer().start()
+        old.animate().translationX(-way * stage.width * 0.1f).alpha(0f).setDuration(PAGE_MS / 2).setInterpolator(Look.EASE).withLayer()
+            .withEndAction { stage.removeView(old) }.start()
     }
 
-    // --- Shortcuts Rows & Editor ---
+    private fun redraw() {
+        val at = (stage.getChildAt(0) as? ScrollView)?.scrollY ?: 0
+        stage.removeAllViews()
+        val new = draw()
+        stage.addView(new)
+        if (at > 0) new.post { new.scrollTo(0, at) }
+    }
 
-    private fun refreshShortcuts() {
-        shortcutsContainer.removeAllViews()
-        val presets = listOf(ShortcutStore.defaultPreset(prefs()))
-        val primary = attrColor(com.google.android.material.R.attr.colorPrimary)
-        val muted = attrColor(android.R.attr.textColorSecondary)
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::stage.isInitialized && Look.follow(this)) fadeTo { paint(); redraw() }
+    }
 
-        for (preset in presets) {
-            val badgeView = TextView(this).apply {
-                text = if (preset.enabled) preset.badge else "OFF"
-                textSize = 11.5f
-                typeface = Look.strong(context)
-                setTextColor(if (preset.enabled) primary else muted)
-                setPadding(dp(10), dp(4), dp(10), dp(4))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(99).toFloat()
-                    setColor(if (preset.enabled) (primary and 0x00FFFFFF) or 0x22000000 else 0x16808080)
-                }
-            }
-            val sub = if (preset.enabled) {
-                preset.summary()
-            } else {
-                "Off · Tap to enable"
-            }
-            shortcutsContainer.addView(
-                settingsRow(preset.slotLabel, sub, badgeView) {
-                    showPresetEditorDialog(preset)
-                }
-            )
+    /** Fades from how the screen looks now to how it looks after [change]. */
+    private fun fadeTo(change: () -> Unit) {
+        val root = window.decorView as FrameLayout
+        if (root.width == 0 || !ValueAnimator.areAnimatorsEnabled()) return change()
+        val before = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(before))
+        change()
+        val cover = ImageView(this).apply { setImageBitmap(before) }
+        root.addView(cover, FrameLayout.LayoutParams(MATCH, MATCH))
+        cover.animate().alpha(0f).setDuration(PAGE_MS).withLayer().withEndAction { root.removeView(cover) }.start()
+    }
+
+    private fun paint() {
+        window.decorView.setBackgroundColor(Look.BACKGROUND)
+        stage.setBackgroundColor(Look.BACKGROUND)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Look.BACKGROUND
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Look.BACKGROUND
+        val bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (Look.dark) 0 else bars, bars)
+    }
+
+    private fun refresh() = refreshers.toList().forEach { it() }
+
+    /** Text that is asked for again on each refresh. */
+    private fun live(view: LinearLayout, text: () -> String): LinearLayout {
+        val sub = view.findViewWithTag<TextView>(Parts.SUBTITLE)
+        val set = { val now = text(); if (sub.text.toString() != now) sub.text = now; sub.visibility = if (now.isEmpty()) View.GONE else View.VISIBLE }
+        set()
+        refreshers += set
+        return view
+    }
+
+    private fun row(icon: Icon?, title: String, text: () -> String, onClick: () -> Unit) = live(parts.row(icon, title, " ", null, onClick), text)
+    private fun switch(icon: Icon, title: String, text: String, key: String, on: Boolean, then: () -> Unit = {}) =
+        parts.switchRow(icon, title, text, on) { prefs().edit().putBoolean(key, it).apply(); then() }
+
+    private fun draw(): ScrollView {
+        refreshers.clear()
+        val column = parts.column(16, 14)
+        if (page != Page.HOME) column.add(parts.header(page.title) { goBack.handleOnBackPressed() })
+        when (page) {
+            Page.HOME -> home(column)
+            Page.BUBBLE -> bubble(column)
+            Page.VOICE -> voice(column)
+            Page.WORDS -> words(column)
+            Page.MESSAGES -> messages(column)
+            Page.RECENT -> recent(column)
+            Page.LOOK -> appearance(column)
+            Page.HELP -> help(column)
+            Page.BLOCKED -> blocked(column)
+            Page.SPEECH -> speech(column)
+            Page.ABOUT -> about(column)
+            Page.BUG -> bug(column)
+            Page.CREDITS -> credits(column)
+        }
+        return ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isFillViewport = true
+            clipToPadding = false
+            addView(column)
         }
     }
 
-    private fun showPresetEditorDialog(preset: ShortcutPreset) {
-        val body = vertical(dp(24), dp(8))
+    // --- Home ---
 
-        val enabledSwitch = Look.switch(this).apply { isChecked = preset.enabled }
-        if (!preset.isDefault) {
-            body.addView(dialogToggleRow("Show in long-press menu", "Display this circle in the radial arc", enabledSwitch))
+    private fun home(column: LinearLayout) {
+        column.add(strip(), 4)
+        column.add(UpdateBanner(this).also { banner -> refreshers += { banner.refresh() } }, 10)
+        fun count(n: Int, one: String, none: String) = if (n == 0) none else "$n $one${if (n == 1) "" else "s"}"
+        val tiles = listOf(
+            tile(Icon.KEYBOARD, "Keyboard", ::keyboardShort) { startActivity(Intent(this, SettingsActivity::class.java)) },
+            tile(Icon.BUBBLE, "Bubble", { if (DictationPrefs.alwaysShow(prefs())) "Always on" else "With keyboard" }) { show(Page.BUBBLE) },
+            tile(Icon.MIC, "Voice", { DictationPrefs.startSound(prefs()).label }) { show(Page.VOICE) },
+            tile(Icon.BOOK, "Your words", { count(DictationPrefs.words(prefs()).size, "word", "Add names") }) { show(Page.WORDS) },
+            tile(Icon.CHAT, "Messages", { ShortcutStore.defaultPreset(prefs()).languageDisplayName() }) { show(Page.MESSAGES) },
+            tile(Icon.CLOCK, "Recent", { count(RecordingStore.listClips(this).size, "message", "None yet") }) { show(Page.RECENT) },
+            tile(Icon.PHONE, "Backup", ::backupShort) { offerBackup() },
+            tile(Icon.TEXT, "Speech", ::speechShort) { show(Page.SPEECH) },
+            tile(Icon.MOON, "Theme", { when (Look.mode(this)) { Look.Mode.AUTO -> "Automatic"; else -> Look.mode(this).label } }) { show(Page.LOOK) },
+            tile(Icon.HELP, "Help", { "Check and fix" }) { show(Page.HELP) },
+        )
+        for ((i, pair) in tiles.chunked(2).withIndex()) {
+            column.add(LinearLayout(this).apply {
+                pair.forEachIndexed { n, tile ->
+                    addView(tile, LinearLayout.LayoutParams(0, parts.dp(64), 1f).apply { if (n > 0) marginStart = parts.dp(10) })
+                }
+            }, if (i == 0) 14 else 10)
         }
+        column.addView(tile(Icon.INFO, "About", { "Version ${BuildConfig.VERSION_NAME}, what's new, report a bug" }) { show(Page.ABOUT) },
+            LinearLayout.LayoutParams(MATCH, parts.dp(64)).apply { topMargin = parts.dp(10) })
+    }
 
-        body.addView(fieldLabel("Circle badge (2 to 4 letters)"))
-        val badgeInput = EditText(this).apply {
-            setText(preset.badge)
-            hint = "ES"
-            filters = arrayOf(InputFilter.LengthFilter(4), InputFilter.AllCaps())
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+    private fun speechShort() = when {
+        prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false) -> "On this phone"
+        AppPrefs.isElevenLabs(prefs()) -> "ElevenLabs"
+        else -> "Google Gemini"
+    }
+
+    private fun keyboardShort(): String {
+        val keyboards = getSystemService(InputMethodManager::class.java)
+        return when {
+            !UncachedInputMethodManagerUtils.isThisImeEnabled(this, keyboards) -> "Turn it on"
+            !UncachedInputMethodManagerUtils.isThisImeCurrent(this, keyboards) -> "On, not in use"
+            else -> "In use"
         }
-        body.addView(badgeInput)
+    }
 
-        body.addView(fieldLabel("Display name"))
-        val nameInput = EditText(this).apply {
-            setText(preset.name)
-            hint = "Spanish"
-            filters = arrayOf(InputFilter.LengthFilter(24))
-        }
-        body.addView(nameInput)
+    private fun tile(icon: Icon, title: String, text: () -> String, onClick: () -> Unit) =
+        live(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(parts.dp(13), 0, parts.dp(14), 0)
+            parts.pressable(this, 32f, Look.CARD, onClick)
+            addView(Look.tile(context, icon).apply { background = Look.box(context, Look.TINT, 19f) },
+                LinearLayout.LayoutParams(parts.dp(38), parts.dp(38)).apply { marginEnd = parts.dp(10) })
+            addView(parts.column().apply {
+                addView(parts.text(title, 15f, Look.INK, strong = true).apply { maxLines = 1 })
+                addView(parts.text(" ", 12.5f).apply { tag = Parts.SUBTITLE; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }, text)
 
-        body.addView(fieldLabel("Language"))
-        val langGroup = RadioGroup(this)
-        val langIds = mutableMapOf<Int, String>()
-        for ((code, label) in ShortcutStore.SUPPORTED_LANGUAGES) {
-            val rb = RadioButton(this).apply {
-                id = View.generateViewId()
-                text = label
-                textSize = 15f
-                setPadding(dp(4), dp(6), dp(4), dp(6))
+    /** Whether it's working and up to date, at a glance. A tap fixes what isn't. */
+    private fun strip() = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(parts.dp(8), parts.dp(8), parts.dp(18), parts.dp(8))
+        parts.pressable(this, 40f, Look.CARD) { fix() }
+        addView(OrbView(context), LinearLayout.LayoutParams(parts.dp(72), parts.dp(72)).apply { marginEnd = parts.dp(4) })
+        val title = parts.text("", 18f, Look.INK, strong = true).apply { letterSpacing = -0.01f }
+        val detail = parts.text("", 13.5f)
+        addView(parts.column().apply { addView(title); addView(detail) }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val mark = View(context)
+        addView(mark, LinearLayout.LayoutParams(parts.dp(32), parts.dp(32)).apply { marginStart = parts.dp(8) })
+        var shown: Health.Now? = null
+        refreshers += {
+            val now = Health.now(this@MainActivity)
+            if (now != shown) {
+                shown = now
+                title.text = now.title
+                detail.text = now.detail
+                detail.setTextColor(if (now.good == false) Look.WARNING else Look.MUTED)
+                mark.visibility = if (now.good == null) View.INVISIBLE else View.VISIBLE
+                mark.background = Look.box(context, if (now.good == false) Look.WARNING_TINT else Look.TINT, 16f)
+                mark.foreground = Look.IconDrawable(if (now.good == false) Icon.ALERT else Icon.DONE, if (now.good == false) Look.WARNING else Look.ACCENT)
+                contentDescription = "${now.title}. ${now.detail}"
             }
-            langIds[rb.id] = code
-            langGroup.addView(rb)
-            if (code == preset.languageCode) langGroup.check(rb.id)
         }
-        body.addView(langGroup)
+        refreshers.last()()
+    }
 
-        val postSwitch = Look.switch(this).apply { isChecked = preset.postProcess }
-        body.addView(dialogToggleRow("Include post-processing", "Fix grammar, jargon, and self-corrections", postSwitch))
+    private fun fix() = when (Health.now(this).fix) {
+        Health.Fix.MICROPHONE -> openSetup(SetupActivity.Step.MICROPHONE)
+        Health.Fix.BUBBLE -> openSetup(SetupActivity.Step.BUBBLE)
+        Health.Fix.KEY -> if (AppPrefs.isElevenLabs(prefs())) show(Page.SPEECH) else openSetup(SetupActivity.Step.KEY)
+        Health.Fix.MODEL -> show(Page.SPEECH)
+        Health.Fix.UPDATE -> Updater.installNow(this)
+        Health.Fix.CHECK, Health.Fix.NONE -> {
+            Health.check(this, again = true) { refresh() }
+            Updater.check(this)
+            refresh()
+        }
+    }
 
+    private fun backupShort() = when {
+        PhoneBackup.downloading -> PhoneBackup.status.substringAfter(": ", "Working...")
+        PhoneBackup.isReady(this) -> "Ready"
+        PhoneBackup.status.isNotEmpty() -> "Try again"
+        else -> "Not set up"
+    }
 
-        AlertDialog.Builder(this)
-            .setTitle(preset.slotLabel)
-            .setView(ScrollView(this).apply { addView(body) })
-            .setPositiveButton("Save") { _, _ ->
-                val badge = badgeInput.text.toString().trim().uppercase().take(4).ifEmpty { preset.badge }
-                val name = nameInput.text.toString().trim().ifEmpty { preset.name }
-                val lang = langIds[langGroup.checkedRadioButtonId] ?: preset.languageCode
-                val updated = preset.copy(
-                    badge = badge,
-                    name = name,
-                    languageCode = lang,
-                    postProcess = postSwitch.isChecked,
-                    enabled = if (preset.isDefault) true else enabledSwitch.isChecked
-                )
-                val all = ShortcutStore.load(prefs()).map { if (it.id == updated.id) updated else it }
-                ShortcutStore.save(prefs(), all)
-                refresh()
-            }
-            .setNegativeButton("Cancel", null)
+    private fun offerBackup() {
+        val sheet = Sheet(this, "On-phone backup")
+        if (PhoneBackup.isReady(this)) {
+            sheet.text("Ready. Your phone writes your words itself when Google's free limit runs out or you're offline.").button("Done")
+        } else if (PhoneBackup.downloading) {
+            sheet.text("${PhoneBackup.status}\n\nKeep the app open until it's done.").button("OK")
+        } else {
+            if (PhoneBackup.status.isNotEmpty()) sheet.view(parts.note(PhoneBackup.status))
+            sheet.text("When Google's free limit runs out or you're offline, your phone can write your words itself. " +
+                "They appear when you finish instead of live, and cleanup is simpler.\n\n" +
+                "It's a free, one-time ${PhoneBackup.MODEL.sizeMb} MB download for English, so Wi-Fi is best. Keep the app open until it's done.")
+                .button("Not now", Kind.SOFT).button("Download") { PhoneBackup.download(this) }
+        }
+        sheet.show()
+    }
+
+    // --- Pages ---
+
+    private fun bubble(column: LinearLayout) {
+        column.add(parts.card(
+            row(Icon.BUBBLE, "How it works", { DictationPrefs.trigger(prefs()).label }) {
+                val all = DictationPrefs.Trigger.entries
+                Sheet(this, "How the bubble works").choices(all.map { it.label }, DictationPrefs.trigger(prefs()).ordinal) {
+                    save(DictationPrefs.KEY_TRIGGER, all[it].name)
+                }.show()
+            },
+            switch(Icon.KEYBOARD, "Keep it on screen", "Off: it shows only while a keyboard is open",
+                DictationPrefs.KEY_ALWAYS_SHOW, DictationPrefs.alwaysShow(prefs())) { WhisperAccessibilityService.instance?.refreshBubble() },
+            row(Icon.UPDATE, "Reset its place", { "Back to the top right of the keyboard" }) { resetBubblePlace(); say("Back in its place") },
+            row(Icon.PHONE, "Talk without a keyboard", { "Add a button to the panel you swipe down from the top. With no text box, your words are copied." }) {
+                if (!TalkTile.offer(this)) Sheet(this, "Add the Hold to Talk button")
+                    .text("Swipe down twice from the top of your screen, tap the pencil, and drag Hold to Talk into the panel.").button("OK").show()
+            },
+            row(Icon.BLOCK, "Blocked apps", {
+                val n = DictationPrefs.blockedApps(prefs()).size
+                if (n == 0) "None. Password boxes are always skipped." else "$n blocked"
+            }) { show(Page.BLOCKED) },
+            row(Icon.BATTERY, "It keeps disappearing?", { "Tap here, then Battery, then Unrestricted" }) { SetupLinks.open(this, SetupLinks.appInfo(this)) },
+        ), 14)
+    }
+
+    private fun voice(column: LinearLayout) {
+        column.add(parts.card(
+            row(Icon.SOUND, "Start sound", { "${DictationPrefs.startSound(prefs()).label}. Never plays on silent or vibrate." }) {
+                // Each choice plays as it's tapped, so the list doubles as a preview.
+                val all = StartSound.entries
+                Sheet(this, "Start sound").text("Tap to hear each one").choices(all.map { it.label }, DictationPrefs.startSound(prefs()).ordinal, stay = true) {
+                    save(DictationPrefs.KEY_START_SOUND, all[it].name)
+                    if (all[it] != StartSound.OFF && !StartTone.canPlay(this)) say("Turn your ringer and media volume up to hear it")
+                    thread { StartTone.playAndWait(applicationContext) }
+                }.button("Done").show()
+            },
+            switch(Icon.MIC, "Focus on my voice", "Turns down people talking further away",
+                DictationPrefs.KEY_FOCUS_VOICE, DictationPrefs.focusVoice(prefs())),
+            row(Icon.CLOCK, "Longest dictation", { "${DictationPrefs.maxSeconds(prefs())} seconds" }) {
+                edit("Longest dictation", "In seconds, from 10 to 600", DictationPrefs.KEY_MAX_SECONDS, DictationPrefs.maxSeconds(prefs()).toString(), "120", reset = "120")
+            },
+        ), 14)
+    }
+
+    private fun words(column: LinearLayout) {
+        column.add(parts.card(
+            row(Icon.BOOK, "Words to recognize", {
+                DictationPrefs.ownWords(prefs()).joinToString(", ") { it.canonical }.ifEmpty { "Add names and business terms" }
+            }) {
+                edit("Words to recognize", "One on each line, such as a name or business term. Add mishearings after an equals sign.",
+                    DictationPrefs.KEY_WORDS, prefs().getString(DictationPrefs.KEY_WORDS, "").orEmpty(), "Name = misheard one, misheard two", lines = 5)
+            },
+            row(Icon.PEN, "Writing style", { DictationPrefs.style(prefs()).ifEmpty { "Add a short note about how you write" } }) {
+                edit("Writing style", "How you write, for punctuation and capitals", DictationPrefs.KEY_STYLE,
+                    DictationPrefs.style(prefs()), "Short, friendly sentences, no emoji", lines = 3)
+            },
+        ), 14)
+        column.add(parts.label("Learned from you"), 4)
+        val learned = Learner.all(prefs()).reversed()
+        val rows = mutableListOf<View>(switch(Icon.LEARN, "Learn from my fixes",
+            "Fix a dictated name before you send, and it's spelled right next time. The words stay on this phone, and go to Google only as spelling hints.",
+            Learner.KEY_ON, Learner.isOn(prefs())))
+        for (w in learned) {
+            val heard = w.heard.keys.filterNot { it.equals(w.word, true) }
+            rows += parts.row(null, w.word, if (heard.isEmpty()) "" else "Heard as ${heard.joinToString(", ")}",
+                parts.button("Forget", Kind.SOFT, small = true) { Learner.forget(prefs(), w.word); fadeTo(::redraw) })
+        }
+        column.add(parts.card(*rows.toTypedArray()))
+    }
+
+    private fun messages(column: LinearLayout) {
+        column.add(parts.card(
+            switch(Icon.TEXT, "Live words in the box", "See your words in the message as you talk, then cleaned up",
+                DictationPrefs.KEY_LIVE_TYPING, DictationPrefs.liveTyping(prefs())),
+            row(Icon.PEN, "Language", { ShortcutStore.defaultPreset(prefs()).languageDisplayName() }) {
+                val all = ShortcutStore.SUPPORTED_LANGUAGES
+                Sheet(this, "Language").choices(all.map { it.second.substringBefore(" (") }, all.indexOfFirst { it.first == ShortcutStore.defaultPreset(prefs()).languageCode }) { i ->
+                    savePreset { it.copy(languageCode = all[i].first, badge = if (all[i].first == "auto") "AUTO" else all[i].first.uppercase(), name = all[i].second.substringBefore(" (")) }
+                }.show()
+            },
+            parts.switchRow(Icon.DONE, "Clean up my words", "Takes out ums and fixes punctuation and changes of mind", ShortcutStore.defaultPreset(prefs()).postProcess) { on ->
+                savePreset { it.copy(postProcess = on) }
+            },
+            parts.switchRow(Icon.CHAT, "Use the chat for context", "Sends the messages on screen to Google to get unclear words right",
+                DictationPrefs.readChat(prefs()), ::setReadChat),
+        ), 14)
+    }
+
+    private fun savePreset(change: (ShortcutPreset) -> ShortcutPreset) {
+        ShortcutStore.save(prefs(), ShortcutStore.load(prefs()).map { if (it.isDefault) change(it) else it })
+        refresh()
+    }
+
+    private fun setReadChat(on: Boolean) {
+        if (!on) return prefs().edit().putBoolean(DictationPrefs.KEY_READ_CHAT, false).apply()
+        Sheet(this, "Send the chat along?")
+            .text("Each time you dictate, the messages on your screen go to Google with your words, including what " +
+                "other people wrote. On the free plan, Google may use what it receives to improve its products, and people may review it.\n\n" +
+                "It helps with names and unclear words. It never runs in password boxes or apps you've blocked.")
+            .button("Keep off", Kind.SOFT)
+            .button("Turn on") { prefs().edit().putBoolean(DictationPrefs.KEY_READ_CHAT, true).apply() }
+            .onClose { if (!DictationPrefs.readChat(prefs())) redraw() }
             .show()
     }
 
-    private fun dialogToggleRow(title: String, sub: String, sw: MaterialSwitch): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, dp(10))
-        }
-        val txt = vertical(0).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LP_WRAP, 1f).apply { marginEnd = dp(12) }
-            addView(TextView(this@MainActivity).apply {
-                text = title
-                textSize = 16f
-                setTextColor(attrColor(android.R.attr.textColorPrimary))
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = sub
-                textSize = 13f
-                setTextColor(attrColor(android.R.attr.textColorSecondary))
-            })
-        }
-        row.addView(txt)
-        row.addView(sw)
-        row.setOnClickListener { sw.toggle() }
-        return row
-    }
-
-    private fun fieldLabel(label: String) = TextView(this).apply {
-        text = label
-        textSize = 12.5f
-        typeface = Look.strong(context)
-        setTextColor(attrColor(com.google.android.material.R.attr.colorPrimary))
-        setPadding(0, dp(12), 0, dp(2))
-    }
-
-    // --- Saved Recordings Recovery Dialog ---
-
-    private fun showSavedRecordingsDialog() {
+    private fun recent(column: LinearLayout) {
         RecordingStore.adoptStrays(filesDir)
         val clips = RecordingStore.listClips(this)
-        if (clips.isEmpty()) {
-            toast("No saved recordings")
-            return
-        }
-
-        val container = vertical(dp(20), dp(8))
-        var dialog: AlertDialog? = null
-
+        if (clips.isEmpty()) return column.add(parts.note("Nothing here yet. Your last 10 dictations show up here, to copy again."), 14)
         for (clip in clips) {
-            val item = vertical(0).apply {
-                setPadding(0, dp(10), 0, dp(10))
-            }
-            val meta = TextView(this).apply {
-                val st = when {
-                    clip.isFailed && clip.flagged -> "Failed · Flagged"
-                    clip.isFailed -> "Failed"
-                    clip.flagged -> "Flagged"
-                    else -> "Completed"
-                }
-                text = "$st · ${clip.presetBadge} · ${formatDuration(clip.durationSec)}"
-                textSize = 12.5f
-                typeface = Look.strong(context)
-                setTextColor(
-                    when {
-                        clip.isFailed -> 0xFFD93025.toInt()
-                        clip.flagged -> attrColor(com.google.android.material.R.attr.colorPrimary)
-                        else -> attrColor(android.R.attr.textColorSecondary)
-                    }
-                )
-            }
-            val previewStr = clip.finalText?.takeIf { it.isNotBlank() }
-                ?: clip.partialText.takeIf { it.isNotBlank() }?.let { "Partial: $it" }
-                ?: "Audio saved (${formatDuration(clip.durationSec)})"
-            val preview = TextView(this).apply {
-                text = previewStr
-                textSize = 14f
-                maxLines = 3
-                ellipsize = TextUtils.TruncateAt.END
-                setTextColor(attrColor(android.R.attr.textColorPrimary))
-                setPadding(0, dp(3), 0, dp(4))
-            }
-            val draftDiff = clip.liveDraftText.trim()
-            val showDraft = draftDiff.isNotEmpty() && draftDiff != previewStr.trim()
-            val draftView = if (showDraft) {
-                TextView(this).apply {
-                    text = "Live draft: $draftDiff"
-                    textSize = 12.5f
-                    maxLines = 2
+            val words = clip.finalText?.takeIf { it.isNotBlank() } ?: clip.partialText.ifBlank { clip.liveDraftText }
+            column.add(parts.column(16, 14).apply {
+                background = Look.card(context)
+                val time = android.text.format.DateUtils.getRelativeDateTimeString(context, clip.createdAtMs,
+                    android.text.format.DateUtils.MINUTE_IN_MILLIS, android.text.format.DateUtils.WEEK_IN_MILLIS, 0)
+                addView(parts.text("$time, ${"%d:%02d".format(clip.durationSec / 60, clip.durationSec % 60)}" + if (clip.isFailed) ". Not finished." else "",
+                    12.5f, if (clip.isFailed) Look.WARNING else Look.MUTED))
+                add(parts.text(words.ifBlank { "Only the sound was saved. Tap Redo to turn it into words." }, 15f, Look.INK).apply {
+                    maxLines = 6
                     ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(attrColor(android.R.attr.textColorSecondary))
-                    setPadding(0, 0, 0, dp(6))
-                }
-            } else null
-
-            val actions = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.START
-            }
-            if (File(clip.wavPath).exists()) {
-                actions.addView(dialogActionLink("Retry", primary = true) {
-                    dialog?.dismiss()
-                    retryClipFromActivity(clip)
-                })
-            }
-            actions.addView(dialogActionLink(if (clip.flagged) "Unflag" else "Flag") {
-                RecordingStore.setFlagged(this, clip.id, !clip.flagged)
-                dialog?.dismiss()
-                refresh()
-                showSavedRecordingsDialog()
-            })
-            val copySource = clip.finalText?.takeIf { it.isNotBlank() } ?: clip.partialText.takeIf { it.isNotBlank() }
-            if (copySource != null) {
-                actions.addView(dialogActionLink("Copy") {
-                    copyToClipboard(copySource)
-                    toast("Copied to clipboard")
-                })
-            }
-            actions.addView(dialogActionLink("Delete") {
-                RecordingStore.deleteClip(this, clip.id)
-                dialog?.dismiss()
-                refresh()
-                if (RecordingStore.listClips(this).isNotEmpty()) showSavedRecordingsDialog()
-            })
-
-            item.addView(meta)
-            item.addView(preview)
-            if (draftView != null) item.addView(draftView)
-            item.addView(actions)
-            container.addView(item)
+                }, 4)
+                add(LinearLayout(context).apply {
+                    fun action(name: String, kind: Kind = Kind.SOFT, onClick: () -> Unit) = addView(parts.button(name, kind, small = true, onClick = onClick),
+                        LinearLayout.LayoutParams(WRAP, parts.dp(38)).apply { marginEnd = parts.dp(8) })
+                    if (words.isNotBlank()) action("Copy", if (clip.isFailed) Kind.SOFT else Kind.MAIN) { copyToClipboard(words); say("Copied") }
+                    if (File(clip.wavPath).exists()) action("Redo", if (clip.isFailed) Kind.MAIN else Kind.SOFT) { retryClipFromActivity(clip) }
+                    action("Delete") { RecordingStore.deleteClip(this@MainActivity, clip.id); fadeTo(::redraw) }
+                }, 10)
+            }, if (clip === clips.first()) 14 else 10)
         }
-
-        dialog = AlertDialog.Builder(this)
-            .setTitle("Recent dictations")
-            .setView(ScrollView(this).apply { addView(container) })
-            .setPositiveButton("Close", null)
-            .show()
     }
 
-    private fun dialogActionLink(label: String, primary: Boolean = false, onClick: () -> Unit) =
-        TextView(this).apply {
-            text = label
-            textSize = 13.5f
-            typeface = Look.strong(context)
-            setTextColor(
-                if (primary) attrColor(com.google.android.material.R.attr.colorPrimary)
-                else attrColor(android.R.attr.textColorSecondary)
-            )
-            setPadding(0, dp(4), dp(18), dp(4))
-            setOnClickListener { onClick() }
+    private fun appearance(column: LinearLayout) {
+        val now = Look.mode(this)
+        column.add(parts.card(*Look.Mode.entries.map { mode ->
+            parts.choiceRow(mode.label, mode == now) {
+                Look.setMode(this, mode)
+                // Android tells the screen when the colors change. Otherwise only the mark moves.
+                if (Look.follow(this)) fadeTo { paint(); redraw() } else fadeTo(::redraw)
+                WhisperAccessibilityService.instance?.recolor()
+            }
+        }.toTypedArray()), 14)
+        column.add(parts.text("The app, the bubble and the keyboard all follow this.", 13.5f).apply { setPadding(parts.dp(12), 0, parts.dp(12), 0) }, 12)
+    }
+
+    private fun help(column: LinearLayout) {
+        column.add(parts.card(
+            row(Icon.HELP, "Not working?", { "Find out what's wrong and copy a report to send" }) { runSelfCheck() },
+            row(Icon.GUIDE, "Setup guide", { "Each step again, with buttons to the right screens" }) { openSetup(SetupActivity.Step.WELCOME) },
+            row(Icon.PLAY, "Practice", { "Try the bubble in a test box" }) { openSetup(SetupActivity.Step.TRY) },
+            row(Icon.BUG, "Report a bug", { "Say what went wrong and send it" }) { show(Page.BUG) },
+        ), 14)
+    }
+
+    private fun about(column: LinearLayout) {
+        column.add(parts.card(
+            row(Icon.UPDATE, "Version ${BuildConfig.VERSION_NAME}", {
+                if (!packageManager.canRequestPackageInstalls()) "Tap to allow this app to update itself" else Updater.state.text
+            }) { Updater.installNow(this) },
+            row(Icon.BUG, "Report a bug", { "Say what went wrong and send it" }) { show(Page.BUG) },
+            row(Icon.CODE, "GitHub", { "The app's code and all of its details" }) { SetupLinks.open(this, About.view(About.REPOSITORY)) },
+            row(Icon.BOOK, "Credits", { "The open-source work this app is built on" }) { show(Page.CREDITS) },
+        ), 14)
+        column.add(parts.label("What's new"), 4)
+        for ((i, note) in About.notes(this).withIndex()) {
+            column.add(parts.column(16, 14).apply {
+                background = Look.card(context)
+                addView(parts.text("Version ${note.version}", 15f, Look.INK, strong = true))
+                for (line in note.lines) add(LinearLayout(context).apply {
+                    addView(parts.text("\u2022", 14f), LinearLayout.LayoutParams(parts.dp(14), WRAP))
+                    addView(parts.text(line, 14f), LinearLayout.LayoutParams(0, WRAP, 1f))
+                }, 5)
+            }, if (i == 0) 0 else 10)
         }
+    }
+
+    private fun bug(column: LinearLayout) {
+        val said = parts.field(bugText, "What went wrong, and what did you expect?", 4).apply {
+            background = Look.box(context, Look.CARD, 20f, Look.LINE)
+            inputType = inputType or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(s: android.text.Editable) { bugText = s.toString() }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        val details = Diag.publicReport(this)
+        column.add(said, 14)
+        column.add(parts.note("Reports on GitHub are public, and you need a free GitHub account. You check it and press Submit there yourself."), 12)
+        fun send(go: () -> Unit) = if (bugText.isBlank()) { say("Write a few words first"); said.requestFocus(); Unit } else go()
+        column.add(parts.button("Open on GitHub") { send { SetupLinks.open(this, About.view(About.issue(bugText, details))) } }, 12)
+        column.add(LinearLayout(this).apply {
+            addView(parts.button("Share", Kind.SOFT) {
+                send {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, "$bugText\n\n$details"), null))
+                }
+            }, LinearLayout.LayoutParams(0, parts.dp(52), 1f))
+            addView(parts.button("Copy", Kind.SOFT) { send { copyToClipboard("$bugText\n\n$details"); say("Copied") } },
+                LinearLayout.LayoutParams(0, parts.dp(52), 1f).apply { marginStart = parts.dp(10) })
+        }, 10)
+        column.add(parts.label("This goes along with it"), 4)
+        column.add(parts.text(details, 12f).apply {
+            setPadding(parts.dp(16), parts.dp(14), parts.dp(16), parts.dp(14))
+            background = Look.card(context)
+            setTextIsSelectable(true)
+        })
+        column.add(parts.text("It never holds what you dictated, your key, your word list, or which apps you use.", 13f).apply {
+            setPadding(parts.dp(12), 0, parts.dp(12), 0)
+        }, 10)
+    }
+
+    private var bugText = ""
+
+    private fun credits(column: LinearLayout) {
+        column.add(parts.card(*About.CREDITS.map { c ->
+            row(null, c.name, { c.about }) { SetupLinks.open(this, About.view(c.link)) }
+        }.toTypedArray()), 14)
+        column.add(parts.label("Licenses"), 4)
+        column.add(parts.card(*About.licenses(this).map { (name, file) ->
+            row(null, name, { "" }) { Sheet(this, name).text(About.read(this, file)).button("Close", Kind.SOFT).show() }
+        }.toTypedArray()))
+    }
+
+    private fun runSelfCheck() {
+        var waiting = true
+        val sheet = Sheet(this, "Checking...").text("Say something out loud. This takes a few seconds.").onClose { waiting = false }.show()
+        SelfCheck.run(applicationContext) { lines ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !waiting) return@runOnUiThread
+                sheet.close()
+                val results = parts.column()
+                for (l in lines) results.addView(LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, parts.dp(8), 0, parts.dp(8))
+                    addView(Look.tile(context, if (l.ok) Icon.DONE else Icon.ALERT, if (l.ok) Look.ACCENT else Look.WARNING, if (l.ok) Look.TINT else Look.WARNING_TINT),
+                        LinearLayout.LayoutParams(parts.dp(32), parts.dp(32)).apply { marginEnd = parts.dp(12) })
+                    addView(parts.text(l.text, 15f, Look.INK), LinearLayout.LayoutParams(0, WRAP, 1f))
+                })
+                Sheet(this, if (lines.all { it.ok }) "Everything checks out" else "Found a problem").view(results)
+                    .text("The report has these results, recent errors and the app you were in. It never includes your key or your words.")
+                    .button("Close", Kind.SOFT)
+                    .button("Copy report") { Diag.copyReport(this, lines); say("Copied. Paste it to Claude.") }
+                    .show()
+            }
+        }
+    }
+
+    private fun blocked(column: LinearLayout) {
+        column.add(parts.text("The bubble never shows in the apps you turn on here.", 14f).apply { setPadding(parts.dp(12), 0, parts.dp(12), 0) }, 12)
+        val list = parts.column()
+        column.add(list, 12)
+        thread {
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val off = DictationPrefs.blockedApps(prefs())
+            val apps = packageManager.queryIntentActivities(launcher, 0)
+                .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
+                .distinctBy { it.first }.sortedWith(compareBy({ it.first !in off }, { it.second.lowercase() }))
+            runOnUiThread {
+                if (isDestroyed || page != Page.BLOCKED) return@runOnUiThread
+                for ((id, name) in apps) list.addView(parts.switchRow(null, name, "", id in off) { on ->
+                    val all = DictationPrefs.blockedApps(prefs()).toMutableSet()
+                    if (on) all += id else all -= id
+                    prefs().edit().putStringSet(DictationPrefs.KEY_BLOCKED_APPS, all).apply()
+                })
+                Look.asCard(list)
+                if (ValueAnimator.areAnimatorsEnabled()) { list.alpha = 0f; list.animate().alpha(1f).setDuration(Look.QUICK_MS).start() }
+            }
+        }
+    }
+
+    private fun speech(column: LinearLayout) {
+        val local = prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)
+        val eleven = AppPrefs.isElevenLabs(prefs())
+        column.add(parts.text("What turns your voice into words. It works as it is, so you can leave this alone.", 14f).apply { setPadding(parts.dp(12), 0, parts.dp(12), 0) }, 10)
+        column.add(parts.label("Speech to text"))
+        val speech = mutableListOf<View>(parts.switchRow(Icon.MIC, "Use an online service", "On: your words show live. Off: speech stays on this phone.", !local) { on ->
+            prefs().edit().putBoolean(AppPrefs.KEY_USE_LOCAL, !on).apply()
+            if (!on) WhisperAccessibilityService.instance?.reloadModel()
+            fadeTo(::redraw)
+        })
+        if (local) {
+            pickInstalledModel()
+            for (m in MODEL_CATALOG) speech += modelRow(m)
+        } else {
+            speech += row(Icon.MORE, "Service", { if (AppPrefs.isElevenLabs(prefs())) "ElevenLabs" else "Google Gemini" }) {
+                Sheet(this, "Speech service").choices(listOf("Google Gemini", "ElevenLabs"), if (eleven) 1 else 0) {
+                    prefs().edit().putString(AppPrefs.KEY_STT_PROVIDER, if (it == 1) AppPrefs.PROVIDER_ELEVENLABS else AppPrefs.PROVIDER_GEMINI).apply()
+                    fadeTo(::redraw)
+                }.show()
+            }
+            val keyPref = if (eleven) AppPrefs.KEY_ELEVENLABS_API_KEY else AppPrefs.KEY_GEMINI_API_KEY
+            var credits = ""
+            speech += row(Icon.KEY, if (eleven) "ElevenLabs key" else "Google key", { AppPrefs.maskApiKey(AppPrefs.activeSttApiKey(prefs())) + credits }) {
+                edit(if (eleven) "ElevenLabs key" else "Google key", "", keyPref, AppPrefs.activeSttApiKey(prefs()), if (eleven) "sk_..." else "AIza...")
+            }
+            if (eleven && AppPrefs.activeSttApiKey(prefs()).isNotBlank()) {
+                ElevenLabsLiveClient.fetchSubscription(AppPrefs.activeSttApiKey(prefs())) { info ->
+                    if (info != null) runOnUiThread { credits = ", ${"%,d".format(info.remaining)} credits left"; refresh() }
+                }
+            }
+            speech += row(Icon.TEXT, "Live model", { if (eleven) AppPrefs.elevenLabsStreamModel(prefs()) else AppPrefs.streamingModel(prefs()) }) {
+                val usual = if (eleven) AppPrefs.DEFAULT_ELEVENLABS_STREAM_MODEL else AppPrefs.DEFAULT_STREAMING_MODEL
+                edit("Live model", "", if (eleven) AppPrefs.KEY_ELEVENLABS_STREAM_MODEL else AppPrefs.KEY_STREAMING_MODEL,
+                    if (eleven) AppPrefs.elevenLabsStreamModel(prefs()) else AppPrefs.streamingModel(prefs()), usual, reset = usual)
+            }
+            speech += row(Icon.TEXT, "Recording model", { if (eleven) AppPrefs.elevenLabsRetryModel(prefs()) else AppPrefs.retryModel(prefs()) }) {
+                val usual = if (eleven) AppPrefs.DEFAULT_ELEVENLABS_RETRY_MODEL else AppPrefs.DEFAULT_RETRY_MODEL
+                edit("Recording model", "Used when the live connection drops", if (eleven) AppPrefs.KEY_ELEVENLABS_RETRY_MODEL else AppPrefs.KEY_RETRY_MODEL,
+                    if (eleven) AppPrefs.elevenLabsRetryModel(prefs()) else AppPrefs.retryModel(prefs()), usual, reset = usual)
+            }
+        }
+        column.add(parts.card(*speech.toTypedArray()))
+        column.add(parts.label("Cleanup"))
+        column.add(parts.card(
+            row(Icon.PEN, "Model", { AppPrefs.cleanupModel(prefs()) }) {
+                edit("Cleanup model", "", AppPrefs.KEY_CLEANUP_MODEL, AppPrefs.cleanupModel(prefs()), AppPrefs.DEFAULT_CLEANUP_MODEL, reset = AppPrefs.DEFAULT_CLEANUP_MODEL)
+            },
+            row(Icon.GUIDE, "Address", { AppPrefs.cleanupBaseUrl(prefs()) }) {
+                edit("Cleanup address", "Any OpenAI-compatible service", AppPrefs.KEY_CLEANUP_BASE_URL, AppPrefs.cleanupBaseUrl(prefs()),
+                    AppPrefs.DEFAULT_CLEANUP_BASE_URL, reset = AppPrefs.DEFAULT_CLEANUP_BASE_URL)
+            },
+            row(Icon.KEY, "Separate key", {
+                prefs().getString(AppPrefs.KEY_CLEANUP_API_KEY, "").orEmpty().trim().let { if (it.isEmpty()) "Not needed. It uses your Google key." else AppPrefs.maskApiKey(it) }
+            }) {
+                edit("Separate cleanup key", "", AppPrefs.KEY_CLEANUP_API_KEY, prefs().getString(AppPrefs.KEY_CLEANUP_API_KEY, "").orEmpty(), "Leave empty to use your Google key")
+            },
+            row(Icon.BOOK, "Instructions", { "What Google is told to do with your words" }) {
+                edit("Cleanup instructions", "", AppPrefs.KEY_CLEANUP_PROMPT, AppPrefs.cleanupPrompt(prefs()), "Instructions", lines = 6, reset = PostProcessor.DEFAULT_PROMPT)
+            },
+        ))
+    }
+
+    private fun pickInstalledModel() {
+        val now = prefs().getString(AppPrefs.KEY_LOCAL_MODEL, "").orEmpty()
+        if (now.isBlank() || !File(filesDir, "models/$now").exists()) {
+            MODEL_CATALOG.firstOrNull { ModelDownloader.isInstalled(this, it) }?.let { selectModel(it.archive) }
+        }
+    }
+
+    private fun modelRow(model: Model): View {
+        val about = "${model.quality}, ${model.sizeMb} MB"
+        if (ModelDownloader.isInstalled(this, model)) {
+            return parts.choiceRow(model.name, prefs().getString(AppPrefs.KEY_LOCAL_MODEL, "") == model.archive) { selectModel(model.archive); fadeTo(::redraw) }
+        }
+        lateinit var row: LinearLayout
+        val get = parts.button("Get", Kind.SOFT, small = true) {
+            if (downloads[model.archive].let { it != null && !it.startsWith("Stopped") }) return@button
+            downloads[model.archive] = "Starting..."
+            refresh()
+            ModelDownloader.download(this, model) { state ->
+                runOnUiThread {
+                    when (state) {
+                        is DownloadState.Downloading -> downloads[model.archive] = "Downloading: ${(state.progress * 100).toInt()}%"
+                        is DownloadState.Extracting -> downloads[model.archive] = "Unpacking..."
+                        is DownloadState.Done -> { downloads -= model.archive; selectModel(model.archive); if (page == Page.SPEECH) redraw() }
+                        is DownloadState.Error -> downloads[model.archive] = "Stopped. Check your internet and free space."
+                    }
+                    refresh()
+                }
+            }
+        }
+        row = parts.row(null, model.name, about, get)
+        return live(row) { downloads[model.archive] ?: about }
+    }
+
+    private val downloads = mutableMapOf<String, String>()
+
+    private fun selectModel(archive: String) {
+        prefs().edit().putString(AppPrefs.KEY_LOCAL_MODEL, archive).apply()
+        WhisperAccessibilityService.instance?.reloadModel()
+    }
 
     private fun retryClipFromActivity(clip: SavedClip) {
         val useElevenLabs = AppPrefs.isElevenLabs(prefs())
         val apiKey = AppPrefs.activeSttApiKey(prefs())
         if (apiKey.isBlank()) {
-            toast(if (useElevenLabs) "Set ElevenLabs API key first" else "Set Gemini API key first")
+            say("Your speech key is missing")
             return
         }
         val wavFile = File(clip.wavPath)
         if (!wavFile.exists()) {
-            toast("Saved audio file missing")
+            say("That recording is gone")
             return
         }
-        toast("Retrying saved clip...")
+        say("Working on it...")
         val preset = ShortcutStore.findById(prefs(), clip.presetId)
 
         thread {
             val bytes = try { wavFile.readBytes() } catch (e: Exception) {
-                runOnUiThread { toast("Read failed: ${e.message}") }
+                runOnUiThread { say("That recording can't be read") }
                 return@thread
             }
             val cb: (RestResult) -> Unit = { res ->
                 val raw = res.text?.trim().orEmpty()
                 if (raw.isEmpty()) {
-                    runOnUiThread { toast("Retry failed: ${res.error ?: "empty"}") }
+                    runOnUiThread { say("That didn't work. ${Problem.explain(res.error.orEmpty()).text}") }
                 } else {
                     val cleanupKey = AppPrefs.effectiveCleanupApiKey(prefs())
                     if (preset.postProcess && cleanupKey.isNotBlank()) {
@@ -836,8 +739,8 @@ class MainActivity : AppCompatActivity() {
                             )
                             runOnUiThread {
                                 copyToClipboard(finalOut)
-                                toast("Recovered and copied to clipboard")
-                                refresh()
+                                say("Done, and copied")
+                                redraw()
                             }
                         }
                     } else {
@@ -847,8 +750,8 @@ class MainActivity : AppCompatActivity() {
                         )
                         runOnUiThread {
                             copyToClipboard(raw)
-                            toast("Recovered and copied to clipboard")
-                            refresh()
+                            say("Done, and copied")
+                            redraw()
                         }
                     }
                 }
@@ -861,409 +764,64 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // --- Local Model Rows (Zero Emojis) ---
+    // --- Small things ---
 
-    private fun buildModelRow(model: Model): View {
-        val radio = MaterialRadioButton(this).apply {
-            isClickable = false
-            buttonTintList = ColorStateList.valueOf(attrColor(com.google.android.material.R.attr.colorPrimary))
-        }
-        val dlBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialIconButtonStyle).apply {
-            text = "Get"
-            textSize = 13f
-            setTextColor(attrColor(com.google.android.material.R.attr.colorPrimary))
-        }
-        val progress = LinearProgressIndicator(this).apply {
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(LP_MATCH, dp(4)).apply { topMargin = dp(8) }
-        }
-        val rightContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(dlBtn)
-            addView(radio)
-        }
-        val row = settingsRow(model.name, "${model.quality} · ${model.sizeMb} MB", rightContainer) {
-            onModelAction(model)
-        }
-        val textContainer = row.findViewWithTag<View>("subtitle").parent as LinearLayout
-        textContainer.addView(progress)
-        modelRows[model.archive] = ModelRowViews(radio, progress, textContainer.findViewWithTag("subtitle"), dlBtn)
-        refreshCard(model)
-        return row
-    }
-
-    private fun onModelAction(model: Model) {
-        val views = modelRows[model.archive] ?: return
-        if (ModelDownloader.isInstalled(this, model)) {
-            selectModel(model.archive)
-            return
-        }
-        views.dlBtn.isEnabled = false
-        views.progress.visibility = View.VISIBLE
-        views.progress.isIndeterminate = false
-        views.subtitle.text = "Starting download..."
-
-        ModelDownloader.download(this, model) { state ->
-            runOnUiThread {
-                when (state) {
-                    is DownloadState.Downloading -> {
-                        views.progress.progress = (state.progress * 100).toInt()
-                        views.subtitle.text = "Downloading: ${(state.progress * 100).toInt()}%"
-                    }
-                    is DownloadState.Extracting -> {
-                        views.progress.isIndeterminate = true
-                        views.subtitle.text = "Extracting..."
-                    }
-                    is DownloadState.Done -> {
-                        views.progress.visibility = View.GONE
-                        selectModel(model.archive)
-                        toast("${model.name} ready")
-                    }
-                    is DownloadState.Error -> {
-                        views.progress.visibility = View.GONE
-                        views.subtitle.text = "Error: ${state.message}"
-                        views.dlBtn.isEnabled = true
-                    }
-                }
-            }
-        }
-    }
-
-    private fun selectModel(archive: String) {
-        prefs().edit().putString(AppPrefs.KEY_LOCAL_MODEL, archive).apply()
-        WhisperAccessibilityService.instance?.reloadModel()
-        refreshAllCards()
+    private fun save(key: String, value: String) {
+        prefs().edit().putString(key, value).apply()
         refresh()
     }
 
-    private fun refreshCard(model: Model) {
-        val views = modelRows[model.archive] ?: return
-        val active = prefs().getString(AppPrefs.KEY_LOCAL_MODEL, "") == model.archive
-        val installed = ModelDownloader.isInstalled(this, model)
-        views.radio.isChecked = active
-        views.radio.visibility = if (installed) View.VISIBLE else View.GONE
-        views.dlBtn.visibility = if (installed) View.GONE else View.VISIBLE
-        if (views.progress.visibility == View.GONE) {
-            views.subtitle.text = "${model.quality} · ${model.sizeMb} MB"
-        }
+    /** A sheet with one box to type in. [reset] adds a button that puts the usual value back. */
+    private fun edit(title: String, about: String, key: String, value: String, hint: String, lines: Int = 1, reset: String? = null) {
+        val field = parts.field(value, hint, lines)
+        val sheet = Sheet(this, title)
+        if (about.isNotEmpty()) sheet.text(about)
+        sheet.view(field, 12)
+        if (reset != null) sheet.button("Reset", Kind.SOFT) { save(key, reset) } else sheet.button("Cancel", Kind.SOFT)
+        sheet.button("Save") {
+            save(key, field.text.toString().trim().ifEmpty { reset.orEmpty() })
+            if (key == AppPrefs.KEY_GEMINI_API_KEY) Health.check(this, again = true) { refresh() }
+        }.show()
     }
 
-    private fun refreshAllCards() = MODEL_CATALOG.forEach { refreshCard(it) }
-
-    // --- State Refresh ---
-
-    private fun refresh() {
-        val audio = hasPerm(Manifest.permission.RECORD_AUDIO)
-        val acc = WhisperAccessibilityService.instance != null
-        val useLocal = prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)
-        val isEl = AppPrefs.isElevenLabs(prefs())
-        val sttKey = AppPrefs.activeSttApiKey(prefs())
-        val hasModel = LocalTranscriber.availableModels(this).isNotEmpty()
-
-        refreshBackup()
-        val keyboards = getSystemService(InputMethodManager::class.java)
-        keyboardSub.text = when {
-            !UncachedInputMethodManagerUtils.isThisImeEnabled(this, keyboards) -> "Tap to turn it on. Dictation is built in."
-            !UncachedInputMethodManagerUtils.isThisImeCurrent(this, keyboards) -> "It's on, but you're using another keyboard. Tap to switch."
-            else -> "You're using it. Tap to change its size, colors and keys."
-        }
-        soundSub.text = "${DictationPrefs.startSound(prefs()).label}. Never plays on silent or vibrate."
-        triggerSub.text = DictationPrefs.trigger(prefs()).label
-        cloudSwitch.isChecked = !useLocal
-        cloudSub.text = if (!useLocal) {
-            "Shows your words live as you talk"
-        } else {
-            "Off. Speech stays on this phone."
-        }
-        cloudContainer.visibility = if (!useLocal) View.VISIBLE else View.GONE
-        localContainer.visibility = if (useLocal) View.VISIBLE else View.GONE
-
-        providerSub.text = if (isEl) "ElevenLabs (tap to switch to Gemini)" else "Gemini Live (tap to switch to ElevenLabs)"
-        sttKeyTitle.text = if (isEl) "ElevenLabs API key" else "Gemini API key"
-        sttKeySub.text = AppPrefs.maskApiKey(sttKey)
-        sttKeySub.setTextColor(attrColor(android.R.attr.textColorSecondary))
-        if (isEl && sttKey.isNotBlank() && !useLocal) {
-            ElevenLabsLiveClient.fetchSubscription(sttKey) { info ->
-                if (info != null) {
-                    runOnUiThread {
-                        val rem = "%,d".format(info.remaining)
-                        sttKeySub.text = "${AppPrefs.maskApiKey(sttKey)} · $rem credits left"
-                        sttKeySub.setTextColor(
-                            if (info.isLow) 0xFFD93025.toInt()
-                            else attrColor(android.R.attr.textColorSecondary)
-                        )
-                    }
-                }
-            }
-        }
-        streamModelSub.text = if (isEl) AppPrefs.elevenLabsStreamModel(prefs()) else AppPrefs.streamingModel(prefs())
-        retryModelSub.text = if (isEl) AppPrefs.elevenLabsRetryModel(prefs()) else AppPrefs.retryModel(prefs())
-        cleanupUrlSub.text = AppPrefs.cleanupBaseUrl(prefs())
-        cleanupModelSub.text = AppPrefs.cleanupModel(prefs())
-        val separateKey = prefs().getString(AppPrefs.KEY_CLEANUP_API_KEY, "")?.trim() ?: ""
-        cleanupKeySub.text = if (separateKey.isEmpty()) "Using Gemini API key" else AppPrefs.maskApiKey(separateKey)
-        promptRowSub.text = AppPrefs.cleanupPrompt(prefs())
-
-
-        // Saved recordings summary
-        val clips = RecordingStore.listClips(this)
-        val failed = clips.count { it.isFailed }
-        val flagged = clips.count { it.flagged }
-        recoverySub.text = when {
-            clips.isEmpty() -> "No saved recordings"
-            failed > 0 && flagged > 0 -> "$failed failed · $flagged flagged · ${clips.size} total"
-            failed > 0 -> "$failed failed ready to retry · ${clips.size} total"
-            flagged > 0 -> "$flagged flagged · ${clips.size} total"
-            else -> "${clips.size} recent recording${if (clips.size == 1) "" else "s"}"
-        }
-        recoverySub.setTextColor(
-            when {
-                failed > 0 -> 0xFFD93025.toInt()
-                flagged > 0 -> attrColor(com.google.android.material.R.attr.colorPrimary)
-                else -> attrColor(android.R.attr.textColorSecondary)
-            }
-        )
-        recoveryBadge.visibility = if (clips.isNotEmpty()) View.VISIBLE else View.GONE
-
-        val curLocal = prefs().getString(AppPrefs.KEY_LOCAL_MODEL, "") ?: ""
-        if (curLocal.isBlank() || !File(filesDir, "models/$curLocal").exists()) {
-            MODEL_CATALOG.firstOrNull { ModelDownloader.isInstalled(this, it) }
-                ?.let { selectModel(it.archive) }
-        }
-
-        val engineReady = if (useLocal) hasModel else sttKey.isNotBlank()
-        val ready = audio && acc && engineReady
-        statusTitle.text = if (ready) "Ready" else "One thing to fix"
-        statusSubtitle.text = if (ready) {
-            "Tap the bubble in any chat and talk."
-        } else if (!audio || !acc) {
-            if (!audio) "The microphone is off. Tap to fix." else "The bubble is off. Tap to fix."
-        } else if (!useLocal) {
-            if (isEl) "Add your ElevenLabs key under Advanced" else "Your Google key is missing. Tap to fix."
-        } else {
-            "Download an on-phone model under Advanced"
-        }
-        statusSubtitle.setTextColor(
-            if (ready) Look.MUTED else Look.WARNING
-        )
-
-        refreshLearned()
-        val words = DictationPrefs.ownWords(prefs())
-        wordsSub.text = if (words.isEmpty()) "Add names and business terms" else words.joinToString(", ") { it.canonical }
-        styleSub.text = DictationPrefs.style(prefs()).ifEmpty { "Add a short note about how you write" }
-        limitSub.text = "${DictationPrefs.maxSeconds(prefs())} seconds"
-        val blockedCount = DictationPrefs.blockedApps(prefs()).size
-        blockedSub.text = if (blockedCount == 0) "None. Password fields are always skipped." else "$blockedCount blocked"
-        refreshUpdateRow()
-
-        refreshShortcuts()
-        refreshAllCards()
+    /** Back to the top right of the keyboard. */
+    private fun resetBubblePlace() {
+        WhisperAccessibilityService.instance?.resetSpot() ?: prefs().edit().remove(AppPrefs.KEY_OVERLAY_EDGE_LEFT)
+            .remove(AppPrefs.KEY_OVERLAY_Y).remove(AppPrefs.KEY_OVERLAY_KEYBOARD_OFFSET).apply()
     }
 
-    // --- Dialogs ---
+    private fun openSetup(step: SetupActivity.Step) =
+        startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_STEP, step.name))
 
-    private fun promptTextSetting(
-        title: String,
-        hint: String,
-        current: String,
-        prefKey: String,
-        defaultVal: String? = null
-    ) {
-        val input = EditText(this).apply {
-            this.hint = hint
-            setText(current)
-            setPadding(dp(24), dp(12), dp(24), dp(12))
+    private var saying: View? = null
+
+    /** A few words at the bottom that leave by themselves, in the app's own look. */
+    private fun say(words: String) {
+        saying?.let(stage::removeView)
+        val pill = parts.text(words, 14f, Look.BACKGROUND, strong = true).apply {
+            setPadding(parts.dp(20), parts.dp(12), parts.dp(20), parts.dp(12))
+            background = Look.box(context, Look.INK, 24f)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        val builder = AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(input)
-            .setPositiveButton("Save") { _, _ ->
-                prefs().edit().putString(prefKey, input.text.toString().trim()).apply()
-                refresh()
-            }
-            .setNegativeButton("Cancel", null)
-        if (defaultVal != null) {
-            builder.setNeutralButton("Reset") { _, _ ->
-                prefs().edit().putString(prefKey, defaultVal).apply()
-                refresh()
-            }
-        }
-        builder.show()
+        saying = pill
+        val margin = parts.dp(24)
+        stage.addView(pill, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { setMargins(margin, 0, margin, margin) })
+        pill.alpha = 0f
+        pill.translationY = margin.toFloat()
+        pill.animate().alpha(1f).translationY(0f).setDuration(Look.QUICK_MS).setInterpolator(Look.EASE).start()
+        pill.postDelayed({
+            pill.animate().alpha(0f).translationY(margin.toFloat()).setDuration(Look.QUICK_MS).withEndAction { stage.removeView(pill) }.start()
+        }, 2600L)
     }
 
-    private fun promptCleanupInstructions() {
-        val input = EditText(this).apply {
-            hint = "System instructions"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            minLines = 5
-            gravity = Gravity.TOP or Gravity.START
-            setText(AppPrefs.cleanupPrompt(prefs()))
-            setPadding(dp(24), dp(12), dp(24), dp(12))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Cleanup prompt")
-            .setView(input)
-            .setPositiveButton("Save") { _, _ ->
-                val text = input.text.toString().trim().ifEmpty { PostProcessor.DEFAULT_PROMPT }
-                prefs().edit().putString(AppPrefs.KEY_CLEANUP_PROMPT, text).apply()
-                refresh()
-            }
-            .setNeutralButton("Reset default") { _, _ ->
-                prefs().edit().putString(AppPrefs.KEY_CLEANUP_PROMPT, PostProcessor.DEFAULT_PROMPT).apply()
-                refresh()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
+    private fun copyToClipboard(text: String) =
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Hold to Talk", text))
 
-    // --- UI Helpers (Strict Flat Android Settings Rows) ---
-
-    private fun settingsRow(
-        title: String,
-        subtitle: String,
-        widget: View? = null,
-        onClick: (() -> Unit)? = null
-    ): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(64)
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            isClickable = onClick != null
-            isFocusable = onClick != null
-            if (onClick != null) {
-                val outValue = TypedValue()
-                context.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
-                setBackgroundResource(outValue.resourceId)
-                setOnClickListener { onClick() }
-            }
-        }
-        val textContainer = vertical(0).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LP_WRAP, 1f).apply { marginEnd = dp(12) }
-        }
-        textContainer.addView(TextView(this).apply {
-            text = title
-            textSize = 15.5f
-            typeface = Look.strong(context)
-            setTextColor(attrColor(android.R.attr.textColorPrimary))
-        })
-        textContainer.addView(TextView(this).apply {
-            tag = "subtitle"
-            text = subtitle
-            textSize = 13.5f
-            setTextColor(attrColor(android.R.attr.textColorSecondary))
-            setPadding(0, dp(2), 0, 0)
-        })
-        ICONS[title.substringBefore(" 1.")]?.let {
-            row.addView(Look.tile(this, it), LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(14) })
-        }
-        row.addView(textContainer)
-        if (widget != null) row.addView(widget)
-        return row
-    }
-
-    /** The mic and, beside it, whether everything is ready. A tap goes to whatever still needs fixing. */
-    private fun hero() = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(8), dp(28), dp(20), dp(8))
-        addView(OrbView(context), LinearLayout.LayoutParams(dp(108), dp(108)))
-        addView(vertical(0).apply {
-            statusTitle = TextView(context).apply {
-                textSize = 24f
-                typeface = Look.strong(context)
-                letterSpacing = -0.02f
-                setTextColor(Look.INK)
-            }
-            statusSubtitle = TextView(context).apply {
-                textSize = 14f
-                setPadding(0, dp(3), 0, 0)
-            }
-            addView(statusTitle)
-            addView(statusSubtitle)
-        }, LinearLayout.LayoutParams(0, LP_WRAP, 1f))
-        setOnClickListener { missingStep()?.let(::openSetup) }
-    }
-
-    /** Puts each run of rows between headings in one card. */
-    private fun cards(column: LinearLayout, keep: Set<View> = emptySet()) {
-        val children = (0 until column.childCount).map(column::getChildAt)
-        column.removeAllViews()
-        var card: LinearLayout? = null
-        for (child in children) {
-            if (child in keep || child === localContainer || child is TextView) {
-                card = null
-                column.addView(child)
-                if (child === localContainer) cards(localContainer)
-                continue
-            }
-            val into = card ?: vertical(0).also {
-                card = it
-                column.addView(it, LinearLayout.LayoutParams(LP_MATCH, LP_WRAP).apply { setMargins(dp(16), 0, dp(16), dp(6)) })
-                Look.asCard(it)
-            }
-            if (child === cloudContainer) Look.lines(cloudContainer)
-            into.addView(child)
-        }
-    }
-
-    private fun sectionHeader(title: String) = TextView(this).apply {
-        text = title
-        textSize = 13.5f
-        typeface = Look.strong(context)
-        setTextColor(attrColor(com.google.android.material.R.attr.colorPrimary))
-        setPadding(dp(28), dp(20), dp(24), dp(8))
-    }
-
-    private fun vertical(padH: Int, padV: Int = padH) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(padH, padV, padH, padV)
-    }
-
-    private fun copyToClipboard(text: String) {
-        val clip = ClipData.newPlainText("phonewhisper", text)
-        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
-    }
-
-    private fun formatDuration(sec: Int): String = "%d:%02d".format(sec / 60, sec % 60)
-    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private fun hasPerm(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
-    private fun attrColor(attr: Int): Int {
-        val ta = obtainStyledAttributes(intArrayOf(attr))
-        val color = ta.getColor(0, 0)
-        ta.recycle()
-        return color
-    }
     private fun prefs() = getSharedPreferences(AppPrefs.PREFS_NAME, MODE_PRIVATE)
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     companion object {
-        private val ICONS = mapOf(
-            "Language and cleanup" to Look.Icon.PEN,
-            "Hold to Talk keyboard" to Look.Icon.KEYBOARD,
-            "How the bubble works" to Look.Icon.BUBBLE,
-            "Start sound" to Look.Icon.SOUND,
-            "Talk without a keyboard" to Look.Icon.PHONE,
-            "On-phone backup" to Look.Icon.PHONE,
-            "Longest dictation" to Look.Icon.CLOCK,
-            "Blocked apps" to Look.Icon.BLOCK,
-            "Recent dictations" to Look.Icon.CHAT,
-            "Not working?" to Look.Icon.HELP,
-            "Setup guide" to Look.Icon.GUIDE,
-            "Practice" to Look.Icon.PLAY,
-            "Bubble keeps disappearing?" to Look.Icon.BATTERY,
-            "Advanced" to Look.Icon.MORE,
-            "Live words in the box" to Look.Icon.TEXT,
-            "Keep the bubble on screen" to Look.Icon.KEYBOARD,
-            "Focus on my voice" to Look.Icon.MIC,
-            "Use the chat for context" to Look.Icon.CHAT,
-            "Words to recognize" to Look.Icon.BOOK,
-            "Learned from you" to Look.Icon.LEARN,
-            "Writing style" to Look.Icon.PEN,
-            "Version" to Look.Icon.UPDATE,
-        )
-        private const val LP_MATCH = LinearLayout.LayoutParams.MATCH_PARENT
-        private const val LP_WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
+        private const val KEY_LAST_VERSION = "last_version_seen"
+        private const val STATE_PAGE = "page"
+        private const val PAGE_MS = 320L
     }
 }

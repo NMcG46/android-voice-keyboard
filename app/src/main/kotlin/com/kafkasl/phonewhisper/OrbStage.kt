@@ -432,6 +432,8 @@ class OrbStage(
             .setInterpolator(EASE).setDuration(GLIDE_MS).withLayer().withEndAction(end).start()
     }
 
+    fun invalidate() = orb.invalidate()
+
     fun remove() {
         orb.animate().cancel()
         bars.animate().cancel()

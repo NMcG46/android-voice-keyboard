@@ -84,10 +84,10 @@ class WhisperAccessibilityService : AccessibilityService() {
         private const val IDLE_ALPHA = 0.6f
         private const val LONG_PRESS_MS = 280L
 
-        private const val COLOR_RECORDING = Look.DANGER
-        private const val COLOR_PRIMARY = Look.ACCENT
-        private const val COLOR_RING = Look.INK
-        private const val COLOR_TEXT_PRIMARY = Look.INK
+        private val COLOR_RECORDING get() = Look.DANGER
+        private val COLOR_PRIMARY get() = Look.ACCENT
+        private val COLOR_RING get() = Look.INK
+        private val COLOR_TEXT_PRIMARY get() = Look.INK
     }
 
     private enum class State { IDLE, RECORDING, POLISHING, ERROR_RETRY }
@@ -201,6 +201,8 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+        Look.apply(this)
+        Look.follow(this)
         Diag.log(this, "bubble started, version ${BuildConfig.VERSION_NAME}")
         showOverlays()
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
@@ -327,6 +329,22 @@ class WhisperAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {}
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        recolor()
+    }
+
+    /** Gives the bubble its light or dark colors. */
+    fun recolor() {
+        Look.follow(this)
+        val button = micButton ?: return
+        val cross = crossShown
+        crossShown = !cross
+        showCross(cross)
+        button.invalidate()
+        stage?.invalidate()
+    }
 
     override fun onDestroy() {
         cancelActiveSession(silent = true, keepWords = true)

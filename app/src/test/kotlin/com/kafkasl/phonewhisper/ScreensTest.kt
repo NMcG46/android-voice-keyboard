@@ -30,7 +30,7 @@ import java.io.File
 @Config(sdk = [34], qualifiers = "w360dp-h780dp-xxhdpi")
 class ScreensTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
-    init { Updater.updateUrl = "http://127.0.0.1:1/none" }
+    init { Updater.updateUrl = "http://127.0.0.1:1/none"; Updater.freshUrl = null }
     private fun prefs() = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
 
     private fun texts(v: View): List<TextView> = when (v) {
@@ -79,6 +79,7 @@ class ScreensTest {
             return shadowOf(a).nextStartedActivity
         }
         assertEquals(SetupLinks.GEMINI_KEYS, opened(SetupActivity.Step.KEY, "Get my free key").dataString)
+        shadowOf(ctx.packageManager).setCanRequestPackageInstalls(false)
         val updates = opened(SetupActivity.Step.UPDATES, "Allow updates")
         assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, updates.action)
         assertEquals("package:${ctx.packageName}", updates.dataString)
@@ -129,25 +130,132 @@ class ScreensTest {
         assertEquals(RestrictedSettings.Stage.TURN_ON, stage(true, true))
     }
 
+    private fun shootWhole(a: android.app.Activity, name: String) {
+        val scroll = (a.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup
+        val page = scroll.getChildAt(0)
+        page.measure(View.MeasureSpec.makeMeasureSpec(scroll.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        page.layout(0, 0, page.measuredWidth, maxOf(page.measuredHeight, scroll.height))
+        val dir = System.getenv("SCREENSHOT_DIR") ?: return
+        val bmp = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(Look.BACKGROUND)
+        page.draw(Canvas(bmp))
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun shootSheet(a: android.app.Activity, name: String) {
+        val v = Sheet.latest!!.content
+        v.measure(View.MeasureSpec.makeMeasureSpec(a.window.decorView.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+        shoot(v, name)
+    }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
+
+    private fun ready() {
+        prefs().edit().putBoolean(SetupActivity.KEY_DONE, true).putString(AppPrefs.KEY_GEMINI_API_KEY, "k".repeat(39)).commit()
+        shadowOf(ctx as android.app.Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        shadowOf(ctx.packageManager).setCanRequestPackageInstalls(true)
+    }
+
     @Test fun `finishing setup opens a working main screen`() {
         setup(SetupActivity.Step.TRY).tap("Finish")
         assertTrue(SetupActivity.isDone(ctx))
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        assertNotNull(texts(a.window.decorView).firstOrNull { it.text.toString() == "Words to recognize" })
-        shoot(a.window.decorView, "8-main")
-        // The whole page, with the Advanced part open.
-        a.tap("Advanced")
-        val page = (a.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
-        page.measure(View.MeasureSpec.makeMeasureSpec(page.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        page.layout(0, 0, page.measuredWidth, page.measuredHeight)
-        shoot(page, "8-main-all")
+        a.tap("Voice"); idle()
         a.tap("Focus on my voice")
         assertEquals(false, DictationPrefs.focusVoice(prefs()))
-        a.tap("Start sound")
-        val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().window!!.decorView
-        dialog.measure(View.MeasureSpec.makeMeasureSpec(a.window.decorView.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        dialog.layout(0, 0, dialog.measuredWidth, dialog.measuredHeight)
-        shoot(dialog, "8-dialog")
+        a.onBackPressedDispatcher.onBackPressed(); idle()
+        assertNotNull(texts(a.window.decorView).firstOrNull { it.text.toString() == "Your words" })
+    }
+
+    @Test fun `every page and sheet draws, light and dark`() {
+        ready()
+        prefs().edit().putString(DictationPrefs.KEY_WORDS, "Maria Gonzalez\nAcme Plumbing").commit()
+        val realAsk = Health.ask
+        Health.ask = { _, done -> done(null) }
+        val server = okhttp3.mockwebserver.MockWebServer()
+        repeat(9) { server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("""{"versionCode":1,"apkUrl":"https://x.test/a","sha256":"0"}""")) }
+        Updater.updateUrl = server.url("/latest.json").toString()
+        WhisperAccessibilityService.instance = Robolectric.buildService(WhisperAccessibilityService::class.java).get()
+        RecordingStore.upsertClip(ctx, SavedClip("a", "/none", System.currentTimeMillis() - 300_000, 9, "x", "EN", "en", "", "See you Thursday at six.", RecordingStore.STATUS_COMPLETED))
+        try {
+            for (mode in listOf(Look.Mode.LIGHT, Look.Mode.DARK)) {
+                Look.setMode(ctx, mode)
+                val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+                assertEquals(mode == Look.Mode.DARK, Look.dark)
+                val end = System.nanoTime() + 5_000_000_000
+                while (Updater.state.stage != Updater.Stage.CURRENT && System.nanoTime() < end) { idle(); Thread.sleep(20) }
+                idle()
+                assertTrue(Health.now(ctx).detail.startsWith("Up to date"))
+                val n = "20-${mode.name.lowercase()}"
+                shoot(a.window.decorView, "$n-home")
+                fun page(tile: String, shown: String, vararg sheets: String) {
+                    a.tap(tile); idle()
+                    assertTrue("$shown not on $tile", texts(a.window.decorView).any { it.text.toString() == shown })
+                    shootWhole(a, "$n-$tile")
+                    for (s in sheets) { a.tap(s); idle(); shootSheet(a, "$n-$tile-$s"); Sheet.latest!!.close(); idle() }
+                    a.onBackPressedDispatcher.onBackPressed(); idle()
+                }
+                page("Bubble", "Reset its place", "How it works")
+                page("Voice", "Start sound", "Start sound", "Longest dictation")
+                page("Your words", "Words to recognize", "Words to recognize")
+                page("Messages", "Language", "Language", "Use the chat for context")
+                page("Recent", "See you Thursday at six.")
+                page("Theme", "Dark")
+                page("Help", "Not working?")
+                page("Speech", "Service", "Service", "Google key")
+                a.tap("About"); idle(); shootWhole(a, "$n-About")
+                a.tap("Credits"); idle(); shootWhole(a, "$n-Credits")
+                a.tap("Hold to Talk GPL 3"); idle(); assertTrue(texts(Sheet.latest!!.content).any { "GNU GENERAL PUBLIC LICENSE" in it.text }); Sheet.latest!!.close()
+                a.onBackPressedDispatcher.onBackPressed(); idle()
+                a.tap("Report a bug"); idle(); shootWhole(a, "$n-bug")
+                a.onBackPressedDispatcher.onBackPressed(); idle(); a.onBackPressedDispatcher.onBackPressed(); idle()
+                a.tap("Backup"); idle(); shootSheet(a, "$n-Backup")
+            }
+        } finally {
+            server.shutdown()
+            Health.ask = realAsk
+            WhisperAccessibilityService.instance = null
+            Look.setMode(ctx, Look.Mode.LIGHT); Look.follow(ctx)
+        }
+    }
+
+    @Test fun `a bug report holds no app names and fits a link`() {
+        repeat(60) { Diag.log(ctx, "start in com.secret.chat, keyboard up. Some longer text to fill the link with, number $it") }
+        val report = Diag.publicReport(ctx)
+        assertTrue(report, "com.secret" !in report && "start in an app" in report)
+        val link = About.issue("It stops & forgets #1\nMore", report)
+        assertTrue(link.length <= 7000)
+        assertEquals("It stops & forgets #1", android.net.Uri.parse(link).getQueryParameter("title"))
+        assertTrue(About.notes(ctx).all { it.version.startsWith("1.") && it.lines.isNotEmpty() })
+    }
+
+    @Test fun `the keyboard follows the picked theme`() {
+        for ((mode, night) in listOf(Look.Mode.DARK to true, Look.Mode.LIGHT to false, Look.Mode.AUTO to null)) {
+            Look.setMode(ctx, mode)
+            assertEquals(night, helium314.keyboard.keyboard.KeyboardLook.picked())
+        }
+        Look.setMode(ctx, Look.Mode.LIGHT); Look.follow(ctx)
+    }
+
+    @Test fun `the strip says what is wrong`() {
+        ready()
+        val realAsk = Health.ask
+        try {
+            assertEquals(Health.Fix.BUBBLE, Health.now(ctx).fix)
+            WhisperAccessibilityService.instance = Robolectric.buildService(WhisperAccessibilityService::class.java).get()
+            Health.ask = { _, done -> done("Google didn't accept that key.") }
+            Health.check(ctx, again = true) {}; idle()
+            assertEquals(Health.Fix.KEY, Health.now(ctx).fix)
+            Health.ask = { _, done -> done(null) }
+            Health.check(ctx, again = true) {}; idle()
+            assertTrue(Health.now(ctx).good != false)
+            shadowOf(ctx as android.app.Application).denyPermissions(Manifest.permission.RECORD_AUDIO)
+            assertEquals(Health.Fix.MICROPHONE, Health.now(ctx).fix)
+        } finally {
+            Health.ask = realAsk
+            WhisperAccessibilityService.instance = null
+        }
     }
 
     @Test fun `try it screen shows the practice box when ready`() {

@@ -14,6 +14,7 @@ import android.os.Build
 import android.util.TypedValue
 import android.view.WindowInsets
 import android.view.WindowManager
+import helium314.keyboard.keyboard.KeyboardLook
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.settings.SettingsValues
 
@@ -189,7 +190,10 @@ object ResourceUtils {
         return v.type == TypedValue.TYPE_DIMENSION
     }
 
-    fun isNight(res: Resources): Boolean {
+    /** Whether the keyboard should be dark: what was picked in the app, or else what the phone does. */
+    fun isNight(res: Resources): Boolean = KeyboardLook.picked() ?: isPhoneNight(res)
+
+    fun isPhoneNight(res: Resources): Boolean {
         return (res.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     }
 }

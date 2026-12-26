@@ -132,7 +132,9 @@ class SetupActivity : AppCompatActivity() {
     private var banner: UpdateBanner? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Look.apply(this)
         super.onCreate(savedInstanceState)
+        Look.follow(this)
         Smooth.screen(this)
         val requested = savedInstanceState?.getString(STATE_STEP) ?: intent.getStringExtra(EXTRA_STEP)
         step = requested?.let { name -> Step.entries.firstOrNull { it.name == name } } ?: Step.WELCOME
@@ -254,7 +256,7 @@ class SetupActivity : AppCompatActivity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            setBackgroundColor(color(android.R.attr.colorBackground))
+            setBackgroundColor(Look.BACKGROUND)
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(footer)
         })
@@ -366,6 +368,8 @@ class SetupActivity : AppCompatActivity() {
         val input = EditText(this).apply {
             background = Look.card(context)
             setPadding(dp(16), dp(14), dp(16), dp(14))
+            setTextColor(Look.INK)
+            setHintTextColor(Look.MUTED)
             hint = "Maria Gonzalez\nAcme Plumbing"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_WORDS
@@ -410,6 +414,8 @@ class SetupActivity : AppCompatActivity() {
             val input = EditText(this).apply {
                 background = Look.card(context)
                 setPadding(dp(16), dp(14), dp(16), dp(14))
+                setTextColor(Look.INK)
+                setHintTextColor(Look.MUTED)
                 hint = "Tap here first"
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 minLines = 2
@@ -425,7 +431,7 @@ class SetupActivity : AppCompatActivity() {
         page.addView(TextView(this).apply {
             text = "✓ Done"
             textSize = 20f
-            setTextColor(color(com.google.android.material.R.attr.colorPrimary))
+            setTextColor(Look.ACCENT)
         }, spaced(20))
         footer.addView(primary("Continue") { next() })
     }
@@ -468,7 +474,7 @@ class SetupActivity : AppCompatActivity() {
         textSize = 27f
         typeface = Look.strong(context)
         letterSpacing = -0.02f
-        setTextColor(color(android.R.attr.textColorPrimary))
+        setTextColor(Look.INK)
         setPadding(0, dp(12), 0, dp(12))
     }
 
@@ -476,7 +482,7 @@ class SetupActivity : AppCompatActivity() {
         this.text = text
         textSize = if (muted) 15f else 17f
         setLineSpacing(dp(3).toFloat(), 1f)
-        setTextColor(color(if (muted) android.R.attr.textColorSecondary else android.R.attr.textColorPrimary))
+        setTextColor(if (muted) Look.MUTED else Look.INK)
         setPadding(0, dp(top), 0, 0)
     }
 
@@ -522,32 +528,19 @@ class SetupActivity : AppCompatActivity() {
         layoutParams = spaced(20)
     }
 
-    private fun primary(text: String, onClick: () -> Unit) = MaterialButton(this).apply {
-        this.text = text
-        textSize = 16f
-        minimumHeight = dp(56)
-        Look.primary(this)
-        layoutParams = spaced(0)
-        setOnClickListener { onClick() }
-    }
+    private fun primary(text: String, onClick: () -> Unit) =
+        Parts(this).button(text, onClick = onClick).apply { layoutParams = spaced(0) }
 
     private fun secondary(text: String, onClick: () -> Unit) =
-        MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            this.text = text
-            textSize = 16f
-            typeface = Look.strong(context)
-            strokeColor = android.content.res.ColorStateList.valueOf(Look.ACCENT)
-            cornerRadius = dp(Look.BUTTON_CORNER.toInt())
-            minimumHeight = dp(52)
-            Look.press(this)
-            layoutParams = spaced(12)
-            setOnClickListener { onClick() }
-        }
+        Parts(this).button(text, Parts.Kind.SOFT, onClick = onClick).apply { layoutParams = spaced(12) }
 
     private fun quiet(text: String, onClick: () -> Unit) =
         MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             this.text = text
-            layoutParams = spaced(0)
+            textSize = 15f
+            typeface = Look.strong(context)
+            setTextColor(Look.ACCENT)
+            layoutParams = spaced(4)
             setOnClickListener { onClick() }
         }
 
@@ -560,10 +553,6 @@ class SetupActivity : AppCompatActivity() {
 
     private fun prefs() = getSharedPreferences(AppPrefs.PREFS_NAME, MODE_PRIVATE)
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private fun color(attr: Int): Int {
-        val ta = obtainStyledAttributes(intArrayOf(attr))
-        return ta.getColor(0, 0).also { ta.recycle() }
-    }
 }
 
 /** Checks a pasted Gemini key without spending anything: it only lists the available models. */
