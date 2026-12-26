@@ -401,7 +401,7 @@ class OrbStage(
     companion object {
         /** The mic's size inside the pill. */
         private const val MIC_DP = 36
-        private const val SWIPE_DP = 48
+        private const val SWIPE_DP = 72
         private const val TOUCH_EXTRA_DP = 10
         const val GLIDE_MS = 420L
         /** Leaves quickly and settles gently. */

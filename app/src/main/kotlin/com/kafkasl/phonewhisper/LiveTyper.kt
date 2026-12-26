@@ -57,6 +57,8 @@ class LiveTyper(private val box: TextBox, private val clock: () -> Long = System
     private var expected = start?.text.orEmpty()
     private val replaced = ArrayDeque<Pair<String, Long>>()
     private var strangeSince: Long? = null
+    /** Live words that arrive late never replace the finished text. */
+    private var finished = false
     @Volatile private var typed = ""
 
     /** True once this box can't be written to, so the words have to be shown somewhere else. */
@@ -64,7 +66,7 @@ class LiveTyper(private val box: TextBox, private val clock: () -> Long = System
     val isTyping get() = typed.isNotEmpty() && !stopped
 
     @Synchronized fun update(words: String) {
-        if (stopped || words.isBlank()) return
+        if (stopped || finished || words.isBlank()) return
         val piece = Cleanup.withLeadingSpace(before, before.length, words.trim())
         if (piece == typed) return
         if (untouched(box.read()?.text)) {
@@ -79,6 +81,7 @@ class LiveTyper(private val box: TextBox, private val clock: () -> Long = System
 
     /** Leaves [text] in the box in place of the live words. */
     @Synchronized fun finish(text: String): Result {
+        finished = true
         if (typed.isEmpty()) return Result.NOTHING_TYPED
         return if (swap(Cleanup.withLeadingSpace(before, before.length, text.trim()))) Result.DONE else Result.BOX_CHANGED
     }

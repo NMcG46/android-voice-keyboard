@@ -257,7 +257,7 @@ class BubbleTest {
             assertEquals(View.VISIBLE, button.visibility)
             swipe(button, 0f, 0f)
             swipe(button, 20f, 60f)
-            swipe(button, 0f, 200f)
+            swipe(button, 0f, 300f)
             stage.think()
             swipe(button, 0f, 0f)
             stage.goBack(1000, 1500, 150) {}; idle(1000)
@@ -466,6 +466,65 @@ class BubbleTest {
             assertEquals("RECORDING", state())
         }
         assertEquals(quick, boxText)
+    }
+
+    /** Stops a dictation with [heard] in the box, then lets [then] play out what the speech service did. */
+    private fun afterLongTalk(heard: String, then: (call: (String, Array<Any?>) -> Unit) -> Unit) {
+        ready()
+        touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP); idle(100)
+        boxText = "Hi Sam."
+        val box = object : TextBox {
+            override fun read() = TextBox.Content(boxText, boxText.length, boxText.length)
+            override fun write(text: String, cursor: Int): Boolean { boxText = text; return true }
+        }
+        fun set(name: String, value: Any) =
+            WhisperAccessibilityService::class.java.getDeclaredField(name).apply { isAccessible = true }.set(service, value)
+        set("liveTyper", LiveTyper(box).also { it.update(heard) })
+        set("lastLiveDraftText", heard)
+        then { name, args ->
+            WhisperAccessibilityService::class.java.declaredMethods.first { it.name == name && it.parameterCount == args.size }
+                .apply { isAccessible = true }.invoke(service, *args)
+        }
+        idle(9000)
+    }
+
+    @Test fun `a long message stays in the box whatever goes wrong`() {
+        val long = (1..90).joinToString(" ") { "word$it" }
+        val preset = ShortcutStore.defaults().first()
+        val gen = { field<java.util.concurrent.atomic.AtomicLong>("sessionGen").get() }
+        val ways = mapOf<String, ((String, Array<Any?>) -> Unit) -> Unit>(
+            "short result" to { call -> call("onStage1Complete", arrayOf(gen(), "word1 were2", preset, null)) },
+            "empty result" to { call -> call("resetToIdle", arrayOf("I didn't hear any words.")) },
+            "nothing heard" to { call -> call("enterOfflineRetryState", arrayOf("/tmp/none.wav", preset, "", "no speech heard")) },
+            "offline" to { call -> call("enterOfflineRetryState", arrayOf("/tmp/none.wav", preset, "", "Unable to resolve host")) },
+        )
+        for ((way, happens) in ways) {
+            afterLongTalk(long) { happens(it) }
+            assertTrue("$way: $boxText", boxText.startsWith("Hi Sam.") && boxText.contains("word1 ", ignoreCase = true) && "word90" in boxText)
+            assertEquals(way, "IDLE", state())
+        }
+    }
+
+    @Test fun `stopping in the middle of a word keeps everything`() {
+        afterLongTalk("I will bring the ladder on Thursd") {
+            WhisperAccessibilityService::class.java.getDeclaredMethod("stopRecordingAndFinalize").apply { isAccessible = true }.invoke(service)
+        }
+        assertTrue(boxText, "ladder on Thursd" in boxText)
+    }
+
+    @Test fun `a swiped away dictation can still be found`() {
+        afterLongTalk("I will bring the ladder") { it("cancelActiveSession", arrayOf(false, false)) }
+        assertEquals("Hi Sam.", boxText)
+        assertEquals("I will bring the ladder", RecordingStore.listClips(ctx).first().finalText)
+    }
+
+    @Test fun `recordings that were never listed are found`() {
+        val dir = RecordingStore.recordingsDir(ctx.filesDir)
+        File(dir, "stray.wav").writeBytes(ByteArray(44 + 64000))
+        RecordingStore.adoptStrays(ctx.filesDir, System.currentTimeMillis() + 3_600_000)
+        val clip = RecordingStore.listClips(ctx).single { it.id == "stray" }
+        assertEquals(2, clip.durationSec)
+        assertEquals("RIFF", String(File(clip.wavPath).readBytes(), 0, 4))
     }
 
     private var boxText = ""

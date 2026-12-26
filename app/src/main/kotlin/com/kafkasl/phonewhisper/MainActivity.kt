@@ -171,7 +171,8 @@ class MainActivity : AppCompatActivity() {
         })
 
         val advanced = vertical(0).apply { visibility = View.GONE }
-        root.addView(settingsRow("Advanced", "Saved recordings, speech service and cleanup. You don't need these.") {
+        root.addView(settingsRow("Recent dictations", "Your last 10, to copy again or turn back into text") { showSavedRecordingsDialog() })
+        root.addView(settingsRow("Advanced", "Speech service and cleanup. You don't need these.") {
             advanced.visibility = if (advanced.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         })
         root.addView(advanced)
@@ -671,6 +672,7 @@ class MainActivity : AppCompatActivity() {
     // --- Saved Recordings Recovery Dialog ---
 
     private fun showSavedRecordingsDialog() {
+        RecordingStore.adoptStrays(filesDir)
         val clips = RecordingStore.listClips(this)
         if (clips.isEmpty()) {
             toast("No saved recordings")
@@ -764,7 +766,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         dialog = AlertDialog.Builder(this)
-            .setTitle("Saved recordings")
+            .setTitle("Recent dictations")
             .setView(ScrollView(this).apply { addView(container) })
             .setPositiveButton("Close", null)
             .show()
@@ -1239,6 +1241,7 @@ class MainActivity : AppCompatActivity() {
             "On-phone backup" to Look.Icon.PHONE,
             "Longest dictation" to Look.Icon.CLOCK,
             "Blocked apps" to Look.Icon.BLOCK,
+            "Recent dictations" to Look.Icon.CHAT,
             "Not working?" to Look.Icon.HELP,
             "Setup guide" to Look.Icon.GUIDE,
             "Practice" to Look.Icon.PLAY,
