@@ -26,7 +26,7 @@ object FillerWordRemover {
      * Word-boundaried + comma-absorbing; "mm"/"er" require the safe forms (>=2 m,
      * exact "er") so single letters and real words aren't touched.
      */
-    private val hesitation = Regex(
+    private val hesitation = rx(
         "(,\\s*)?\\b(um+|uh+|uhm+|hm+|mm+|mhm+|erm+|er)\\b(\\s*,)?",
         RegexOption.IGNORE_CASE,
     )
@@ -47,14 +47,14 @@ object FillerWordRemover {
         // 2. Comma/clause-bounded verbal tics (the meaningful uses have no comma).
         for (f in edgeFillers) {
             val e = Regex.escape(f)
-            result = Regex(",\\s*$e\\b", RegexOption.IGNORE_CASE).replace(result, "")  // "done, kind of"
-            result = Regex("\\b$e\\s*,", RegexOption.IGNORE_CASE).replace(result, "")  // "kind of, it's…"
+            result = rx(",\\s*$e\\b", RegexOption.IGNORE_CASE).replace(result, "")  // "done, kind of"
+            result = rx("\\b$e\\s*,", RegexOption.IGNORE_CASE).replace(result, "")  // "kind of, it's…"
         }
 
         // 3. Configured phrase fillers, longest-first ("you know" before "you").
         for (filler in fillerWords.sortedByDescending { it.length }) {
             val escaped = Regex.escape(filler)
-            val regex = Regex("(,\\s*)?\\b$escaped\\b(\\s*,)?", RegexOption.IGNORE_CASE)
+            val regex = rx("(,\\s*)?\\b$escaped\\b(\\s*,)?", RegexOption.IGNORE_CASE)
             val guard = guardedFillers[filler.lowercase()]
             result = if (guard != null) removeWithGuards(result, regex, guard)
             else regex.replace(result, "")
@@ -71,7 +71,7 @@ object FillerWordRemover {
         var cursor = 0
         for (m in matches) {
             val precedingWord = text.substring(0, m.range.first)
-                .split(Regex("\\s+")).lastOrNull { it.isNotEmpty() }
+                .split(rx("\\s+")).lastOrNull { it.isNotEmpty() }
                 ?.lowercase()?.trim('.', ',', '!', '?', ';', ':', '"', '\'')
             if (precedingWord != null && guardWords.contains(precedingWord)) continue // keep it
             sb.append(text, cursor, m.range.first)
@@ -83,10 +83,10 @@ object FillerWordRemover {
 
     private fun cleanUp(text: String): String {
         var r = text
-        r = r.replace(Regex("\\s{2,}"), " ")            // collapse runs of spaces
-        r = r.replace(Regex("\\s+([.,!?;:])"), "$1")     // no space before punctuation
-        r = r.replace(Regex("^\\s*,\\s*"), "")            // orphaned leading comma
-        r = r.replace(Regex(",\\s*,"), ",")               // double commas from adjacent removals
+        r = r.replace(rx("\\s{2,}"), " ")            // collapse runs of spaces
+        r = r.replace(rx("\\s+([.,!?;:])"), "$1")     // no space before punctuation
+        r = r.replace(rx("^\\s*,\\s*"), "")            // orphaned leading comma
+        r = r.replace(rx(",\\s*,"), ",")               // double commas from adjacent removals
         return r.trim()
     }
 }

@@ -21,6 +21,7 @@ import android.os.Bundle
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.SpannableStringBuilder
@@ -155,13 +156,19 @@ class WhisperAccessibilityService : AccessibilityService() {
     private val refreshDock = Runnable { updateDockForKeyboard() }
     private val recheckDock = Runnable { updateDockForKeyboard() }
 
-    /** Keeps the app up to date without anyone noticing. Costs next to nothing, and pauses while the phone sleeps. */
+    /** Keeps the app up to date without anyone noticing. Sleeps until the next check is due, and pauses while the phone sleeps. */
     private val updateTicker = object : Runnable {
         override fun run() {
+            val service = this@WhisperAccessibilityService
             // First, because a check that is still running holds back an install.
             installWhenQuiet()
-            Updater.checkIfDue(this@WhisperAccessibilityService) { ready -> if (ready) handler.post { installWhenQuiet() } }
-            handler.postDelayed(this, UPDATE_TICK_MS)
+            Updater.checkIfDue(service)
+            wakeIn(if (Updater.hasUpdate(service)) UPDATE_TICK_MS else maxOf(UPDATE_TICK_MS, Updater.untilDue(service)))
+        }
+
+        fun wakeIn(ms: Long) {
+            handler.removeCallbacks(this)
+            handler.postDelayed(this, ms)
         }
     }
 
@@ -173,8 +180,7 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     /** An update restarts this app, so it waits until nobody is typing, dictating or looking at it. */
     private fun installWhenQuiet() {
-        val typing = keyboardWindow() != null
-        if (state != State.IDLE || typing || PhoneBackup.downloading) return
+        if (state != State.IDLE || PhoneBackup.downloading || !Updater.hasUpdate(this) || keyboardWindow() != null) return
         Updater.installQuietly(this)
     }
 
@@ -207,7 +213,8 @@ class WhisperAccessibilityService : AccessibilityService() {
         showOverlays()
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
         scheduleDockRefresh()
-        if (prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)) thread { initLocalModel() }
+        Net.prepare()
+        Updater.onReady = { handler.post { installWhenQuiet(); updateTicker.wakeIn(UPDATE_TICK_MS) } }
         handler.postDelayed(updateTicker, 5_000L)
     }
 
@@ -322,8 +329,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         return y.coerceIn(statusBarHeight(), lowest.coerceAtLeast(statusBarHeight()))
     }
 
-    private fun isDictationAllowedHere(): Boolean {
-        val node = findFocusedEditableNode()
+    private fun isDictationAllowedHere(node: AccessibilityNodeInfo? = findFocusedEditableNode()): Boolean {
         val pkg = node?.packageName?.toString() ?: activeAppPackage()
         return node?.isPassword != true && pkg !in DictationPrefs.blockedApps(prefs())
     }
@@ -350,6 +356,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         cancelActiveSession(silent = true, keepWords = true)
         repairs.values.forEach { it.stop() }
         instance = null
+        Updater.onReady = null
         handler.removeCallbacksAndMessages(null)
         try { unregisterReceiver(screenOffReceiver) } catch (_: Exception) {}
         removeOverlays()
@@ -761,7 +768,9 @@ class WhisperAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (!isDictationAllowedHere()) {
+        // Asking another app about its text box takes a while, so this asks once.
+        val focused = findFocusedEditableNode()
+        if (!isDictationAllowedHere(focused)) {
             refuse("Dictation is off for this box")
             return
         }
@@ -769,7 +778,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         closeHint()
         polish?.let { settle(it, it.quick) }
         val gen = sessionGen.incrementAndGet()
-        targetPackage = findFocusedEditableNode()?.packageName?.toString() ?: activeAppPackage()
+        targetPackage = focused?.packageName?.toString() ?: activeAppPackage()
         Diag.log(this, "start in $targetPackage, keyboard ${if (imeTop > 0) "up" else "not up"}")
         timings = Timings()
         nextLiveWrite = 0L
@@ -779,7 +788,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         liveWords = ""
         endFixWatch()
         liveTyper = if (DictationPrefs.liveTyping(prefs())) {
-            findFocusedEditableNode()?.takeIf { it.isEditable && !it.isPassword }?.let { box ->
+            focused?.takeIf { it.isEditable && !it.isPassword }?.let { box ->
                 val app = box.packageName
                 LiveTyper(NodeTextBox(box) {
                     findFocusedEditableNode()?.takeIf { it.isEditable && !it.isPassword && it.packageName == app }
@@ -800,7 +809,6 @@ class WhisperAccessibilityService : AccessibilityService() {
         // The message so far and the last few dictations here help with unclear words. The chat itself only
         // goes along when the person has turned that on.
         activeContext = if (preset.postProcess && !useLocal) {
-            val focused = findFocusedEditableNode()
             ScreenContextCapture.capture(this, focused, RecentWords.of(targetPackage), DictationPrefs.readChat(prefs()))
                 .takeUnless { it.screenText.isBlank() && it.textBeforeCursor.isBlank() && it.recentDictations.isEmpty() }
         } else null
@@ -849,7 +857,7 @@ class WhisperAccessibilityService : AccessibilityService() {
 
         updateDockVisuals()
         handler.removeCallbacks(timerTicker)
-        handler.post(timerTicker)
+        handler.postDelayed(timerTicker, DictationPrefs.maxSeconds(prefs()) * 1000L)
 
         // Start cloud live WebSocket stream when not in local mode
         if (!useLocal) {
@@ -961,19 +969,21 @@ class WhisperAccessibilityService : AccessibilityService() {
             liveSession = connect()
             if (preset.postProcess) PostProcessor.warmUp(AppPrefs.cleanupBaseUrl(prefs()))
         } else {
+            // Loads while the person talks, so nothing has to stay in memory between dictations.
+            thread(name = "pw-local-warm") { initLocalModel() }
         }
 
         thread(name = "pw-audio-capture") {
-            // The microphone opens only after the tone has finished, so the tone is never recorded.
-            StartTone.playAndWait(this)
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             if (!recordingActive.get() || gen != sessionGen.get()) return@thread
             try {
                 recorder.startRecording()
             } catch (e: IllegalStateException) {
-                // Also happens when the person let go during the tone, which is not a fault.
+                // Also happens when the person let go at once, which is not a fault.
                 Diag.log(this, "microphone didn't start: ${e.message}")
                 return@thread
             }
+            val tone = StartTone.play(this)
             val focus = VoiceFocus(DictationPrefs.focusVoice(prefs()), VoiceFocus.lastVoiceDb)
             voiceFocus = focus
             val meter = SoundMeter()
@@ -984,9 +994,10 @@ class WhisperAccessibilityService : AccessibilityService() {
                 if (n > 0) {
                     timings.mark(Timings.Step.MIC)
                     audioPeak = maxOf(audioPeak, SelfCheck.peakOf(buf, n))
-                    focus.process(buf, n)
+                    val quiet = tone.over
+                    if (quiet) focus.process(buf, n)
                     diskRecorder.write(buf, 0, n)
-                    meter.feed(buf, n)
+                    if (quiet) meter.feed(buf, n)
                     if (!useLocal) {
                         liveSession?.sendPcm(buf, n)
                     }
@@ -1430,7 +1441,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                     ?.takeIf { it.isNotBlank() && it in installedModels }
                     ?: installedModels.first()
                 prefs().edit().putString(AppPrefs.KEY_LOCAL_MODEL, chosen).apply()
-                val loaded = LocalTranscriber.create(this, chosen)
+                val loaded = PhoneBackup.load(this)
                 localTranscriber = loaded
                 handler.post {
                     if (gen != sessionGen.get()) return@post

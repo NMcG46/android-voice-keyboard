@@ -43,6 +43,7 @@ android {
     @Suppress("DEPRECATION")
     kotlinOptions { jvmTarget = "17" }
 
+    // The tests simulate several Android versions at once, which needs more than the usual 512 MB.
     testOptions { targetSdk = 35; unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g"; it.maxParallelForks = 2 } } }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }

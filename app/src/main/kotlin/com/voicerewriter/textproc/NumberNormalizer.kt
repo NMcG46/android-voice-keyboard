@@ -12,7 +12,7 @@ object NumberNormalizer {
 
     fun normalize(text: String): String {
         if (text.isEmpty()) return text
-        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val words = text.split(rx("\\s+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return text
 
         val result = ArrayList<String>()

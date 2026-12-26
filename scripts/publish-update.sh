@@ -13,8 +13,29 @@ trap 'rm -rf "$out"' EXIT
 cp "$apk" "$out/hold-to-talk-$VERSION_CODE.apk"
 cp "$apk" "$out/hold-to-talk.apk"
 sha=$(sha256sum "$apk" | cut -d' ' -f1)
-printf '{"versionCode":%d,"apkUrl":"%s/hold-to-talk-%d.apk","sha256":"%s"}\n' \
-  "$VERSION_CODE" "$raw" "$VERSION_CODE" "$sha" > "$out/latest.json"
+
+# Phones on the version that is out now only need what changed. Without python3 and bsdiff4 they get the whole app.
+patch=
+if python3 -c 'import bsdiff4' 2>/dev/null || pip install -q bsdiff4 2>/dev/null; then
+  from=$(curl -fsSL "$raw/latest.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["versionCode"])' || true)
+  was=$(mktemp)
+  if [ -n "$from" ] && [ "$from" -lt "$VERSION_CODE" ] && curl -fsSL "$raw/hold-to-talk-$from.apk" -o "$was" &&
+    python3 -c 'import bsdiff4,sys; o,n,p=sys.argv[1:]; bsdiff4.file_diff(o,n,p); assert bsdiff4.patch(open(o,"rb").read(),open(p,"rb").read())==open(n,"rb").read()' \
+      "$was" "$apk" "$out/from-$from-to-$VERSION_CODE.patch"; then
+    patch=$(printf ',"patchFrom":%d,"patchUrl":"%s/from-%d-to-%d.patch"' "$from" "$raw" "$from" "$VERSION_CODE")
+    echo "Update from $from: $(du -h "$out/from-$from-to-$VERSION_CODE.patch" | cut -f1) instead of $(du -h "$apk" | cut -f1)"
+  else
+    rm -f "$out"/*.patch
+  fi
+  rm -f "$was"
+fi
+profile=
+if [ -f hold-to-talk.dm ] && [ ! hold-to-talk.dm -ot hold-to-talk.apk ]; then
+  cp hold-to-talk.dm "$out/hold-to-talk-$VERSION_CODE.dm"
+  profile=$(printf ',"profileUrl":"%s/hold-to-talk-%d.dm"' "$raw" "$VERSION_CODE")
+fi
+printf '{"versionCode":%d,"apkUrl":"%s/hold-to-talk-%d.apk","sha256":"%s"%s%s}\n' \
+  "$VERSION_CODE" "$raw" "$VERSION_CODE" "$sha" "$patch" "$profile" > "$out/latest.json"
 
 git -C "$out" init -q -b updates
 git -C "$out" add .

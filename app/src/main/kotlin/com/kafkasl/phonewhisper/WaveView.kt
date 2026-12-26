@@ -18,10 +18,13 @@ import kotlin.math.sqrt
 class WaveView(context: Context, private val bars: Int, private val gradient: IntArray = Look.WAVES) : View(context) {
     /** Where the sound is measured. Null lets the bars sink back to flat. */
     @Volatile var meter: SoundMeter? = null
+        set(value) { field = value; if (value != null) post(::follow) }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shown = FloatArray(bars)
-    private var drawnAt = 0L
+    private var steppedAt = 0L
+    private var running = false
+    private val tick = Runnable { running = false; if (step()) invalidate(); follow() }
     val frames = FrameCount()
 
     init { Smooth.view(this) }
@@ -30,26 +33,43 @@ class WaveView(context: Context, private val bars: Int, private val gradient: In
         paint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, gradient, null, Shader.TileMode.CLAMP)
     }
 
-    override fun onDraw(canvas: Canvas) {
+    /** Follows the sound once for each frame of the screen, and stops once there is none to follow. */
+    private fun follow() {
+        if (running || !isShown || meter == null && shown.all { it == 0f }) return
+        running = true
+        postOnAnimation(tick)
+    }
+
+    /** Moves the bars on. Returns false when they are where they were, so silence costs no drawing. */
+    private fun step(): Boolean {
         val levels = meter?.levels
         // By time, not by frame, so the motion is the same on a screen of any speed and only gets finer.
         val time = AnimationUtils.currentAnimationTimeMillis()
-        val passed = if (drawnAt == 0L) 16f else (time - drawnAt).coerceIn(1, 100).toFloat()
-        drawnAt = time
+        val passed = if (steppedAt == 0L) 16f else (time - steppedAt).coerceIn(1, 100).toFloat()
+        steppedAt = time
         val rise = 1 - exp(-passed / RISE_MS)
         val fall = 1 - exp(-passed / FALL_MS)
         if (levels != null) frames.frame(System.nanoTime())
+        var moved = false
+        for (i in 0 until bars) {
+            val before = shown[i]
+            val now = if (levels == null) 0f else at(levels, i.toFloat() / (bars - 1).coerceAtLeast(1))
+            // Up fast, and down a little slower so the eye can follow.
+            shown[i] += (now - before) * if (now > before) rise else fall
+            if (now == 0f && shown[i] < 0.002f) shown[i] = 0f
+            if (shown[i] != before) moved = true
+        }
+        return moved
+    }
+
+    override fun onDraw(canvas: Canvas) {
         val slot = width.toFloat() / bars
         val bar = slot * 0.55f
         for (i in 0 until bars) {
-            val now = if (levels == null) 0f else at(levels, i.toFloat() / (bars - 1).coerceAtLeast(1))
-            // Up fast, and down a little slower so the eye can follow.
-            shown[i] += (now - shown[i]) * if (now > shown[i]) rise else fall
             val h = bar + (height - bar) * shown[i]
             val x = i * slot + (slot - bar) / 2
             canvas.drawRoundRect(x, (height - h) / 2, x + bar, (height + h) / 2, bar / 2, bar / 2, paint)
         }
-        if (isShown) postInvalidateOnAnimation()
     }
 
     /** The level [part] of the way through [levels], between the two nearest bands. */
@@ -61,8 +81,8 @@ class WaveView(context: Context, private val bars: Int, private val gradient: In
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
-        drawnAt = 0L
-        if (isVisible) invalidate() else shown.fill(0f)
+        steppedAt = 0L
+        if (isVisible) follow() else { removeCallbacks(tick); running = false; shown.fill(0f) }
     }
 
     companion object {

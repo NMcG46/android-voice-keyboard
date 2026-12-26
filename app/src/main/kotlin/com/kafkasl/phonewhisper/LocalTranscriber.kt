@@ -4,20 +4,48 @@ import android.content.Context
 import android.util.Log
 import com.k2fsa.sherpa.onnx.*
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Local on-device transcription via sherpa-onnx.
  * Models are loaded from the app's external files dir.
  */
-class LocalTranscriber private constructor(private val recognizer: OfflineRecognizer, private val maxSeconds: Double?) {
+class LocalTranscriber private constructor(private val config: OfflineRecognizerConfig, private val maxSeconds: Double?) {
+    /** The model in memory. It takes hundreds of megabytes, so it leaves again after [IDLE_MS] without work. */
+    private var loaded: OfflineRecognizer? = null
+    private var letGo: ScheduledFuture<*>? = null
 
-    /** Transcribe raw PCM float samples. Blocking — call from background thread. */
-    fun transcribe(samples: FloatArray, sampleRate: Int = 16000): String {
-        if (maxSeconds == null) return transcribePiece(samples, sampleRate)
-        return joinPieces(pieces(samples, sampleRate, maxSeconds).map { transcribePiece(samples.copyOfRange(it.first, it.last + 1), sampleRate) })
+    /** Loads the model now, so it is ready by the time the person stops talking. Slow. */
+    @Synchronized fun prepare(): OfflineRecognizer {
+        letGo?.cancel(false)
+        letGo = timer.schedule(::release, IDLE_MS, TimeUnit.MILLISECONDS)
+        return loaded ?: OfflineRecognizer(assetManager = null, config = config).also { loaded = it }
     }
 
-    private fun transcribePiece(samples: FloatArray, sampleRate: Int): String {
+    @Synchronized fun release() {
+        letGo?.cancel(false)
+        loaded?.release()
+        loaded = null
+    }
+
+    /** Transcribe raw PCM float samples. Blocking — call from background thread. */
+    @Synchronized fun transcribe(samples: FloatArray, sampleRate: Int = 16000): String {
+        val recognizer = prepare()
+        try {
+            return transcribe(recognizer, samples, sampleRate)
+        } finally {
+            prepare() // starts the idle time over
+        }
+    }
+
+    private fun transcribe(recognizer: OfflineRecognizer, samples: FloatArray, sampleRate: Int): String {
+        if (maxSeconds == null) return transcribePiece(recognizer, samples, sampleRate)
+        return joinPieces(pieces(samples, sampleRate, maxSeconds).map { transcribePiece(recognizer, samples.copyOfRange(it.first, it.last + 1), sampleRate) })
+    }
+
+    private fun transcribePiece(recognizer: OfflineRecognizer, samples: FloatArray, sampleRate: Int): String {
         val stream = recognizer.createStream()
         stream.acceptWaveform(samples, sampleRate)
         recognizer.decode(stream)
@@ -28,6 +56,8 @@ class LocalTranscriber private constructor(private val recognizer: OfflineRecogn
 
     companion object {
         private const val TAG = "LocalTranscriber"
+        private const val IDLE_MS = 3 * 60 * 1000L
+        private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "speech-model-idle").apply { isDaemon = true } }
         /** Moonshine returns nothing at all for anything longer than about nine seconds. */
         private const val MOONSHINE_SECONDS = 8.5
 
@@ -93,9 +123,10 @@ class LocalTranscriber private constructor(private val recognizer: OfflineRecogn
             }
 
             return try {
-                val recognizer = OfflineRecognizer(assetManager = null, config = config)
-                Log.i(TAG, "Loaded model: $modelName")
-                LocalTranscriber(recognizer, MOONSHINE_SECONDS.takeIf { config.modelConfig.moonshine.encoder.isNotEmpty() })
+                LocalTranscriber(config, MOONSHINE_SECONDS.takeIf { config.modelConfig.moonshine.encoder.isNotEmpty() }).also {
+                    it.prepare()
+                    Log.i(TAG, "Loaded model: $modelName on ${Cores.fast} cores")
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load model: ${e.message}")
                 null
@@ -107,7 +138,7 @@ class LocalTranscriber private constructor(private val recognizer: OfflineRecogn
             val p = dir.absolutePath
             val tokens = dir.listFiles()?.firstOrNull { it.name.endsWith("tokens.txt") }?.absolutePath
                 ?: return null
-            val threads = 4
+            val threads = Cores.fast
 
             // Moonshine v2 (encoder + one merged decoder file, no preprocess.onnx)
             val mergedDecoder = findFile(p, "merged")

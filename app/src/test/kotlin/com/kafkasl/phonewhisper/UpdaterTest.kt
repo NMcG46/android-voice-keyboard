@@ -101,7 +101,12 @@ class UpdaterTest {
     }
 
     @After fun tearDown() {
+        // A check that is still running would hand its answer to the next test.
+        val busy = Updater.javaClass.getDeclaredField("busy").apply { isAccessible = true }
+        val end = System.nanoTime() + 5_000_000_000
+        while (busy.getBoolean(Updater) && System.nanoTime() < end) Thread.sleep(5)
         server.shutdown()
+        shadowOf(ctx.packageManager).setCanRequestPackageInstalls(false)
         ctx.cacheDir.listFiles()?.forEach { it.delete() }
     }
 

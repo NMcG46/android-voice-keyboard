@@ -1,0 +1,18 @@
+# The code Android prepares when the app is installed, so nothing is slow the first few times.
+# Libraries such as Compose bring their own lists. The build translates these names for the shrunk app.
+Lcom/kafkasl/phonewhisper/**;
+HSPLcom/kafkasl/phonewhisper/**;->**(**)**
+Lcom/voicerewriter/textproc/**;
+HSPLcom/voicerewriter/textproc/**;->**(**)**
+Lokhttp3/**;
+HSPLokhttp3/**;->**(**)**
+Lokio/**;
+HSPLokio/**;->**(**)**
+Lhelium314/keyboard/keyboard/**;
+HSPLhelium314/keyboard/keyboard/**;->**(**)**
+Lhelium314/keyboard/latin/**;
+HSPLhelium314/keyboard/latin/**;->**(**)**
+Lhelium314/keyboard/event/**;
+HSPLhelium314/keyboard/event/**;->**(**)**
+Lcom/android/inputmethod/**;
+HSPLcom/android/inputmethod/**;->**(**)**

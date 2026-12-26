@@ -129,7 +129,8 @@ class LiveConnectionTest {
             override fun onFinalized(fullText: String) { result.complete(fullText) }
             override fun onError(message: String, partialCommitted: String) { result.complete(partialCommitted) }
         })
-        repeat(live.size) { session.sendPcm(ByteArray(1024), 1024) }
+        // As much sound as goes into one message to Google, so the server answers each of them.
+        repeat(live.size) { session.sendPcm(ByteArray(2048), 2048) }
         while (seen.get() < live.size) Thread.sleep(5)
         session.finish()
         return result.get(8, TimeUnit.SECONDS)

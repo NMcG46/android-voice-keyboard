@@ -91,7 +91,7 @@ object VocabCorrector {
             // Gate→Gita, mishearing→Masi). Contacts still bias Whisper via biasPrompt().
             val fuzzy = !e.isSnippet && e.aliases.isNotEmpty()
             for (phrase in e.matchPhrases()) {
-                val ptoks = phrase.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+                val ptoks = phrase.lowercase().split(rx("\\s+")).filter { it.isNotEmpty() }
                 if (ptoks.isNotEmpty()) targets.add(Target(replacement, ptoks, fuzzy = fuzzy))
             }
         }
@@ -159,7 +159,7 @@ object VocabCorrector {
 
     private fun tokenize(text: String): List<Tok> {
         val out = ArrayList<Tok>()
-        for (m in Regex("[\\p{L}\\p{N}'’]+").findAll(text)) {
+        for (m in rx("[\\p{L}\\p{N}'’]+").findAll(text)) {
             out.add(Tok(m.value.lowercase().trim('\'', '’'), m.range.first, m.range.last + 1))
         }
         return out

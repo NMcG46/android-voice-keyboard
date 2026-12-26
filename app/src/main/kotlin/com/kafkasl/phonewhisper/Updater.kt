@@ -10,11 +10,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -37,6 +37,8 @@ object Updater {
     private const val KEY_TRIED_AT = "tried_at"
     /** The file is tiny, and this only runs while the phone is awake. */
     private const val CHECK_EVERY_MS = 15 * 60 * 1000L
+    /** Waking the mobile network costs far more battery than the check itself. */
+    private const val CHECK_ON_MOBILE_DATA_MS = 60 * 60 * 1000L
     private const val TRY_AGAIN_MS = 6 * 60 * 60 * 1000L
     private const val KEY_NOTIFIED = "notified_version"
     private const val INSTALL_TIMEOUT_MS = 90_000L
@@ -45,7 +47,10 @@ object Updater {
     const val EXTRA_INSTALL = "install_update"
     const val ACTION_STATUS = "com.kafkasl.phonewhisper.UPDATE_STATUS"
 
-    data class Release(val versionCode: Int, val apkUrl: String, val sha256: String)
+    /** [patchUrl] leads to only what changed since [patchFrom], which is a small part of the whole app. */
+    data class Release(val versionCode: Int, val apkUrl: String, val sha256: String, val patchFrom: Int = 0, val patchUrl: String = "",
+        /** The list of code that Android should prepare during the install, so the new version is fast at once. */
+        val profileUrl: String = "")
 
     @Volatile private var busy = false
     private val waiting = mutableListOf<(Boolean) -> Unit>()
@@ -57,10 +62,10 @@ object Updater {
     internal fun freshUrlOf(url: String): String? =
         Regex("https://raw\\.githubusercontent\\.com/([^/]+/[^/]+)/([^/]+)/(.+)").matchEntire(url)?.destructured
             ?.let { (repo, branch, file) -> "https://api.github.com/repos/$repo/contents/$file?ref=$branch" }
-    private val client = OkHttpClient.Builder()
+    private val client by lazy { Net.client.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
-        .build()
+        .build() }
 
     enum class Stage { IDLE, CHECKING, DOWNLOADING, READY, INSTALLING, CONFIRM, FAILED, CURRENT }
 
@@ -84,6 +89,8 @@ object Updater {
     /** Android's own "update this app?" screen, when it wants a tap first. */
     @Volatile var confirmIntent: Intent? = null
     @Volatile var onChange: (() -> Unit)? = null
+    /** Hears when an update is downloaded and can go in. */
+    @Volatile var onReady: (() -> Unit)? = null
     /** The app screen in view, if any. Android only lets a visible screen open the installer. */
     @Volatile var visibleScreen: Activity? = null
     /** Ignores news about installs that were replaced by a newer attempt. */
@@ -91,11 +98,17 @@ object Updater {
 
     internal fun parseRelease(json: String): Release? = try {
         val obj = JSONObject(json)
-        Release(obj.getInt("versionCode"), obj.getString("apkUrl"), obj.getString("sha256"))
+        Release(obj.getInt("versionCode"), obj.getString("apkUrl"), obj.getString("sha256"),
+            obj.optInt("patchFrom"), obj.optString("patchUrl").takeIf { it.startsWith("https://") }.orEmpty(),
+            obj.optString("profileUrl").takeIf { it.startsWith("https://") }.orEmpty())
             .takeIf { it.apkUrl.startsWith("https://") }
     } catch (_: Exception) {
         null
     }
+
+    private fun profileFile(ctx: Context, code: Int) = File(ctx.cacheDir, "update-$code.dm")
+    /** True while an install includes a profile, so a phone that refuses it can go on without. */
+    @Volatile private var withProfile = false
 
     private fun apkFile(ctx: Context, code: Int) = File(ctx.cacheDir, "update-$code.apk")
 
@@ -105,9 +118,19 @@ object Updater {
         ?.maxByOrNull { it.name.removePrefix("update-").removeSuffix(".apk").toInt() }
 
     fun checkIfDue(ctx: Context, done: (Boolean) -> Unit = {}) {
-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (System.currentTimeMillis() - prefs.getLong(KEY_LAST_CHECK, 0L) >= CHECK_EVERY_MS) check(ctx, done)
+        if (untilDue(ctx) <= 0) check(ctx, done)
     }
+
+    /** How long until the next check, or 0 when it is time. */
+    fun untilDue(ctx: Context): Long {
+        val metered = try { ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered } catch (_: SecurityException) { false }
+        val every = if (metered) CHECK_ON_MOBILE_DATA_MS else CHECK_EVERY_MS
+        val since = System.currentTimeMillis() - ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_CHECK, 0L)
+        // A clock that was set back must not stop the checks.
+        return if (since < 0) 0 else (every - since).coerceAtLeast(0)
+    }
+
+    fun hasUpdate(ctx: Context) = readyApk(ctx) != null
 
     /** Looks for a newer release and downloads it. [done] gets true when an update is ready. */
     fun check(ctx: Context, done: (Boolean) -> Unit = {}) {
@@ -123,7 +146,7 @@ object Updater {
             var ready = false
             try {
                 if (state.version == 0) set(app, State(Stage.CHECKING))
-                val release = newest()
+                val release = newest(app)
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
                 if (release.versionCode > BuildConfig.VERSION_CODE) {
@@ -146,19 +169,28 @@ object Updater {
             }
             val callers = synchronized(waiting) { busy = false; waiting.toList().also { waiting.clear() } }
             callers.forEach { it(ready) }
+            if (ready) onReady?.invoke()
         }
     }
 
-    private fun newest(): Release {
-        freshUrl?.let { url -> runCatching { fetch(url) }.getOrNull() }?.let { return it }
-        return fetch(updateUrl)
+    private fun newest(ctx: Context): Release {
+        freshUrl?.let { url -> runCatching { fetch(ctx, url) }.getOrNull() }?.let { return it }
+        return fetch(ctx, updateUrl)
     }
 
-    private fun fetch(url: String): Release {
-        val request = Request.Builder().url(url).header("Accept", "application/vnd.github.raw+json").build()
-        return client.newCall(request).execute().use { r ->
+    private fun fetch(ctx: Context, url: String): Release {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val request = Request.Builder().url(url).header("Accept", "application/vnd.github.raw+json")
+        val known = prefs.getString("known $url", null)
+        // "Only if it changed since." GitHub doesn't count an unchanged answer against its limit.
+        if (known != null) prefs.getString("tag $url", null)?.let { request.header("If-None-Match", it) }
+        return client.newCall(request.build()).execute().use { r ->
+            if (r.code == 304 && known != null) return parseRelease(known) ?: throw IOException("unreadable update information")
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-            parseRelease(r.body?.string().orEmpty()) ?: throw IOException("unreadable update information")
+            val body = r.body?.string().orEmpty()
+            val release = parseRelease(body) ?: throw IOException("unreadable update information")
+            prefs.edit().putString("known $url", body).putString("tag $url", r.header("ETag")).apply()
+            release
         }
     }
 
@@ -175,8 +207,34 @@ object Updater {
         if (target.exists()) return
         clearOld(ctx)
         set(ctx, State(Stage.DOWNLOADING, release.versionCode))
+        if (Build.VERSION.SDK_INT >= 31 && release.profileUrl.isNotEmpty()) {
+            val profile = profileFile(ctx, release.versionCode)
+            try { save(ctx, release, release.profileUrl, profile) } catch (_: IOException) { profile.delete() }
+        }
         val part = File(ctx.cacheDir, "update.part")
-        client.newCall(Request.Builder().url(release.apkUrl).build()).execute().use { r ->
+        if (release.patchFrom == BuildConfig.VERSION_CODE && release.patchUrl.isNotEmpty()) try {
+            val patch = File(ctx.cacheDir, "update.patch")
+            save(ctx, release, release.patchUrl, patch)
+            Patch.apply(File(ctx.applicationInfo.sourceDir), patch, part)
+            patch.delete()
+            if (sha256(part).equals(release.sha256, ignoreCase = true) && part.renameTo(target)) {
+                Diag.log(ctx, "update: only the changes were downloaded")
+                return
+            }
+            Diag.log(ctx, "update: the changes didn't fit, getting all of it")
+        } catch (e: Exception) {
+            Diag.log(ctx, "update: the changes didn't work, getting all of it: ${e.javaClass.simpleName}")
+        }
+        save(ctx, release, release.apkUrl, part)
+        if (!sha256(part).equals(release.sha256, ignoreCase = true)) {
+            part.delete()
+            throw IOException("the download was damaged")
+        }
+        if (!part.renameTo(target)) throw IOException("it couldn't be saved")
+    }
+
+    private fun save(ctx: Context, release: Release, url: String, part: File) {
+        client.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             val body = r.body ?: throw IOException("Empty download")
             val total = body.contentLength()
@@ -194,11 +252,6 @@ object Updater {
                 }
             }
         }
-        if (!sha256(part).equals(release.sha256, ignoreCase = true)) {
-            part.delete()
-            throw IOException("the download was damaged")
-        }
-        if (!part.renameTo(target)) throw IOException("it couldn't be saved")
     }
 
     private fun sha256(file: File): String {
@@ -298,6 +351,13 @@ object Updater {
                         apk.inputStream().use { it.copyTo(out) }
                         session.fsync(out)
                     }
+                    val profile = profileFile(app, version)
+                    withProfile = profile.exists()
+                    // Android pairs the two by name.
+                    if (withProfile) session.openWrite("app.dm", 0, profile.length()).use { out ->
+                        profile.inputStream().use { it.copyTo(out) }
+                        session.fsync(out)
+                    }
                     val intent = Intent(app, UpdateReceiver::class.java).setAction(ACTION_STATUS)
                     val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                         (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
@@ -326,6 +386,13 @@ object Updater {
             return
         }
         confirmIntent = null
+        if (withProfile && status in listOf(PackageInstaller.STATUS_FAILURE, PackageInstaller.STATUS_FAILURE_INVALID)) {
+            withProfile = false
+            profileFile(ctx, version).delete()
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_TRIED).apply()
+            Diag.log(ctx, "update: trying again without the profile")
+            return install(ctx)
+        }
         if (status == PackageInstaller.STATUS_SUCCESS) set(ctx, State(Stage.CURRENT))
         else set(ctx, State(Stage.FAILED, version,
             message = installProblem(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))))
@@ -366,8 +433,8 @@ object Updater {
 
     internal fun set(ctx: Context, new: State, log: Boolean = true) {
         state = new
-        if (log) Diag.log(ctx, "update: ${new.text}")
         onChange?.invoke()
+        if (log) Diag.log(ctx, "update: ${new.text}")
     }
 }
 
