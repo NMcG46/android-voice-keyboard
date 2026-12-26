@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.keyboard
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+
+/**
+ * How the default theme and the keyboard's settings look. The app sets it before anything is shown, so the
+ * keyboard always matches the rest of the app.
+ */
+class KeyboardLook(
+    val accent: Int = 0xFF1459E0.toInt(),
+    /** text and icons on [accent] */
+    val onAccent: Int = Color.WHITE,
+    /** behind the keys */
+    val keyboard: Int = 0xFFE6E9F0.toInt(),
+    val key: Int = Color.WHITE,
+    /** shift, delete and the other side keys */
+    val sideKey: Int = 0xFFD3D8E4.toInt(),
+    /** in dp */
+    val keyCorner: Float = 10f,
+    val ink: Int = 0xFF12131A.toInt(),
+    val muted: Int = 0xFF606675.toInt(),
+    /** the settings screens */
+    val screen: Int = 0xFFF4F5F8.toInt(),
+    val card: Int = Color.WHITE,
+    val line: Int = 0xFFE1E4EC.toInt(),
+    val tint: Int = 0xFFE2EBFF.toInt(),
+    val dark: Boolean = false,
+    val font: (Context) -> Typeface? = { null },
+    val strongFont: (Context) -> Typeface? = { null },
+    /** the mic key, with its icon color */
+    val mic: ((Context) -> Drawable)? = null,
+    val onMic: Int = ink
+) {
+    companion object {
+        @Volatile
+        var current = KeyboardLook()
+    }
+}
