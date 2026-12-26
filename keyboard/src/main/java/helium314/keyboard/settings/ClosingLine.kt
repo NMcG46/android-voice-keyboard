@@ -35,7 +35,7 @@ private fun lineOf(page: String?): Int = when (page) {
     SettingsDestination.MakeItYours -> R.string.closing_yours
     SettingsDestination.AppearanceSize -> R.string.closing_size
     SettingsDestination.AppearanceEmoji -> R.string.closing_emoji
-    SettingsDestination.SoundVibration -> R.string.closing_sound
+    SettingsDestination.SoundVibration, SettingsDestination.ClickSpeed -> R.string.closing_sound
     SettingsDestination.Preferences -> R.string.closing_preferences
     SettingsDestination.Toolbar -> R.string.closing_toolbar
     SettingsDestination.GestureTyping -> R.string.closing_gestures

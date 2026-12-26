@@ -55,6 +55,11 @@ object AppUpgrade {
         val oldVersion = prefs.getInt(Settings.PREF_VERSION_CODE, 0)
         if (oldVersion == BuildConfig.VERSION_CODE)
             return
+        // the warm wood sounded late on phone speakers, so everyone who had it starts with the crisp click once
+        if (!prefs.getBoolean(Settings.PREF_CRISP_CLICK_GIVEN, false)) prefs.edit {
+            putBoolean(Settings.PREF_CRISP_CLICK_GIVEN, true)
+            if (prefs.getString(Settings.PREF_KEYPRESS_SOUND_STYLE, null) == "wood") remove(Settings.PREF_KEYPRESS_SOUND_STYLE)
+        }
         // clear extracted dictionaries, in case updated version contains newer ones
         val assetsList = DictionaryInfoUtils.getAssetsDictionaryList(context)
         DictionaryInfoUtils.getCacheDirectories(context).forEach { dir ->

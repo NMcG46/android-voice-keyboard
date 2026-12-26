@@ -105,14 +105,14 @@ class AudioAndHapticFeedbackManager private constructor() {
         val settings = mSettingsValues ?: return
         val volume = loudness(settings.mKeypressSoundVolume)
         val style = keyClickStyle()
-        if (style != null) {
+        if (style != null && settings.mKeypressSoundWay != KeyClick.Way.ANDROID) {
             val kind = when (code) {
                 KeyCode.DELETE, KeyCode.DELETE_WORD, KeyCode.FORWARD_DELETE, KeyCode.FORWARD_DELETE_WORD -> KeyClick.DELETE
                 Constants.CODE_ENTER -> KeyClick.ENTER
                 Constants.CODE_SPACE -> KeyClick.SPACE
                 else -> KeyClick.LETTER
             }
-            if (KeyClick.press(mContext ?: return, style, kind, volume, keyXRatio, settings.mSoundPlayOverBluetooth)) return
+            if (KeyClick.press(mContext ?: return, style, kind, volume, keyXRatio, settings.mSoundPlayOverBluetooth, settings.mKeypressSoundWay)) return
         }
 
         val audioManager = mAudioManager ?: return
@@ -353,6 +353,14 @@ class AudioAndHapticFeedbackManager private constructor() {
         if (mInputViewShown) prepareSound()
     }
 
+    /** Gets the sound ready with the settings as they are now, for a page where keys are tried. */
+    fun prepareToTry() {
+        val settings = Settings.getInstance()
+        settings.loadSettings(mContext ?: return)
+        onSettingsChanged(Settings.getValues())
+        prepareSound()
+    }
+
     /** One key press with the settings as they are now, for someone who is just changing them. */
     fun tryOut(view: View?) {
         val settings = Settings.getInstance()
@@ -376,7 +384,9 @@ class AudioAndHapticFeedbackManager private constructor() {
     private fun prepareSound() {
         val context = mContext ?: return
         val style = keyClickStyle()
-        if (mSoundOn && style != null) KeyClick.prepare(context, style, mSettingsValues?.mSoundPlayOverBluetooth == true)
+        val way = mSettingsValues?.mKeypressSoundWay ?: KeyClick.Way.SYSTEM
+        if (mSoundOn && style != null && way != KeyClick.Way.ANDROID)
+            KeyClick.prepare(context, style, mSettingsValues?.mSoundPlayOverBluetooth == true, way)
         else KeyClick.close()
     }
 

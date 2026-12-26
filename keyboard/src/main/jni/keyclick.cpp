@@ -149,7 +149,7 @@ void close() {
     for (Voice &voice : voices) voice = {};
 }
 
-bool open(int style, bool fast) {
+bool open(int style, bool fast, int usage) {
     close();
     lost.store(false);
     late = 0;
@@ -162,7 +162,7 @@ bool open(int style, bool fast) {
     // no sample rate: the phone's own is the only one with a fast way to the speaker
     AAudioStreamBuilder_setPerformanceMode(builder, fast ? AAUDIO_PERFORMANCE_MODE_LOW_LATENCY : AAUDIO_PERFORMANCE_MODE_NONE);
     AAudioStreamBuilder_setSharingMode(builder, fast ? AAUDIO_SHARING_MODE_EXCLUSIVE : AAUDIO_SHARING_MODE_SHARED); // shared if it's taken
-    AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_ASSISTANCE_SONIFICATION); // follows the System volume
+    AAudioStreamBuilder_setUsage(builder, usage); // which of the phone's volumes it follows, and which way it takes
     AAudioStreamBuilder_setContentType(builder, AAUDIO_CONTENT_TYPE_SONIFICATION);
     AAudioStreamBuilder_setDataCallback(builder, fill, nullptr);
     AAudioStreamBuilder_setErrorCallback(builder, onError, nullptr);
@@ -196,7 +196,16 @@ bool open(int style, bool fast) {
 
 #define JNI(result, name) extern "C" JNIEXPORT result JNICALL Java_helium314_keyboard_latin_sound_KeyClick_##name
 
-JNI(jboolean, open)(JNIEnv *, jobject, jint style, jboolean fast) { return open(style, fast); }
+JNI(jboolean, open)(JNIEnv *, jobject, jint style, jboolean fast, jint usage) { return open(style, fast, usage); }
+
+/** The sound itself, for Android's own player. */
+JNI(jshortArray, samples)(JNIEnv *env, jobject, jint style, jint kind) {
+    static Sound sound; // too big for the stack, and only one thread asks
+    render(style, kind % KINDS, sound);
+    jshortArray result = env->NewShortArray(sound.length);
+    if (result) env->SetShortArrayRegion(result, 0, sound.length, sound.samples);
+    return result;
+}
 
 /** Whether what is open can go on. Starting a running stream again is an error for Android, so ask this first. */
 JNI(jboolean, isAlive)(JNIEnv *, jobject) { return stream && !lost.load(); }

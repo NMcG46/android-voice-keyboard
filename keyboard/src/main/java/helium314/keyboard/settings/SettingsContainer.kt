@@ -296,6 +296,7 @@ object SettingsWithoutKey {
     const val SCREEN_NAV_DICTIONARIES = "screen_nav_dictionaries"
     const val SCREEN_NAV_BACKGROUND_SERVICES = "screen_nav_background_services"
     const val SCREEN_NAV_SOUND = "screen_nav_sound"
+    const val CLICK_SPEED = "click_speed_page"
     const val SCREEN_NAV_VOICE = "screen_nav_voice"
     const val SCREEN_NAV_TRANSLATION = "screen_nav_translation"
     const val SCREEN_NAV_HANDWRITING = "screen_nav_handwriting"

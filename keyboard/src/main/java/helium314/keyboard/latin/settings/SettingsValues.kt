@@ -20,6 +20,7 @@ import helium314.keyboard.compat.locale
 import helium314.keyboard.keyboard.KeyboardActionListener
 import helium314.keyboard.keyboard.KeyboardTheme
 import helium314.keyboard.keyboard.internal.keyboard_parser.POPUP_KEYS_NORMAL
+import helium314.keyboard.latin.sound.KeyClick
 import helium314.keyboard.latin.InputAttributes
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.RichInputMethodManager
@@ -222,6 +223,7 @@ open class SettingsValues(
     val mHapticEngine: String
     val mKeypressSoundVolume: Float
     val mKeypressSoundStyle: String
+    val mKeypressSoundWay: KeyClick.Way
     val mSoundMuteInSilent: Boolean
     val mSoundMuteInDnd: Boolean
     val mSoundPlayOverBluetooth: Boolean
@@ -414,6 +416,7 @@ open class SettingsValues(
         mKeypressVibrationAmplitude = prefs.getInt(Settings.PREF_VIBRATION_AMPLITUDE_SETTINGS, Defaults.PREF_VIBRATION_AMPLITUDE_SETTINGS)
         mHapticEngine = prefs.getString(Settings.PREF_HAPTIC_ENGINE, Defaults.PREF_HAPTIC_ENGINE) ?: Defaults.PREF_HAPTIC_ENGINE
         mKeypressSoundVolume = prefs.getFloat(Settings.PREF_KEYPRESS_SOUND_VOLUME, Defaults.PREF_KEYPRESS_SOUND_VOLUME)
+        mKeypressSoundWay = KeyClick.Way.of(prefs.getString(Settings.PREF_KEYPRESS_SOUND_WAY, null))
         mKeypressSoundStyle = prefs.getString(Settings.PREF_KEYPRESS_SOUND_STYLE, Defaults.PREF_KEYPRESS_SOUND_STYLE) ?: Defaults.PREF_KEYPRESS_SOUND_STYLE
         mSoundMuteInSilent = prefs.getBoolean(Settings.PREF_SOUND_MUTE_IN_SILENT, Defaults.PREF_SOUND_MUTE_IN_SILENT)
         mSoundMuteInDnd = prefs.getBoolean(Settings.PREF_SOUND_MUTE_IN_DND, Defaults.PREF_SOUND_MUTE_IN_DND)

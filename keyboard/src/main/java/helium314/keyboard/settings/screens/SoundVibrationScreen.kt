@@ -41,6 +41,8 @@ import helium314.keyboard.settings.NextScreenIcon
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.SettingsActivity
+import helium314.keyboard.settings.SettingsDestination
+import helium314.keyboard.settings.SettingsWithoutKey
 import helium314.keyboard.settings.preferences.ListPreference
 import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.preferences.SliderPreference
@@ -64,6 +66,7 @@ fun SoundVibrationScreen(onClickBack: () -> Unit) {
         listOf(
             R.string.menu_sound,
             Settings.PREF_SOUND_ON,
+            if (sound) SettingsWithoutKey.CLICK_SPEED else null,
             if (sound) Settings.PREF_KEYPRESS_SOUND_STYLE else null,
             if (sound) Settings.PREF_KEYPRESS_SOUND_VOLUME else null,
             if (sound) Settings.PREF_SOUND_PLAY_OVER_BLUETOOTH else null,
@@ -196,6 +199,14 @@ private fun tryOut() = AudioAndHapticFeedbackManager.getInstance().tryOut(null)
 fun createSoundVibrationSettings(context: Context) = listOf(
     Setting(context, Settings.PREF_SOUND_ON, R.string.sound_on_keypress) {
         SwitchPreference(it, Defaults.PREF_SOUND_ON) { tryOut() }
+    },
+    Setting(context, SettingsWithoutKey.CLICK_SPEED, R.string.click_speed, R.string.click_speed_summary) {
+        Preference(
+            name = it.title,
+            description = it.description,
+            onClick = { SettingsDestination.navigateTo(SettingsDestination.ClickSpeed) },
+            icon = R.drawable.ic_keyboard_sound,
+        ) { NextScreenIcon() }
     },
     Setting(context, Settings.PREF_KEYPRESS_SOUND_STYLE, R.string.prefs_keypress_sound_style_settings) {
         val items = KeyClick.Style.entries.map { style -> stringResource(style.title) to style.key } +

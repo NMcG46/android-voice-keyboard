@@ -458,6 +458,10 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         const val HAPTIC_ENGINE_ONESHOT = "oneshot"
         const val PREF_KEYPRESS_SOUND_VOLUME = "keypress_sound_volume"
         const val PREF_KEYPRESS_SOUND_STYLE = "keypress_sound_style"
+        /** Which way key sounds take to the speaker, see KeyClick.Way */
+        const val PREF_KEYPRESS_SOUND_WAY = "keypress_sound_way"
+        const val PREF_CLICK_SPEED_RESULT = "click_speed_result"
+        const val PREF_CRISP_CLICK_GIVEN = "crisp_click_given"
         const val PREF_SOUND_MUTE_IN_SILENT = "sound_mute_in_silent"
         const val PREF_SOUND_MUTE_IN_DND = "sound_mute_in_dnd"
         const val PREF_SOUND_PLAY_OVER_BLUETOOTH = "sound_play_over_bluetooth"

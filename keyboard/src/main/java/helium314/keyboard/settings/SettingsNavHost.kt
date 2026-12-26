@@ -42,6 +42,7 @@ import helium314.keyboard.settings.screens.SecondaryLayoutScreen
 import helium314.keyboard.settings.screens.SubtypeScreen
 import helium314.keyboard.settings.screens.SuggestionsScreen
 import helium314.keyboard.settings.screens.TextCorrectionScreen
+import helium314.keyboard.settings.screens.ClickSpeedScreen
 import helium314.keyboard.settings.screens.SoundVibrationScreen
 import helium314.keyboard.settings.screens.ToolbarScreen
 import kotlinx.coroutines.channels.Channel
@@ -117,6 +118,9 @@ fun SettingsNavHost(
         }
         composable(SettingsDestination.SoundVibration) {
             SoundVibrationScreen(onClickBack = ::goBack)
+        }
+        composable(SettingsDestination.ClickSpeed) {
+            ClickSpeedScreen(onClickBack = ::goBack)
         }
         composable(SettingsDestination.Preferences) {
             PreferencesScreen(onClickBack = ::goBack)
@@ -222,6 +226,7 @@ object SettingsDestination {
     const val Preferences = "preferences"
     /** The app's help opens this one with the "screen" extra. */
     const val SoundVibration = "sound_vibration"
+    const val ClickSpeed = "click_speed"
     const val Toolbar = "toolbar"
     const val GestureTyping = "gesture_typing"
     const val Advanced = "advanced"

@@ -7,10 +7,13 @@ import android.media.AudioManager
 import android.os.SystemClock
 import androidx.annotation.StringRes
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.prefs
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import kotlin.math.pow
 
 /**
  * The keyboard's own key sounds (keyclick.cpp). They are ready before the first key and play with the touch, where
@@ -18,16 +21,34 @@ import java.util.concurrent.TimeUnit
  * The sound runs only while someone types: it rests after [REST_AFTER_MS] without a key, and closes with the keyboard.
  */
 object KeyClick {
-    /** In the order of keyclick_sounds.h */
-    enum class Style(val key: String, @StringRes val title: Int) {
-        WOOD("wood", R.string.key_sound_wood),
-        BLOCK("block", R.string.key_sound_block),
-        KEY("key", R.string.key_sound_key),
-        MARIMBA("marimba", R.string.key_sound_marimba),
-        DROP("drop", R.string.key_sound_drop),
-        POP("pop", R.string.key_sound_pop),
-        SOFT("soft", R.string.key_sound_soft),
-        DEEP("deep", R.string.key_sound_deep),
+    /** [id] is the number in keyclick_sounds.h */
+    enum class Style(val key: String, val id: Int, @StringRes val title: Int) {
+        CRISP("crisp", 8, R.string.key_sound_crisp),
+        KEY("key", 2, R.string.key_sound_key),
+        BLOCK("block", 1, R.string.key_sound_block),
+        WOOD("wood", 0, R.string.key_sound_wood),
+        MARIMBA("marimba", 3, R.string.key_sound_marimba),
+        DROP("drop", 4, R.string.key_sound_drop),
+        POP("pop", 5, R.string.key_sound_pop),
+        SOFT("soft", 6, R.string.key_sound_soft),
+        DEEP("deep", 7, R.string.key_sound_deep),
+    }
+
+    /**
+     * The ways a sound can take to the speaker. Phones treat them differently, and which one is fast can only be found out
+     * on the phone itself, see [ClickSpeedTest]. [usage] is the number in AAudio.h
+     */
+    enum class Way(val key: String, val usage: Int, @StringRes val title: Int) {
+        SYSTEM("system", 13, R.string.click_way_system),
+        GAME("game", 14, R.string.click_way_game),
+        MEDIA("media", 1, R.string.click_way_media),
+        POOL("pool", 0, R.string.click_way_pool),
+        /** Not our sound at all: what most keyboards do. */
+        ANDROID("android", 0, R.string.click_way_android);
+
+        companion object {
+            fun of(key: String?) = entries.firstOrNull { it.key == key } ?: SYSTEM
+        }
     }
 
     // kinds of keys, as in keyclick_sounds.h
@@ -71,14 +92,24 @@ object KeyClick {
     /** What should be playing, null while the keyboard is closed. Only used by the worker, as is [openedStyle]. */
     private var wanted: Style? = null
     private var openedStyle: Style? = null
+    private var wantedWay = Way.SYSTEM
+    @Volatile internal var openedWay: Way? = null
+        private set
+    /** The game and media ways follow the media volume. This keeps the keys as loud as the System slider says. */
+    @Volatile private var gain = 1f
+    private var pool: ClickPool? = null
 
     /** Gets the sound going, called when the keyboard opens and when a setting changes. Does nothing if it already goes. */
-    fun prepare(context: Context, style: Style, inHeadphones: Boolean) {
+    fun prepare(context: Context, style: Style, inHeadphones: Boolean, way: Way) {
         val appContext = context.applicationContext
         lastPress = SystemClock.uptimeMillis()
         worker.execute {
             quiet = !inHeadphones && headphonesConnected(appContext)
             wanted = if (quiet) null else style
+            gain = gainOf(appContext, way)
+            wantedWay = if (gain < 0) Way.SYSTEM else way
+            if (gain < 0) gain = 1f
+            app = appContext
             if (quiet) shut() else run()
         }
     }
@@ -88,18 +119,18 @@ object KeyClick {
      * @return false only if this phone can't play our sounds at all. When Android refuses for a moment that is no reason
      * to use its own click instead: it sounds different, and skips keys in fast typing.
      */
-    fun press(context: Context, style: Style, kind: Int, volume: Float, x: Float, inHeadphones: Boolean): Boolean {
+    fun press(context: Context, style: Style, kind: Int, volume: Float, x: Float, inHeadphones: Boolean, way: Way): Boolean {
         if (broken) return false
         if (quiet) return true
         val now = SystemClock.uptimeMillis()
         lastPress = now
         val pan = (x.coerceIn(0f, 1f) - 0.5f) * 0.5f
-        val left = volume * (1f - pan.coerceAtLeast(0f))
-        val right = volume * (1f + pan.coerceAtMost(0f))
+        val left = volume * gain * (1f - pan.coerceAtLeast(0f))
+        val right = volume * gain * (1f + pan.coerceAtMost(0f))
         val touched = touchedAt
         presses++
         if (state == State.RUNNING && send(kind, left, right, touched)) return true
-        prepare(context, style, inHeadphones)
+        prepare(context, style, inHeadphones, way)
         worker.execute { play(kind, left, right, now, touched) }
         return true
     }
@@ -112,7 +143,25 @@ object KeyClick {
 
     /** Keys come from the touch and, when the sound was asleep, from the worker. Two at once would overwrite each other. */
     private fun send(kind: Int, left: Float, right: Float, touched: Long) =
-        synchronized(this) { press(kind, left, right, touched) }
+        synchronized(this) { if (openedWay == Way.POOL) pool?.play(kind, left, right) == true else press(kind, left, right, touched) }
+
+    private var app: Context? = null
+
+    /** How much softer to play so that [way] is as loud as a system sound, or -1 if it couldn't be heard. */
+    private fun gainOf(context: Context, way: Way): Float {
+        if (way != Way.GAME && way != Way.MEDIA) return 1f
+        val audio = context.getSystemService(AudioManager::class.java)
+        fun loud(stream: Int) = audio.getStreamVolumeDb(stream, audio.getStreamVolume(stream), AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        return try { gainFor(loud(AudioManager.STREAM_SYSTEM), loud(AudioManager.STREAM_MUSIC)) } catch (e: Exception) { 1f }
+    }
+
+    /** Both in dB. When media is a lot softer than the keys should be, the keys can't make up for it. */
+    internal fun gainFor(system: Float, media: Float): Float = when {
+        media.isNaN() || system.isNaN() -> 1f
+        system < -90 -> 0f
+        media < system - 12 -> -1f
+        else -> 10f.pow((system - media) / 20).coerceAtMost(1f)
+    }
 
     /** Nothing plays or waits while the keyboard is closed. */
     fun close() {
@@ -151,7 +200,9 @@ object KeyClick {
             in HEADPHONES -> "headphones or Bluetooth"
             else -> "output type $device"
         }
-        return "$output, ${facts()}${ways?.let { ". Ways: $it" } ?: ""}"
+        val way = Way.of(context.prefs().getString(Settings.PREF_KEYPRESS_SOUND_WAY, null))
+        val heard = context.prefs().getString(Settings.PREF_CLICK_SPEED_RESULT, null)
+        return "way ${way.key}, $output, ${facts()}${ways?.let { ". Ways: $it" } ?: ""}${heard?.let { ". Heard: $it" } ?: ""}"
     }
 
     private fun run(attempt: Int = 0) {
@@ -161,14 +212,24 @@ object KeyClick {
             broken = true
             return
         }
-        if (openedStyle == style && isAlive()) {
+        if (openedStyle == style && openedWay == wantedWay && (pool != null || isAlive())) {
             if (state == State.RUNNING) return
-            if (state == State.RESTING && start()) return running()
+            if (state == State.RESTING && (pool != null || start())) return running()
         }
         state = State.CLOSED
-        // the fast way first, else the ordinary one, which has the same sound
-        if (open(style.ordinal, true) && start() || open(style.ordinal, false) && start()) {
+        if (wantedWay == Way.POOL) {
+            shut()
+            pool = ClickPool(app ?: return) { kind -> samples(style.id, kind) }
             openedStyle = style
+            openedWay = Way.POOL
+            return running()
+        }
+        pool?.close()
+        pool = null
+        // the fast way first, else the ordinary one, which has the same sound
+        if (open(style.id, true, wantedWay.usage) && start() || open(style.id, false, wantedWay.usage) && start()) {
+            openedStyle = style
+            openedWay = wantedWay
             return running()
         }
         Log.w(TAG, "could not open the key sounds, attempt $attempt")
@@ -193,7 +254,7 @@ object KeyClick {
                 if (left > 0) restLater(left)
                 else {
                     state = State.RESTING
-                    pause()
+                    if (pool == null) pause()
                 }
             }
         }, inMs, TimeUnit.MILLISECONDS)
@@ -202,6 +263,9 @@ object KeyClick {
     private fun shut() {
         state = State.CLOSED
         openedStyle = null
+        openedWay = null
+        pool?.close()
+        pool = null
         rest?.cancel(false)
         if (!broken && libraryLoaded) nativeClose()
     }
@@ -221,7 +285,8 @@ object KeyClick {
         AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_BLE_BROADCAST,
     )
 
-    private external fun open(style: Int, fast: Boolean): Boolean
+    private external fun open(style: Int, fast: Boolean, usage: Int): Boolean
+    private external fun samples(style: Int, kind: Int): ShortArray
     private external fun isAlive(): Boolean
     private external fun start(): Boolean
     private external fun pause()

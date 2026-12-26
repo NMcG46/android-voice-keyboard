@@ -95,8 +95,35 @@ inline void make(const Style &style, int kind, Sound &out) {
     }
 }
 
+/**
+ * A tap that phone speakers can really play: they hardly give anything below 1000 Hz, which is where wood alone has most of
+ * its sound. The start is the real keyboard key, with a short bit of the wood block and of the warm wood in it.
+ */
+inline void crisp(float pitch, Sound &out) {
+    struct Part { const Recording &recording; float loud, fadeMs; };
+    const Part parts[] = {{RECORDINGS[2], 0.9f, 8}, {RECORDINGS[1], 0.35f, 4}, {RECORDINGS[0], 0.35f, 5}};
+    out.length = static_cast<int>(RATE * 0.04f);
+    float peak = 1;
+    for (int pass = 0; pass < 2; pass++) { // the first only finds how loud it gets
+        float highest = 0;
+        for (int i = 0; i < out.length; i++) {
+            float sample = 0;
+            const int at = static_cast<int>(i * pitch);
+            for (const Part &part : parts)
+                if (at < part.recording.length)
+                    sample += part.recording.samples[at] * part.loud * std::exp(-i * 1000.0f / RATE / part.fadeMs);
+            highest = std::max(highest, std::fabs(sample));
+            if (pass == 1) out.samples[i] = static_cast<int16_t>(sample * 0.9f * 32000 / peak);
+        }
+        peak = std::max(1.0f, highest);
+    }
+}
+
+constexpr int CRISP = RECORDING_COUNT + STYLE_COUNT;
+
 inline void render(int style, int kind, Sound &out) {
-    if (style < RECORDING_COUNT) play(RECORDINGS[std::max(style, 0)], pitchOf(kind), out);
+    if (style == CRISP) crisp(pitchOf(kind), out);
+    else if (style < RECORDING_COUNT) play(RECORDINGS[std::max(style, 0)], pitchOf(kind), out);
     else make(STYLES[std::min(style - RECORDING_COUNT, STYLE_COUNT - 1)], kind, out);
 }
 
