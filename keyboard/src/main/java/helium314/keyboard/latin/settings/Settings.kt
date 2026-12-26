@@ -1030,7 +1030,7 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         }
 
         fun getDayNightContext(context: Context, wantNight: Boolean): Context {
-            val isNight = ResourceUtils.isNight(context.resources)
+            val isNight = ResourceUtils.isPhoneNight(context.resources)
             if (isNight == wantNight) return context
             val config = Configuration(context.resources.configuration)
             val night = config.uiMode and Configuration.UI_MODE_NIGHT_MASK

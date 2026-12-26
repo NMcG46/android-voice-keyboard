@@ -10,12 +10,13 @@ import helium314.keyboard.latin.voice.KeyboardDictation
 /** Starts the keyboard's parts and gives its mic key the same dictation as the bubble. */
 class HoldToTalkApp : App() {
     override fun onCreate() {
-        // before the keyboard starts, which reads it for its default theme
+        // Before the keyboard starts, which reads it for its default theme. No screen has turned Look dark yet,
+        // so these are the light colors, and "night" holds the dark ones.
         KeyboardLook.current = KeyboardLook(
             accent = Look.ACCENT, onAccent = Look.ON_FILL, keyboard = Look.KEYBOARD, key = Look.KEY, sideKey = Look.KEY_SIDE,
             keyCorner = Look.KEY_CORNER, ink = Look.INK, muted = Look.MUTED, screen = Look.BACKGROUND, card = Look.CARD,
-            line = Look.LINE, tint = Look.TINT, font = Look::regular, strongFont = Look::strong, mic = { Look.mic() }, onMic = Look.INK,
-            micFinishing = { Look.mic(Look.RING_FINISHING) },
+            line = Look.LINE, tint = Look.TINT, font = Look::regular, strongFont = Look::strong, mic = { Look.mic(disc = Look.KEY) }, onMic = Look.INK,
+            micFinishing = { Look.mic(Look.RING_FINISHING, Look.KEY) },
             action = Look.KEY_ENTER, onAction = Look.ON_KEY_ENTER,
             night = KeyboardLook(
                 accent = Look.KEY_ENTER, onAccent = Look.ON_KEY_ENTER, keyboard = Look.NIGHT_KEYBOARD, key = Look.NIGHT_KEY,
@@ -25,6 +26,9 @@ class HoldToTalkApp : App() {
                 micFinishing = { Look.mic(Look.RING_FINISHING, Look.NIGHT_KEY) }
             )
         )
+        val users = getSystemService(UserManager::class.java)
+        // The choice can't be read between a restart and the first unlock.
+        KeyboardLook.picked = { if (users.isUserUnlocked) Look.picked(this) else null }
         super.onCreate()
         KeyboardDictation.factory = ::MicKeyDictation
     }

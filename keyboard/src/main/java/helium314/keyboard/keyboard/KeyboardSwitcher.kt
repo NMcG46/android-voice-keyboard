@@ -109,6 +109,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
     private var mKeyboardTheme: KeyboardTheme? = null
     private var mThemeContext: Context? = null
     private var mCurrentUiMode: Int = 0
+    private var mCurrentNight = false
     private var mCurrentOrientation: Int = 0
     private var mCurrentDpi: Int = 0
     private var mThemeNeedsReload: Boolean = false
@@ -149,6 +150,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
             || mCurrentDpi != res.displayMetrics.densityDpi
             || mCurrentOrientation != res.configuration.orientation
             || (mCurrentUiMode and Configuration.UI_MODE_NIGHT_MASK) != (res.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+            || mCurrentNight != ResourceUtils.isNight(res)
             || mThemeContext?.resources != res
             || Settings.getValues().mColors.haveColorsChanged(context)
         ) {
@@ -156,6 +158,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
             mKeyboardTheme = keyboardTheme
             mThemeContext = ContextThemeWrapper(context, keyboardTheme.mStyleId)
             mCurrentUiMode = res.configuration.uiMode
+            mCurrentNight = ResourceUtils.isNight(res)
             mCurrentOrientation = res.configuration.orientation
             mCurrentDpi = res.displayMetrics.densityDpi
             KeyboardLayoutSet.onKeyboardThemeChanged()

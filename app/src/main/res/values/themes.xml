@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Base.Theme.PhoneWhisper" parent="Theme.Material3.Light.NoActionBar">
+    <style name="Base.Theme.PhoneWhisper" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/look_accent</item>
         <item name="colorOnPrimary">@color/look_on_accent</item>
         <item name="colorPrimaryContainer">@color/look_tint</item>
@@ -20,10 +20,11 @@
         <item name="android:textColorHint">@color/look_muted</item>
         <item name="android:fontFamily">@font/look_regular</item>
         <item name="fontFamily">@font/look_regular</item>
-        <item name="android:alertDialogTheme">@style/Look.Dialog</item>
+        <item name="android:windowBackground">@color/look_background</item>
+        <item name="android:forceDarkAllowed">false</item>
 
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightStatusBar">@bool/look_light</item>
+        <item name="android:windowLightNavigationBar">@bool/look_light</item>
         <item name="android:statusBarColor">@color/look_background</item>
         <item name="android:navigationBarColor">@color/look_background</item>
         <item name="android:windowAnimationStyle">@style/Look.Motion</item>
@@ -31,31 +32,20 @@
 
     <style name="Theme.PhoneWhisper" parent="Base.Theme.PhoneWhisper" />
 
-    <style name="Look.Dialog" parent="android:Theme.Material.Light.Dialog.Alert">
-        <item name="android:windowBackground">@drawable/dialog_card</item>
-        <item name="android:colorAccent">@color/look_accent</item>
-        <item name="android:colorBackground">@color/look_card</item>
-        <item name="android:textColorPrimary">@color/look_ink</item>
-        <item name="android:textColorSecondary">@color/look_muted</item>
-        <item name="android:fontFamily">@font/look_regular</item>
-        <item name="android:windowTitleStyle">@style/Look.Dialog.Title</item>
-        <item name="android:buttonBarButtonStyle">@style/Look.Dialog.Button</item>
-        <item name="android:buttonBarPositiveButtonStyle">@style/Look.Dialog.Button</item>
-        <item name="android:buttonBarNegativeButtonStyle">@style/Look.Dialog.Button</item>
-        <item name="android:buttonBarNeutralButtonStyle">@style/Look.Dialog.Button</item>
+    <style name="Look.Sheet" parent="Theme.PhoneWhisper">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.45</item>
+        <item name="android:windowAnimationStyle">@style/Look.Sheet.Motion</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
     </style>
 
-    <style name="Look.Dialog.Button" parent="android:Widget.Material.Light.Button.Borderless.Colored">
-        <item name="android:textColor">@color/look_accent</item>
-        <item name="android:textAllCaps">false</item>
-        <item name="android:textSize">15sp</item>
-        <item name="android:fontFamily">@font/look_strong</item>
-    </style>
-
-    <style name="Look.Dialog.Title" parent="android:TextAppearance.Material.Title">
-        <item name="android:textColor">@color/look_ink</item>
-        <item name="android:textSize">20sp</item>
-        <item name="android:fontFamily">@font/look_strong</item>
+    <style name="Look.Sheet.Motion">
+        <item name="android:windowEnterAnimation">@anim/sheet_in</item>
+        <item name="android:windowExitAnimation">@anim/sheet_out</item>
     </style>
 
     <style name="Look.Motion" parent="android:Animation.Activity">

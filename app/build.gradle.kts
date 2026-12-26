@@ -80,3 +80,13 @@ dependencies {
     testImplementation("org.json:json:20240303")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }
+
+// The About page shows the license texts, so they travel inside the app.
+val licenseTexts = tasks.register<Sync>("licenseTexts") {
+    from(rootProject.file("licenses"))
+    from(rootProject.file("LICENSE")) { rename { "Hold-to-Talk-GPL-3.txt" } }
+    from(rootProject.file("swipe/LICENSE")) { rename { "LeanType-Swipe-Plugin-MIT.txt" } }
+    into(layout.buildDirectory.dir("generated/licenses/licenses"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/licenses"))
+tasks.named("preBuild") { dependsOn(licenseTexts) }

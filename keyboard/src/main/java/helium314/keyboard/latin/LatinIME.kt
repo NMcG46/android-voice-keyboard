@@ -301,7 +301,7 @@ class LatinIME : InputMethodService(),
         val editorInfo = currentInputEditorInfo
         val inputType = editorInfo?.inputType ?: 0
         val orientation = resources.configuration.orientation
-        val nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val nightMode = if (ResourceUtils.isNight(resources)) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         val packageName = editorInfo?.packageName
         // InputAttributes read these too, e.g. "no personalized learning" (incognito) of private browser tabs
         val imeOptions = editorInfo?.imeOptions ?: 0

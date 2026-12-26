@@ -1,6 +1,7 @@
 package com.kafkasl.phonewhisper
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -197,6 +198,7 @@ object Updater {
         e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException ->
             "Couldn't check for updates. Check your internet connection."
         "ENOSPC" in e.message.orEmpty() -> "Your phone is out of space, so the update couldn't download."
+        e is java.io.IOException -> "Couldn't get the update. The app tries again by itself."
         else -> "Couldn't get the update: ${e.message ?: e.javaClass.simpleName}"
     }
 
@@ -294,7 +296,8 @@ object Updater {
 
     private fun openConfirmation(screen: Activity, confirm: Intent) {
         try {
-            screen.startActivity(confirm)
+            // Android draws this one itself, so at least it fades in like the rest of the app.
+            screen.startActivity(confirm, ActivityOptions.makeCustomAnimation(screen, R.anim.screen_in, R.anim.screen_still).toBundle())
         } catch (e: Exception) {
             confirmIntent = null
             set(screen, State(Stage.FAILED, state.version, message = "Your phone wouldn't open the installer. Tap to try again."))

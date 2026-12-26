@@ -47,5 +47,9 @@ class KeyboardLook(
     companion object {
         @Volatile
         var current = KeyboardLook()
+
+        /** The light or dark the person picked in the app, or null to follow the phone. */
+        @Volatile
+        var picked: () -> Boolean? = { null }
     }
 }
