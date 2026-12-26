@@ -39,6 +39,7 @@ Rules:
             if (obj.has("choices")) {
                 val choices = obj.getJSONArray("choices")
                 if (choices.length() > 0) {
+                    if (choices.getJSONObject(0).optString("finish_reason") == "length") return Result(null, "cleanup was cut off")
                     val message = choices.getJSONObject(0).getJSONObject("message")
                     Result(message.getString("content").trim(), null)
                 } else {

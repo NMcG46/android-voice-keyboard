@@ -107,6 +107,59 @@ class LiveConnectionTest {
         assertEquals("Front left this is the message", text)
     }
 
+    private val long = (1..90).joinToString(" ") { "word$it" }
+
+    private fun dictateLong(live: List<String>, afterStop: List<Pair<Long, String>>, drop: Boolean = false): String {
+        val audio = java.util.concurrent.atomic.AtomicInteger()
+        serve { ws, text ->
+            when {
+                "\"setup\"" in text -> ws.send("""{"setupComplete":{}}""")
+                "activityEnd" in text -> Thread {
+                    for ((wait, message) in afterStop) { Thread.sleep(wait); ws.send("""{"serverContent":$message}""") }
+                    if (drop) ws.cancel()
+                }.start()
+                "\"audio\"" in text -> live.getOrNull(audio.getAndIncrement())
+                    ?.let { ws.send("""{"serverContent":{"interimInputTranscription":{"text":"$it"}}}""") }
+            }
+        }
+        val seen = java.util.concurrent.atomic.AtomicInteger()
+        val result = CompletableFuture<String>()
+        val session = GeminiLiveClient.startStream("k", "m", null, object : StreamListener {
+            override fun onTranscriptUpdate(committed: String, interim: String) { seen.incrementAndGet() }
+            override fun onFinalized(fullText: String) { result.complete(fullText) }
+            override fun onError(message: String, partialCommitted: String) { result.complete(partialCommitted) }
+        })
+        repeat(live.size) { session.sendPcm(ByteArray(1024), 1024) }
+        while (seen.get() < live.size) Thread.sleep(5)
+        session.finish()
+        return result.get(8, TimeUnit.SECONDS)
+    }
+
+    private fun final(text: String) = """{"inputTranscription":{"text":"$text"}}"""
+    private fun count(text: String) = text.split(" ").size
+
+    @Test fun `a long message survives a first piece that is worded differently`() {
+        // What 1.14 lost: only the first piece came in time, and one word in it had changed.
+        val text = dictateLong(listOf(long), listOf(100L to final("Word1 were2 word3 word4 word5.")))
+        assertEquals(90, count(text))
+        assertTrue(text.endsWith("word90"))
+    }
+
+    @Test fun `a long message that arrives in slow pieces is whole and not doubled`() {
+        val pieces = long.split(" ").chunked(30).map { 600L to final(it.joinToString(" ")) }
+        assertEquals(long, dictateLong(listOf(long), pieces))
+    }
+
+    @Test fun `a long message survives a dropped connection and silence from Google`() {
+        assertEquals(long, dictateLong(listOf(long), listOf(50L to "{}"), drop = true))
+        assertEquals(long, dictateLong(listOf(long), emptyList()))
+    }
+
+    @Test fun `a guess that starts over keeps the words before it`() {
+        val text = dictateLong(listOf(long, "and one more thing"), emptyList())
+        assertTrue(text, text.startsWith("word1 ") && "word90" in text && text.endsWith("and one more thing"))
+    }
+
     @Test fun `a refused setup makes the next dictation use the plain one`() {
         try {
             serve { ws, _ -> ws.close(1007, "Unknown name \"customVocabulary\"") }

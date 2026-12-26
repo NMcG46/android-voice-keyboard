@@ -11,6 +11,20 @@ class FaithfulTest {
     private fun bad(raw: String, clean: String, names: List<String> = emptyList(), context: String = "") =
         assertFalse("$raw -> $clean", Faithful.isFaithful(raw, clean, names, context))
 
+    @Test fun `a long message is never cut short, even after a change of mind`() {
+        val raw = "no wait actually " + (1..40).joinToString(" ") { "thing$it" }
+        assertFalse(Faithful.isFaithful(raw, "thing1 thing2 thing3"))
+        assertTrue(Faithful.isFaithful(raw, (1..40).joinToString(" ") { "thing$it" }))
+    }
+
+    @Test fun `what was heard is never lost`() {
+        assertEquals("a b c d e f g h", Heard.whole("a b c", "a b c d e f g h"))
+        assertEquals("See you on Thursday.", Heard.whole("See you on Thursday.", "um see you on thursday"))
+        assertEquals("one two three four five six", Heard.whole("", "one two three four five six"))
+        assertEquals("one two three four five six", Heard.whole("banana", "one two three four five six"))
+        assertEquals("Hello.", Heard.whole("Hello.", ""))
+    }
+
     @Test fun `ordinary cleanup is accepted`() {
         ok("um so let's meet tuesday actually thursday", "Let's meet Thursday.")
         ok("im gonna be there at five thirty", "I'm going to be there at 5:30.")
