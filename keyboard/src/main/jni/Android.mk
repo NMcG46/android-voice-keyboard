@@ -114,7 +114,7 @@ include $(BUILD_SHARED_LIBRARY)
 include $(CLEAR_VARS)
 LOCAL_MODULE := libkeyclick
 LOCAL_SRC_FILES := keyclick.cpp
-LOCAL_CPPFLAGS += -std=c++17 -Wall -Wextra -O2 -flto -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections
+LOCAL_CPPFLAGS += -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -Wall -Wextra -O2 -flto -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections
 LOCAL_LDLIBS += -laaudio
 LOCAL_LDFLAGS += -flto -Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--build-id=none -Wl,--exclude-libs,ALL
 include $(BUILD_SHARED_LIBRARY)

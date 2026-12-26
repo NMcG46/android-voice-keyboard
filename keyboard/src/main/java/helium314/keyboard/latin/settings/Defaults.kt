@@ -175,7 +175,7 @@ object Defaults {
     const val PREF_VIBRATION_AMPLITUDE_SETTINGS = -1
     const val PREF_HAPTIC_ENGINE = Settings.HAPTIC_ENGINE_POP
     const val PREF_KEYPRESS_SOUND_VOLUME = 0.45f
-    const val PREF_KEYPRESS_SOUND_STYLE = "pop"
+    const val PREF_KEYPRESS_SOUND_STYLE = "wood"
     const val PREF_SOUND_MUTE_IN_SILENT = true
     const val PREF_SOUND_MUTE_IN_DND = true
     const val PREF_SOUND_PLAY_OVER_BLUETOOTH = false

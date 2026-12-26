@@ -197,12 +197,8 @@ fun createSoundVibrationSettings(context: Context) = listOf(
         SwitchPreference(it, Defaults.PREF_SOUND_ON) { tryOut() }
     },
     Setting(context, Settings.PREF_KEYPRESS_SOUND_STYLE, R.string.prefs_keypress_sound_style_settings) {
-        val items = listOf(
-            stringResource(R.string.key_sound_pop) to KeyClick.Style.POP.key,
-            stringResource(R.string.key_sound_soft) to KeyClick.Style.SOFT.key,
-            stringResource(R.string.key_sound_deep) to KeyClick.Style.DEEP.key,
-            stringResource(R.string.prefs_keypress_sound_style_system) to "system",
-        )
+        val items = KeyClick.Style.entries.map { style -> stringResource(style.title) to style.key } +
+            (stringResource(R.string.prefs_keypress_sound_style_system) to "system")
         ListPreference(it, items, Defaults.PREF_KEYPRESS_SOUND_STYLE) { tryOut() }
     },
     Setting(context, Settings.PREF_KEYPRESS_SOUND_VOLUME, R.string.prefs_keypress_sound_volume_settings) { setting ->

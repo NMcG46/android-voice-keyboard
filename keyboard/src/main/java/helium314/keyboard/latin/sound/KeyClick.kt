@@ -5,6 +5,8 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.SystemClock
+import androidx.annotation.StringRes
+import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.Log
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -16,7 +18,17 @@ import kotlin.random.Random
  * The sound runs only while someone types: it rests after [REST_AFTER_MS] without a key, and closes with the keyboard.
  */
 object KeyClick {
-    enum class Style(val key: String) { POP("pop"), SOFT("soft"), DEEP("deep") }
+    /** In the order of keyclick_sounds.h */
+    enum class Style(val key: String, @StringRes val title: Int) {
+        WOOD("wood", R.string.key_sound_wood),
+        BLOCK("block", R.string.key_sound_block),
+        KEY("key", R.string.key_sound_key),
+        MARIMBA("marimba", R.string.key_sound_marimba),
+        DROP("drop", R.string.key_sound_drop),
+        POP("pop", R.string.key_sound_pop),
+        SOFT("soft", R.string.key_sound_soft),
+        DEEP("deep", R.string.key_sound_deep),
+    }
 
     // kinds of keys, as in keyclick_sounds.h
     const val LETTER = 0

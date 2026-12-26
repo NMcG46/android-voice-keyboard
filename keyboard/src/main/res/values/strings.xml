@@ -2474,6 +2474,11 @@ New dictionary:
     <string name="settings_screen_sound_vibration">Sound &amp; vibration</string>
     <string name="menu_sound">Key sound</string>
     <string name="menu_vibration">Vibration</string>
+    <string name="key_sound_wood">Warm wood</string>
+    <string name="key_sound_block">Wood block</string>
+    <string name="key_sound_key">Real keyboard key</string>
+    <string name="key_sound_marimba">Soft marimba</string>
+    <string name="key_sound_drop">Water drop</string>
     <string name="key_sound_pop">Click and pop</string>
     <string name="key_sound_soft">Soft tap</string>
     <string name="key_sound_deep">Deep knock</string>
