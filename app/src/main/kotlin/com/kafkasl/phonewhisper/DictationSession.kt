@@ -37,7 +37,10 @@ class DictationSession internal constructor(
     interface Listener {
         /** The microphone is open and the start tone, if any, has finished. */
         fun onListening() {}
-        /** What has been heard so far. Never called in on-phone mode. */
+        /**
+         * What has been heard so far. Comes once more after onWorking with a first tidy-up, to show until onFinal.
+         * Never called while listening in on-phone mode.
+         */
         fun onPartial(text: String) {}
         /** Loudness from 0 to 1, from a background thread. Matches WaveView.level. */
         fun onLevel(level: Float) {}
@@ -69,6 +72,7 @@ class DictationSession internal constructor(
     private var captureEnded = false
     private var call: Call? = null
     private val timeLimit = Runnable { stop() }
+    private val timings = Timings()
 
     /** Returns false, after reporting why through onError, when dictation can't begin. */
     fun start(): Boolean {
@@ -83,7 +87,10 @@ class DictationSession internal constructor(
         state = State.RECORDING
         capturing = true
         Diag.log(app, "session start")
-        if (!onPhone) live = connect()
+        if (!onPhone) {
+            live = connect()
+            if (preset.postProcess) PostProcessor.warmUp(AppPrefs.cleanupBaseUrl(prefs))
+        }
         main.postDelayed(timeLimit, DictationPrefs.maxSeconds(prefs) * 1000L)
         thread(name = "dictation-capture") { capture(mic) }
         return true
@@ -94,6 +101,7 @@ class DictationSession internal constructor(
         if (state != State.RECORDING) return
         state = State.WORKING
         capturing = false
+        timings.mark(Timings.Step.STOP)
         main.removeCallbacks(timeLimit)
         listener.onWorking()
         if (captureEnded) finishUp()
@@ -125,6 +133,7 @@ class DictationSession internal constructor(
                 val n = mic.read(buffer)
                 if (n < 0) break
                 if (n == 0) continue
+                timings.mark(Timings.Step.MIC)
                 synchronized(audio) { audio.write(buffer, 0, n) }
                 peak = maxOf(peak, SelfCheck.peakOf(buffer, n))
                 listener.onLevel(WaveView.levelOf(buffer, 0, n))
@@ -146,8 +155,11 @@ class DictationSession internal constructor(
 
     private fun connect(): LiveStreamSession {
         val events = object : StreamListener {
+            override fun onReady() = timings.mark(Timings.Step.READY)
+
             override fun onTranscriptUpdate(committed: String, interim: String) {
                 val text = listOf(committed.trim(), interim.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+                timings.words()
                 main.post { if (state == State.RECORDING && text.isNotEmpty()) listener.onPartial(text) }
             }
 
@@ -166,7 +178,8 @@ class DictationSession internal constructor(
         return if (elevenLabs) {
             ElevenLabsLiveClient.startStream(key, AppPrefs.elevenLabsStreamModel(prefs), preset.languageCode, events)
         } else {
-            GeminiLiveClient.startStream(key, AppPrefs.streamingModel(prefs), preset.toBcp47(), events)
+            GeminiLiveClient.startStream(key, AppPrefs.streamingModel(prefs), preset.toBcp47(), events,
+                DictationPrefs.words(prefs).map { it.canonical })
         }
     }
 
@@ -237,14 +250,20 @@ class DictationSession internal constructor(
     }
 
     private fun clean(raw: String) {
+        timings.mark(Timings.Step.WORDS)
         if (!preset.postProcess) return finish(raw, raw)
         val words = DictationPrefs.words(prefs)
         val offline = Cleanup.offline(raw, words)
         val cleanupKey = AppPrefs.effectiveCleanupApiKey(prefs)
-        if (onPhone || cleanupKey.isBlank()) return finish(offline, raw)
+        val style = DictationPrefs.style(prefs)
+        if (onPhone || cleanupKey.isBlank() || Cleanup.isAlreadyClean(raw, offline, style, preset.languageCode)) {
+            return finish(offline, raw)
+        }
+        listener.onPartial(offline)
+        timings.cleanedByGoogle()
         call = PostProcessor.process(
             rawText = raw,
-            prompt = Cleanup.prompt(AppPrefs.cleanupPrompt(prefs), words, DictationPrefs.style(prefs)),
+            prompt = Cleanup.prompt(AppPrefs.cleanupPrompt(prefs), words, style),
             apiKey = cleanupKey,
             baseUrl = AppPrefs.cleanupBaseUrl(prefs),
             model = AppPrefs.cleanupModel(prefs),
@@ -260,6 +279,8 @@ class DictationSession internal constructor(
 
     private fun finish(text: String, raw: String) {
         state = State.OVER
+        timings.mark(Timings.Step.DONE)
+        Diag.log(app, "session ${timings.summary()}")
         listener.onFinal(text, raw)
     }
 

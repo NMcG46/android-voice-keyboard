@@ -5,12 +5,12 @@ A mic bubble for Android that sits next to your keyboard. Hold it, talk, let go,
 - **Hold** the bubble to talk and let go to finish. **Tap** it to lock the mic on, and tap again to stop. Settings can limit it to one or the other.
 - Your words appear in the message box as you talk, then the cleaned-up text replaces them.
 - A soft start sound, with three to pick from, stays silent whenever your phone is muted.
-- With a keyboard up, the bubble sits on the keyboard's toolbar. With none, it waits at the screen edge and copies your words if there's no text box.
+- With a keyboard up, the bubble sits on the keyboard's toolbar. With none, it hides. A Quick Settings button starts dictation anywhere else, and copies your words if there's no text box.
 - **Not working?** in settings tests each part and copies a report without your key or your words.
-- **Drag** it to move it. It shows only while the keyboard is open, and never on password fields.
+- **Drag** it to move it. It never shows on password fields.
 - Cleanup removes filler words, applies spoken corrections, and spells the names on your word list correctly.
 - Speech goes to Google Gemini with your own key, or stays on the phone with a downloaded model.
-- New versions install themselves.
+- New versions install themselves in the background.
 
 ## Install
 

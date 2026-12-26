@@ -47,9 +47,12 @@ class LiveTyperTest {
 
     @Test fun `typing during dictation wins`() {
         val box = Box("")
-        val t = LiveTyper(box)
+        var now = 0L
+        val t = LiveTyper(box) { now }
         t.update("see you")
         box.text = "see you!!"
+        t.update("see you soon")
+        now = 1300
         t.update("see you soon")
         assertEquals("see you!!", box.text)
         assertFalse(t.isTyping)
@@ -75,6 +78,22 @@ class LiveTyperTest {
         box.text = "one"
         t.update("one two three")
         assertEquals("one two three", box.text)
+    }
+
+    @Test fun `a slow box pauses the words without ending them`() {
+        val box = Box("")
+        var now = 0L
+        val t = LiveTyper(box) { now }
+        t.update("one"); now = 100; t.update("one two"); now = 200; t.update("one two three")
+        box.text = "one"; now = 900
+        t.update("one two three four")
+        assertEquals("one two three four", box.text)
+        box.readable = false; now = 1000
+        t.update("one two three four five")
+        assertFalse(t.hasStopped)
+        box.readable = true; now = 1100
+        t.update("one two three four five")
+        assertEquals("one two three four five", box.text)
     }
 
     @Test fun `an unreadable or stubborn box falls back to pasting`() {

@@ -35,9 +35,10 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w360dp-h780dp-xxhdpi")
 class UpdaterTest {
+    private val next = BuildConfig.VERSION_CODE + 1
     private val ctx: Context = ApplicationProvider.getApplicationContext()
     private val server = MockWebServer()
-    @Volatile private var newest = 9
+    @Volatile private var newest = next
 
     private fun texts(v: View): List<TextView> = when {
         v.visibility != View.VISIBLE -> emptyList()
@@ -95,7 +96,7 @@ class UpdaterTest {
             .putBoolean(SetupActivity.KEY_DONE, true).putBoolean("asked_notifications", true).commit()
         shadowOf(ctx.packageManager).setCanRequestPackageInstalls(true)
         // Already downloaded, so these tests never need a real app file from the network.
-        File(ctx.cacheDir, "update-9.apk").writeText("app")
+        File(ctx.cacheDir, "update-$next.apk").writeText("app")
     }
 
     @After fun tearDown() {
@@ -103,25 +104,41 @@ class UpdaterTest {
         ctx.cacheDir.listFiles()?.forEach { it.delete() }
     }
 
-    @Test fun `opening the app offers the update`() {
+    @Test fun `opening the app shows no card for an update that installs itself`() {
         val a = main()
         waitFor(Updater.Stage.READY)
-        assertTrue(a.shows("Update available"))
-        assertTrue(a.shows("Version 1.9 is ready to install"))
+        assertTrue(!a.shows("Update available"))
+        assertTrue(a.shows("Version 1.$next installs by itself"))
         a.shoot("11-update-ready")
     }
 
-    @Test fun `one tap opens Android's own confirmation`() {
+    @Test fun `tapping the version row installs at once`() {
         val a = main()
         waitFor(Updater.Stage.READY)
-        texts(a.window.decorView).first { it.text.toString() == "Install" }.performClick()
+        Updater.installNow(a)
         waitFor(Updater.Stage.INSTALLING)
-        assertTrue(a.shows("Installing update"))
-        a.shoot("12-installing")
         Thread.sleep(300)
         answer(PackageInstaller.STATUS_PENDING_USER_ACTION) { putExtra(Intent.EXTRA_INTENT, Intent("confirm.install")) }
         assertEquals("confirm.install", shadowOf(a).nextStartedActivity.action)
+        assertTrue(a.shows("Update available"))
     }
+
+    @Test fun `updates install with nothing on screen`() {
+        Updater.installQuietly(ctx)
+        waitFor(Updater.Stage.INSTALLING)
+        Thread.sleep(300)
+        answer(PackageInstaller.STATUS_SUCCESS)
+        assertEquals(0, notices())
+    }
+
+    @Test fun `an update waits while the app is open`() {
+        main()
+        waitFor(Updater.Stage.READY)
+        Updater.installQuietly(ctx)
+        assertEquals(Updater.Stage.READY, Updater.state.stage)
+    }
+
+    private fun notices() = shadowOf(ctx.getSystemService(NotificationManager::class.java)).allNotifications.size
 
     @Test fun `a blocked update says why and offers another try`() {
         val a = main()
@@ -135,18 +152,21 @@ class UpdaterTest {
         a.shoot("13-blocked")
     }
 
-    @Test fun `with the app closed a notification appears once`() {
-        val shown = { shadowOf(ctx.getSystemService(NotificationManager::class.java)).allNotifications.size }
-        fun checkAndWait() {
-            val done = java.util.concurrent.CountDownLatch(1)
-            Updater.check(ctx) { done.countDown() }
-            done.await()
+    @Test fun `when Android insists on a tap there is one notice`() {
+        repeat(2) { round ->
+            ctx.getSharedPreferences("updater", Context.MODE_PRIVATE).edit().remove("tried").commit()
+            Updater.confirmIntent = null
+            Updater.installQuietly(ctx)
+            waitFor(Updater.Stage.INSTALLING)
+            Thread.sleep(300)
+            answer(PackageInstaller.STATUS_PENDING_USER_ACTION) { putExtra(Intent.EXTRA_INTENT, Intent("confirm.install")) }
+            assertEquals(1 - round, notices())
+            Updater.clearNotification(ctx)
         }
-        checkAndWait()
-        assertEquals(1, shown())
-        Updater.clearNotification(ctx)
-        checkAndWait()
-        assertEquals(0, shown())
+        // It doesn't ask Android again right away.
+        Updater.confirmIntent = null
+        Updater.installQuietly(ctx)
+        assertEquals(Updater.Stage.CONFIRM, Updater.state.stage)
     }
 
     @Test fun `without permission the card leads to the right switch`() {
@@ -158,24 +178,24 @@ class UpdaterTest {
     }
 
     @Test fun `news about an older attempt is ignored`() {
-        Updater.set(ctx, Updater.State(Updater.Stage.READY, 9))
+        Updater.set(ctx, Updater.State(Updater.Stage.READY, next))
         Updater.onInstallResult(ctx, Intent().putExtra(PackageInstaller.EXTRA_SESSION_ID, 12345)
             .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_ABORTED))
         assertEquals(Updater.Stage.READY, Updater.state.stage)
     }
 
     @Test fun `the newest version shows no card`() {
-        newest = 1
+        newest = BuildConfig.VERSION_CODE
         val a = main()
         waitFor(Updater.Stage.CURRENT)
         assertTrue(!a.shows("Update available"))
         assertTrue(a.shows("You have the newest version"))
     }
 
-    @Test fun `setup shows the update too`() {
+    @Test fun `setup shows a stuck update too`() {
+        Updater.set(ctx, Updater.State(Updater.Stage.FAILED, next, message = "Blocked"))
         val a = Robolectric.buildActivity(SetupActivity::class.java).setup().get()
-        waitFor(Updater.Stage.READY)
-        assertNotNull(texts(a.window.decorView).firstOrNull { it.text.toString() == "Update available" })
+        assertNotNull(texts(a.window.decorView).firstOrNull { it.text.toString() == "Update didn't finish" })
         assertNull(Updater.confirmIntent)
     }
 }

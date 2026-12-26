@@ -88,6 +88,15 @@ Rules:
         }
     }
 
+    /** Opens the connection early, while the person is still talking, so cleanup doesn't have to wait for it. */
+    fun warmUp(baseUrl: String) {
+        val request = try { Request.Builder().url(baseUrl).head().build() } catch (_: IllegalArgumentException) { return }
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {}
+            override fun onResponse(call: Call, response: Response) = response.close()
+        })
+    }
+
     fun process(
         rawText: String,
         prompt: String,

@@ -110,10 +110,18 @@ class MainActivity : AppCompatActivity() {
         val soundRow = settingsRow("Start sound", "") { promptStartSound() }
         soundSub = soundRow.findViewWithTag("subtitle")
         root.addView(soundRow)
-        root.addView(switchRow("Show the bubble everywhere", "Even when no keyboard is open. With no text box, your words are copied.",
+        root.addView(switchRow("Keep the bubble on screen", "Off: it shows only while a keyboard is open",
             DictationPrefs.alwaysShow(prefs())) { on ->
             prefs().edit().putBoolean(DictationPrefs.KEY_ALWAYS_SHOW, on).apply()
             WhisperAccessibilityService.instance?.refreshBubble()
+        })
+        root.addView(settingsRow("Talk without a keyboard",
+            "Add a button to the panel you swipe down from the top. With no text box, your words are copied.") {
+            if (!TalkTile.offer(this)) {
+                AlertDialog.Builder(this).setTitle("Add the Hold to Talk button")
+                    .setMessage("Swipe down twice from the top of your screen, tap the pencil, and drag Hold to Talk into the panel.")
+                    .setPositiveButton("OK", null).show()
+            }
         })
         val backupRow = settingsRow("On-phone backup", "") { offerBackup() }
         backupSub = backupRow.findViewWithTag("subtitle")
@@ -305,7 +313,6 @@ class MainActivity : AppCompatActivity() {
         refresh()
         Updater.onChange = { runOnUiThread { refreshUpdateRow() } }
         Updater.onScreenShown(this)
-        askForNotifications()
         PhoneBackup.onChange = { runOnUiThread { refreshBackup() } }
         if (intent.getBooleanExtra(PhoneBackup.EXTRA_OFFER, false)) {
             intent.removeExtra(PhoneBackup.EXTRA_OFFER)
@@ -449,14 +456,6 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-    }
-
-    /** Asks once, so an update can announce itself while the app is closed. */
-    private fun askForNotifications() {
-        if (Build.VERSION.SDK_INT < 33 || hasPerm(Manifest.permission.POST_NOTIFICATIONS)) return
-        if (prefs().getBoolean("asked_notifications", false)) return
-        prefs().edit().putBoolean("asked_notifications", true).apply()
-        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
     }
 
     private fun openSetup(step: SetupActivity.Step) =

@@ -213,6 +213,18 @@ class BubbleTest {
         stage.remove()
     }
 
+    @Test fun `the bubble hides when no keyboard is open and the tile still works`() {
+        ready()
+        WhisperAccessibilityService::class.java.getDeclaredMethod("updateDockForKeyboard").apply { isAccessible = true }.invoke(service)
+        assertEquals(View.GONE, field<View>("dockView").visibility)
+        service.onTile(); idle(1000)
+        assertTrue(service.isListening)
+        assertTrue(field<OrbStage>("stage").isOut)
+        assertEquals(View.GONE, field<View>("dockView").visibility)
+        service.onTile(); idle(100)
+        assertFalse(service.isListening)
+    }
+
     @Test fun `with no text box the words are copied`() {
         val m = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "injectText" && it.parameterCount == 4 }
         m.isAccessible = true

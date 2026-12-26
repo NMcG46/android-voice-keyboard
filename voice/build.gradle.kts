@@ -8,7 +8,7 @@ version = "0.1.0"
 
 android {
     namespace = "com.kafkasl.phonewhisper.voice"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         minSdk = 30

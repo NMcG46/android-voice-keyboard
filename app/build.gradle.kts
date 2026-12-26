@@ -5,12 +5,13 @@ plugins {
 
 android {
     namespace = "com.kafkasl.phonewhisper"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "app.holdtotalk"
         minSdk = 30
-        targetSdk = 34
+        // Android 17 only lets an app update itself silently when this is 35 or higher.
+        targetSdk = 35
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = "1.$versionCode"
         buildConfigField(

@@ -15,7 +15,7 @@ object DictationPrefs {
     const val KEY_START_SOUND = "start_sound"
     const val KEY_LIVE_TYPING = "live_typing"
     const val KEY_TRIGGER = "bubble_trigger"
-    const val KEY_ALWAYS_SHOW = "bubble_always"
+    const val KEY_ALWAYS_SHOW = "bubble_everywhere"
     const val DEFAULT_MAX_SECONDS = 120
 
     /** How pressing the bubble starts and stops the microphone. */
@@ -36,7 +36,7 @@ object DictationPrefs {
     }
 
     fun liveTyping(prefs: SharedPreferences) = prefs.getBoolean(KEY_LIVE_TYPING, true)
-    fun alwaysShow(prefs: SharedPreferences) = prefs.getBoolean(KEY_ALWAYS_SHOW, true)
+    fun alwaysShow(prefs: SharedPreferences) = prefs.getBoolean(KEY_ALWAYS_SHOW, false)
 
     fun words(prefs: SharedPreferences): List<VocabEntry> =
         parseWords(prefs.getString(KEY_WORDS, "").orEmpty())
@@ -62,6 +62,28 @@ object DictationPrefs {
 }
 
 object Cleanup {
+    private const val SHORT_WORDS = 25
+    /** Words that may be a filler, a change of mind, or a spoken instruction. */
+    private val cues = Regex(
+        "\\b(um+|uh+|erm?|hmm+|mm+|ah|oh|like|so|well|you know|i mean|i guess|actually|basically|literally|sorry|wait|" +
+            "scratch|strike|delete|no|nope|not|rather|instead|make (that|it)|change|correction|kind of|sort of|" +
+            "new (line|paragraph)|next line|bullet|comma|period|dot|dash|colon|quote|question mark|exclamation|" +
+            "first|second|third|one|two)\\b", RegexOption.IGNORE_CASE)
+    private val repeated = Regex("\\b([\\w']+)[\\s,.]+\\1\\b", RegexOption.IGNORE_CASE)
+
+    /**
+     * True for a short, tidy sentence that cleanup would hand back unchanged, so asking Google again would only
+     * cost time. When in doubt it says false. [offline] is what the phone's own rules made of [raw].
+     */
+    fun isAlreadyClean(raw: String, offline: String, style: String, language: String): Boolean {
+        val text = raw.trim()
+        return style.isBlank() && language.lowercase().let { it.isEmpty() || it == "auto" || it.startsWith("en") } &&
+            text == offline.trim() && text.all { it.code < 128 || it in "\u2018\u2019\u201C\u201D" } &&
+            text.isNotEmpty() && !text.first().isLowerCase() && text.last() in ".?!" &&
+            text.split(Regex("\\s+")).size <= SHORT_WORDS &&
+            !cues.containsMatchIn(text) && !repeated.containsMatchIn(text)
+    }
+
     /** Rule-based cleanup that never leaves the phone. */
     fun offline(raw: String, words: List<VocabEntry>): String {
         val cleaned = TextProcessor.process(VocabCorrector.correct(raw, words))
