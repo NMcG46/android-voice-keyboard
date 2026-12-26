@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.keyboard
 
+import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.internal.GestureStrokeDrawingParams
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 import kotlin.test.assertFalse
 
@@ -29,5 +31,28 @@ class PointerTrackerCancelTest {
         assertFalse(field("sInKeySwipe").getBoolean(null))
         assertFalse(field("mKeySwipeAllowed").getBoolean(swiping))
         verify(listener).onEndSpaceSwipe()
+    }
+
+    @Test fun `a key is heard while another thumb is still sliding off its own`() {
+        val listener = mock(KeyboardActionListener::class.java)
+        PointerTracker.setKeyboardActionListener(listener)
+        field("sInGesture").setBoolean(null, false)
+        val key = mock(Key::class.java)
+        `when`(key.isEnabled).thenReturn(true)
+        `when`(key.code).thenReturn('a'.code)
+        val sliding = PointerTracker.getPointerTracker(0)
+        val landing = PointerTracker.getPointerTracker(1)
+        for (tracker in listOf(sliding, landing)) {
+            field("mIsDetectingGesture").setBoolean(tracker, false)
+            field("mIsTrackingForActionDisabled").setBoolean(tracker, false)
+        }
+        field("mIsInDraggingFinger").setBoolean(sliding, true)
+        val press = PointerTracker::class.java
+            .getDeclaredMethod("callListenerOnPressAndCheckKeyboardLayoutChange", Key::class.java, Int::class.java).apply { isAccessible = true }
+        runCatching { press.invoke(landing, key, 0) } // the timer after it needs a keyboard
+        verify(listener).onPressKey('a'.code, 0, true, HapticEvent.KEY_PRESS)
+        runCatching { press.invoke(sliding, key, 0) }
+        verify(listener).onPressKey('a'.code, 0, true, HapticEvent.NO_HAPTICS)
+        field("mIsInDraggingFinger").setBoolean(sliding, false)
     }
 }

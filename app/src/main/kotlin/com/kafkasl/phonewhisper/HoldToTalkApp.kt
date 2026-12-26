@@ -37,6 +37,8 @@ class HoldToTalkApp : App() {
         super.onCreate()
         KeyboardDictation.factory = ::MicKeyDictation
         KeyboardDictation.corrections = ::followFixes
+        KeyboardDictation.onKeyboardOpen = { if (users.isUserUnlocked) StartTone.ready(this) }
+        KeyboardDictation.onMicTouched = { if (users.isUserUnlocked) StartTone.touched(this) }
         Conversation.reader = { app, done -> WhisperAccessibilityService.instance?.readChat(app, done) }
     }
 }
@@ -64,7 +66,6 @@ internal class MicKeyDictation(
 ) : KeyboardDictation, DictationSession.Listener {
 
     private var session: DictationSession? = null
-    private var waves: WaveView? = null
 
     override fun start(): Boolean {
         // The key and settings can't be read between a restart and the first unlock.
@@ -91,15 +92,11 @@ internal class MicKeyDictation(
         closePill()
     }
     override fun retry() { session?.retry() }
-    override fun waves(context: Context) = WaveView(context, 40).also {
-        it.meter = session?.meter
-        waves = it
-    }
 
     override fun onListening() = listener.onListening()
+    override fun onHearing(hearing: KeyboardDictation.Hearing) = listener.onHearing(hearing)
     override fun onPartial(text: String) = listener.onPartial(text)
     override fun onWorking() {
-        waves?.meter = null
         WhisperAccessibilityService.instance?.lentPillThinks(this)
         listener.onWorking()
     }

@@ -461,6 +461,22 @@ class BubbleTest {
         }
     }
 
+    @Test fun `a touch on the mic plays its sound once, and the dictation carries on with it`() {
+        val audio = ctx.getSystemService(android.media.AudioManager::class.java)
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
+        audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        prefs.edit().remove(DictationPrefs.KEY_START_SOUND).commit()
+        assertEquals(StartSound.KALIMBA, DictationPrefs.startSound(prefs))
+        StartTone.touched(ctx)
+        val first = StartTone.play(ctx)
+        assertFalse(Diag.recent(ctx), first.over)
+        // Only the dictation that the finger started takes it over. The next one has its own.
+        assertTrue(StartTone.play(ctx) !== first)
+        val end = System.nanoTime() + 5_000_000_000
+        while (!first.over && System.nanoTime() < end) Thread.sleep(5)
+        assertTrue(first.over)
+    }
+
     @Test fun `the start sound follows the media volume and stays quiet on silent`() {
         val audio = ctx.getSystemService(android.media.AudioManager::class.java)
         audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)

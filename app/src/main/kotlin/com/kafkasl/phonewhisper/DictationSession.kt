@@ -9,6 +9,7 @@ import android.media.MicrophoneDirection
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import helium314.keyboard.latin.voice.KeyboardDictation.Hearing
 import okhttp3.Call
 import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
@@ -52,6 +53,8 @@ class DictationSession internal constructor(
         fun onPartial(text: String) {}
         /** Loudness from 0 to 1, from a background thread. The bars use [meter] instead. */
         fun onLevel(level: Float) {}
+        /** What the microphone picks up now, each time that changes. Begins as LISTENING. */
+        fun onHearing(hearing: Hearing) {}
         /** Recording has stopped, and the text is being finished. */
         fun onWorking() {}
         /** [raw] is exactly what was heard, for an undo button. */
@@ -86,8 +89,8 @@ class DictationSession internal constructor(
     private val audio = ByteArrayOutputStream()
     private var peak = 0
     private val voice = VoiceFocus(DictationPrefs.focusVoice(prefs), VoiceFocus.lastVoiceDb)
-    /** True while a voice is being heard, for a "hearing you" sign. Safe to read from any thread. */
-    val isHearing get() = voice.speaking
+    /** Words have come back since the capture thread last looked. */
+    @Volatile private var newWords = false
     /** The live sound, for WaveView.meter. */
     val meter = SoundMeter()
     private var liveText: String? = null
@@ -101,6 +104,7 @@ class DictationSession internal constructor(
     private var call: Call? = null
     private val timeLimit = Runnable { stop() }
     private val timings = Timings()
+    private var tone = StartTone.Playing(true)
 
     /** Returns false, after reporting why through onError, when dictation can't begin. */
     fun start(): Boolean {
@@ -110,6 +114,8 @@ class DictationSession internal constructor(
         }
         if (onPhone) PhoneBackup.keepReady(app)
         if (onPhone && !PhoneBackup.canStart(app)) return refuse(PhoneBackup.NOT_YET)
+        // Before the microphone, which takes a while to open. The tap is answered at once.
+        tone = StartTone.play(app)
         val mic = openMic() ?: return refuse(Problem.Explained("The microphone wouldn't open. Another app may be using it.", short = "Mic is busy"))
         state = State.RECORDING
         capturing = true
@@ -158,9 +164,10 @@ class DictationSession internal constructor(
     private fun capture(mic: AudioSource) {
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            val tone = StartTone.play(app)
             if (capturing) main.post { if (state == State.RECORDING) listener.onListening() }
             val focus = voice
+            val sign = HearingSign()
+            var hearing = Hearing.LISTENING
             val buffer = ByteArray(1024)
             while (capturing) {
                 val n = mic.read(buffer)
@@ -174,6 +181,13 @@ class DictationSession internal constructor(
                 if (quiet) {
                     meter.feed(buffer, n)
                     listener.onLevel(WaveView.levelOf(buffer, 0, n))
+                    val words = newWords
+                    newWords = false
+                    val now = sign.feed(n / 32, focus.voicedMs, focus.faintMs, words, dead = peak == 0)
+                    if (now != hearing) {
+                        hearing = now
+                        main.post { if (state == State.RECORDING) listener.onHearing(now) }
+                    }
                 }
                 live?.sendPcm(buffer, n)
             }
@@ -200,6 +214,7 @@ class DictationSession internal constructor(
                 timings.words()
                 reconnects = 0
                 if (text.isNotEmpty()) heard = Heard.whole(text, heard)
+                if (text.isNotEmpty()) newWords = true
                 main.post { if (state == State.RECORDING && text.isNotEmpty()) listener.onPartial(text) }
             }
 

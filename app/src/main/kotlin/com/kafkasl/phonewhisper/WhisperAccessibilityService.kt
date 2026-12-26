@@ -248,6 +248,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         if (ime != null && imeTop > 0 && !placedByHand) findSpot(ime, bounds)
         placeDock()
         if (dock.visibility != View.VISIBLE) {
+            StartTone.ready(this)
             dock.visibility = View.VISIBLE
             dockView?.getChildAt(0)?.let(::popIn)
             Updater.checkIfDue(this)
@@ -522,6 +523,8 @@ class WhisperAccessibilityService : AccessibilityService() {
                     gestureMode = 1
                     startedByPress = false
                     trigger = DictationPrefs.trigger(prefs())
+                    // Before anything else: getting ready to record takes long enough to hear.
+                    if (state == State.IDLE) StartTone.touched(this)
                     if (state == State.IDLE && trigger != DictationPrefs.Trigger.TAP) {
                         // Listen from the first touch so the opening word is never clipped.
                         startRecording(ShortcutStore.defaultPreset(prefs()))
@@ -933,7 +936,8 @@ class WhisperAccessibilityService : AccessibilityService() {
                         if (gen != sessionGen.get()) return@post
                         val finalRaw = "$wordsBeforeDrop $fullText".trim()
                         // Speech services sometimes make up a word out of a bump or a hum.
-                        if ((voiceFocus?.voicedMs ?: 0) < VoiceFocus.MIN_SPEECH_MS && Heard.wordsOf(finalRaw).size <= MADE_UP_WORDS) {
+                        if ((voiceFocus?.voicedMs ?: 0) < VoiceFocus.MIN_SPEECH_MS && Heard.wordsOf(finalRaw).size <= MADE_UP_WORDS &&
+                            Heard.wordsOf(lastLiveDraftText).size <= MADE_UP_WORDS) {
                             lastLiveDraftText = ""
                             wavRecorder?.abortAndDelete()
                             resetToIdle("I didn't hear any words. Try again a little closer.")

@@ -14,7 +14,6 @@
 namespace keyclick {
 
 enum Kind { LETTER, SPACE, DELETE, ENTER, KINDS };
-constexpr int VARIANTS = 4; // the same sound over and over gets tiring
 constexpr int RATE = 48000; // of all sounds, Android converts it where a phone wants another one
 constexpr int MAX_LENGTH = RATE / 4;
 
@@ -50,9 +49,9 @@ constexpr Style STYLES[] = {
 constexpr int STYLE_COUNT = sizeof(STYLES) / sizeof(STYLES[0]);
 
 /** Bigger keys sound lower: space and enter. Delete is a little lighter. */
-inline float pitchOf(int kind, int variant) {
+inline float pitchOf(int kind) {
     constexpr float SIZE[KINDS] = {1.0f, 0.8f, 1.13f, 0.87f};
-    return SIZE[kind] * (1.0f + (variant - (VARIANTS - 1) / 2.0f) * 0.03f);
+    return SIZE[kind];
 }
 
 inline void play(const Recording &recording, float pitch, Sound &out) {
@@ -75,18 +74,18 @@ inline float madeSample(const Style &s, float pitch, float stretch, float t, flo
         + s.body * std::sin(bodyPhase) * std::exp(-t / (s.bodyMs * stretch * 0.5f));
 }
 
-inline void make(const Style &style, int kind, int variant, Sound &out) {
+inline void make(const Style &style, int kind, Sound &out) {
     constexpr float LENGTH[KINDS] = {1.0f, 1.35f, 0.85f, 1.25f};
     constexpr float MS = RATE / 1000.0f;
     out.length = static_cast<int>(90 * MS);
     float peak = 1;
     for (int pass = 0; pass < 2; pass++) { // the first only finds how loud it gets
-        uint32_t noise = 0x9E3779B9u * (variant + 1) + kind;
+        uint32_t noise = 0x9E3779B9u + kind;
         float popPhase = 0, bodyPhase = 0, lastNoise = 0, highest = 0;
         for (int i = 0; i < out.length; i++) {
             noise ^= noise << 13; noise ^= noise >> 17; noise ^= noise << 5;
             const float white = static_cast<float>(noise) / 2147483648.0f - 1.0f;
-            const float sample = madeSample(style, pitchOf(kind, variant), LENGTH[kind], i / MS, popPhase, bodyPhase, white - lastNoise)
+            const float sample = madeSample(style, pitchOf(kind), LENGTH[kind], i / MS, popPhase, bodyPhase, white - lastNoise)
                 * std::min(1.0f, (out.length - i) / (10 * MS));
             lastNoise = white;
             highest = std::max(highest, std::fabs(sample));
@@ -96,9 +95,9 @@ inline void make(const Style &style, int kind, int variant, Sound &out) {
     }
 }
 
-inline void render(int style, int kind, int variant, Sound &out) {
-    if (style < RECORDING_COUNT) play(RECORDINGS[std::max(style, 0)], pitchOf(kind, variant), out);
-    else make(STYLES[std::min(style - RECORDING_COUNT, STYLE_COUNT - 1)], kind, variant, out);
+inline void render(int style, int kind, Sound &out) {
+    if (style < RECORDING_COUNT) play(RECORDINGS[std::max(style, 0)], pitchOf(kind), out);
+    else make(STYLES[std::min(style - RECORDING_COUNT, STYLE_COUNT - 1)], kind, out);
 }
 
 } // namespace keyclick

@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
-import android.os.SystemClock
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.exp
@@ -14,8 +13,8 @@ import kotlin.math.sin
 
 /** Short, warm sounds, made in code, that say "go ahead and talk". The first is the one everybody starts with. */
 enum class StartSound(val label: String) {
-    MARIMBA("Marimba"),
     KALIMBA("Thumb piano"),
+    MARIMBA("Marimba"),
     GUITAR("Plucked string"),
     PAIR("Soft pair"),
     NOTE("Single warm note"),
@@ -27,8 +26,9 @@ enum class StartSound(val label: String) {
     internal fun samples(): ShortArray = made
 
     private fun make(): ShortArray = when (this) {
+        // High and metallic with no knock, so it can't be taken for a key: those are short and mostly wooden.
+        KALIMBA -> strike(TINE, 0.0010, 0.0, 880.0)
         MARIMBA -> strike(WOOD, 0.0025, 0.10)
-        KALIMBA -> strike(TINE, 0.0015, 0.05)
         GUITAR -> pluck()
         PAIR -> mix(190, Note(587.33, 587.33, 0, 120, 0.26), Note(783.99, 783.99, 75, 115, 0.26))
         NOTE -> mix(150, Note(659.26, 659.26, 0, 150, 0.30))
@@ -37,10 +37,10 @@ enum class StartSound(val label: String) {
     }
 
     /** Two rising notes on something real, each struck by a soft mallet or a thumb. */
-    private fun strike(rings: List<Ring>, attack: Double, knock: Double): ShortArray {
+    private fun strike(rings: List<Ring>, attack: Double, knock: Double, low: Double = 620.0): ShortArray {
         val out = DoubleArray(StartTone.RATE * STRUCK_MS / 1000)
         val soft = java.util.Random(7)
-        notes { from, hz ->
+        notes(low) { from, hz ->
             var thud = 0.0
             for (i in from until out.size) {
                 val t = (i - from).toDouble() / StartTone.RATE
@@ -77,9 +77,9 @@ enum class StartSound(val label: String) {
         return finished(out)
     }
 
-    private inline fun notes(play: (from: Int, hz: Double) -> Unit) {
-        play(0, 620.0)
-        play(StartTone.RATE * SECOND_NOTE_MS / 1000, 930.0)
+    private inline fun notes(low: Double = 620.0, play: (from: Int, hz: Double) -> Unit) {
+        play(0, low)
+        play(StartTone.RATE * SECOND_NOTE_MS / 1000, low * 1.5)
     }
 
     /** Fades out before the end and brings every sound to the same level. */
@@ -135,16 +135,59 @@ object StartTone {
     /** Whether the microphone can still hear the start sound. */
     class Playing(@Volatile internal var over: Boolean)
 
+    private fun now() = System.nanoTime() / 1_000_000
+
+    private val lock = Any()
+    /** The chosen sound, loaded and waiting, so a touch only has to let it go. */
+    private var track: AudioTrack? = null
+    private var loaded: StartSound? = null
+    /** Started by a finger on the mic, until the dictation that finger starts takes it over. */
+    private var touch: Playing? = null
+    private var touchedAt = 0L
+
+    /** Loads the sound. Call when a mic comes on screen. */
+    fun ready(ctx: Context) {
+        val app = ctx.applicationContext
+        thread(name = "start-tone-ready") {
+            val sound = chosen(app)
+            if (sound != StartSound.OFF) synchronized(lock) { load(app, sound) }
+        }
+    }
+
+    /** A finger has landed on the mic. Plays at once, before the microphone or anything else is opened. */
+    fun touched(ctx: Context) {
+        val playing = begin(ctx)
+        synchronized(lock) {
+            touch = playing
+            touchedAt = now()
+        }
+    }
+
     /**
-     * Plays the chosen sound while the microphone is already recording, so the first word is never lost under it.
-     * What is recorded meanwhile goes to Google and the recording, but must not count as a voice or move the bars.
+     * Plays the chosen sound, or carries on with the one the touch started. The microphone may already be recording:
+     * what it hears of the sound goes to Google and the recording, so the first word is never lost under it, but must
+     * not count as a voice or move the bars.
      */
     fun play(ctx: Context): Playing {
-        val prefs = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
-        if (DictationPrefs.startSound(prefs) == StartSound.OFF || !canPlay(ctx)) return Playing(true)
+        synchronized(lock) {
+            val started = touch
+            touch = null
+            if (started != null && now() - touchedAt < TOUCH_MS) return started
+        }
+        return begin(ctx)
+    }
+
+    /** Returns once the sound has finished. Returns at once when the phone is muted or the sound is off. Never throws. */
+    fun playAndWait(ctx: Context) {
+        if (start(ctx)) waitUntilOver(ctx)
+    }
+
+    private fun begin(ctx: Context): Playing {
+        val app = ctx.applicationContext
+        if (!start(app)) return Playing(true)
         return Playing(false).also {
             thread(name = "start-tone") {
-                playAndWait(ctx)
+                waitUntilOver(app)
                 // What the microphone picked up last is still on its way.
                 Thread.sleep(MIC_DELAY_MS)
                 it.over = true
@@ -152,17 +195,43 @@ object StartTone {
         }
     }
 
-    private const val WAKE_MS = 60
-    private const val MIC_DELAY_MS = 80L
+    private fun chosen(ctx: Context) =
+        DictationPrefs.startSound(ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE))
 
-    /** Returns once the sound has finished. Returns at once when the phone is muted or the sound is off. Never throws. */
-    fun playAndWait(ctx: Context) {
-        val prefs = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
-        val sound = DictationPrefs.startSound(prefs)
-        if (sound == StartSound.OFF || !canPlay(ctx)) return
-        // A speaker that was asleep swallows the first moment, so that moment is silent.
-        val pcm = ShortArray(RATE * WAKE_MS / 1000) + sound.samples()
-        val track = try {
+    /** False if nothing plays. */
+    private fun start(ctx: Context): Boolean {
+        val sound = chosen(ctx)
+        if (sound == StartSound.OFF || !canPlay(ctx)) return false
+        synchronized(lock) {
+            repeat(2) {
+                val ready = load(ctx, sound) ?: return false
+                try {
+                    if (ready.playState != AudioTrack.PLAYSTATE_STOPPED) ready.stop()
+                    ready.reloadStaticData()
+                    ready.play()
+                    return true
+                } catch (e: Exception) {
+                    Diag.log(ctx, "start sound didn't play: ${e.message}")
+                    // Android's sound service was restarted meanwhile, so this one is dead. A new one works.
+                    drop()
+                }
+            }
+        }
+        return false
+    }
+
+    private fun drop() {
+        track?.release()
+        track = null
+        loaded = null
+    }
+
+    private fun load(ctx: Context, sound: StartSound): AudioTrack? {
+        if (loaded == sound) return track
+        drop()
+        val samples = sound.samples()
+        val pcm = ByteArray(samples.size * 2) { (samples[it / 2].toInt() shr (it % 2 * 8)).toByte() }
+        return try {
             AudioTrack.Builder()
                 .setAudioAttributes(AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -171,24 +240,39 @@ object StartTone {
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                 .setTransferMode(AudioTrack.MODE_STATIC)
-                .setBufferSizeInBytes(pcm.size * 2)
-                .build()
-        } catch (_: Exception) {
-            return
-        }
-        try {
-            track.write(pcm, 0, pcm.size)
-            val began = SystemClock.elapsedRealtime()
-            track.play()
-            val giveUp = began + pcm.size * 1000L / RATE + 800
-            while (track.playbackHeadPosition < pcm.size && SystemClock.elapsedRealtime() < giveUp) Thread.sleep(4)
-            Thread.sleep(30)
-            val audio = ctx.getSystemService(AudioManager::class.java)
-            Diag.log(ctx, "start sound took ${SystemClock.elapsedRealtime() - began} ms, ${track.playbackHeadPosition * 100 / pcm.size}% played, " +
-                "media volume ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)} of ${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}")
-        } catch (_: Exception) {
-        } finally {
-            track.release()
+                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                .setBufferSizeInBytes(pcm.size)
+                .build().also {
+                    it.write(pcm, 0, pcm.size)
+                    track = it
+                    loaded = sound
+                }
+        } catch (e: Exception) {
+            Diag.log(ctx, "start sound didn't load: ${e.message}")
+            null
         }
     }
+
+    private fun waitUntilOver(ctx: Context) {
+        val began = now()
+        val length = chosen(ctx).samples().size
+        val soonest = began + length * 1000L / RATE
+        val giveUp = soonest + 500
+        fun played() = try { synchronized(lock) { track?.playbackHeadPosition } ?: length } catch (_: Exception) { length }
+        var first = 0L
+        while (now() < giveUp) {
+            val at = played()
+            if (at > 0 && first == 0L) first = now() - began
+            if (at >= length && now() >= soonest) break
+            Thread.sleep(4)
+        }
+        Thread.sleep(30)
+        val audio = ctx.getSystemService(AudioManager::class.java)
+        Diag.log(ctx, "start sound began after $first ms, took ${now() - began} ms, " +
+            "media volume ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)} of ${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}")
+    }
+
+    /** A finger that rests on the mic longer than this isn't tapping it. */
+    private const val TOUCH_MS = 1500L
+    private const val MIC_DELAY_MS = 80L
 }

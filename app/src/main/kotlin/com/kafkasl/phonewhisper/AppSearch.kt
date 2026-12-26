@@ -19,7 +19,7 @@ object AppSearch {
         e(MainActivity.Page.BUBBLE, Icon.PHONE, "Talk without a keyboard", "bubble quick settings tile panel swipe copy"),
         e(MainActivity.Page.BUBBLE, Icon.BLOCK, "Blocked apps", "bubble hide in app bank private never"),
         e(MainActivity.Page.BUBBLE, Icon.BATTERY, "It keeps disappearing?", "bubble gone missing battery sleep closes stops"),
-        e(MainActivity.Page.VOICE, Icon.SOUND, "Start sound", "mic beep tone noise volume marimba quiet mute"),
+        e(MainActivity.Page.VOICE, Icon.SOUND, "Start sound", "mic beep tone noise volume thumb piano kalimba marimba quiet mute"),
         e(MainActivity.Page.VOICE, Icon.MIC, "Focus on my voice", "background noise other people loud room microphone"),
         e(MainActivity.Page.VOICE, Icon.CLOCK, "Longest dictation", "time limit seconds long recording length"),
         e(MainActivity.Page.WORDS, Icon.BOOK, "Words to recognize", "names dictionary spelling business vocabulary people"),

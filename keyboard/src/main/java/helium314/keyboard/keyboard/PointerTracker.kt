@@ -171,7 +171,9 @@ class PointerTracker private constructor(
         }
         if (key.isEnabled) {
             val isSinglePointer = getActivePointerTrackerCount() == 1 || !hasOlderLetterKeyDown()
-            sListener.onPressKey(key.code, repeatCount, isSinglePointer, HapticEvent.KEY_PRESS)
+            // a finger that slides over keys stays quiet, but only that finger: in fast typing the next one is already down
+            val feedback = if (mIsInDraggingFinger) HapticEvent.NO_HAPTICS else HapticEvent.KEY_PRESS
+            sListener.onPressKey(key.code, repeatCount, isSinglePointer, feedback)
             val keyboardLayoutHasBeenChanged = mKeyboardLayoutHasBeenChanged
             mKeyboardLayoutHasBeenChanged = false
             getTimerProxy().startTypingStateTimer(key)

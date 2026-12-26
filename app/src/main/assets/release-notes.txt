@@ -6,6 +6,15 @@
 - A free Google key is now an extra you can add later. It's under "Google key", with easy steps, and still does best with messy sentences and other languages.
 - Already have a key? Nothing changes for you, except that your offline backup gets better.
 
+1.25
+Size: 22.3 MB
+- The mic has its own sound now: a bright little thumb piano, nothing like the keys. It plays the moment you touch the mic, on the keyboard and on the bubble.
+- Your key sound now stays the same. When the phone was busy, the keyboard sometimes swapped to Android's own click, which skips keys. It never does that anymore.
+- Every key makes its sound when you type fast, even if your other thumb is still sliding off the last one.
+- Tapping the keyboard's mic no longer makes a key click. You still feel the tap.
+- The keyboard tells you in words how it's going: "Listening", "I hear you", "Speak up a little" or "I can't hear you". The moving bars stay in the pill at the top.
+- Already picked a mic sound? It stays yours. To change it, open Voice, then Start sound.
+
 1.24
 Size: 22.3 MB
 - Your keyboard now follows the conversation. Words from the messages on your screen come up first, and new ones count as they arrive.

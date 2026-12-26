@@ -24,6 +24,10 @@ class VoiceFocus(private val hushOthers: Boolean = true, rememberedDb: Double = 
     @Volatile var voicedMs = 0
         private set
 
+    /** The part of [voicedMs] that was too soft to be sure of the words. */
+    @Volatile var faintMs = 0
+        private set
+
     private var floorDb = START_FLOOR_DB
     private var gainDb = if (voiceDb.isNaN()) START_GAIN_DB else (TARGET_DB - voiceDb).coerceIn(0.0, MAX_GAIN_DB)
     /** Frames since the owner last talked, and since anything was as loud as the owner. */
@@ -64,6 +68,7 @@ class VoiceFocus(private val hushOthers: Boolean = true, rememberedDb: Double = 
             }
         }
         val near = db > voiceDb - NEAR_RANGE_DB
+        if (voice && (!near || db < FAINT_DB)) faintMs += n * 1000 / RATE
         softFrames = if (near) 0 else softFrames + 1
         quietFrames = if (voice && near) 0 else quietFrames + 1
         speaking = quietFrames < SPEAKING_HOLD
@@ -96,6 +101,8 @@ class VoiceFocus(private val hushOthers: Boolean = true, rememberedDb: Double = 
         private const val VOICE_ABOVE_FLOOR_DB = 9.0
         /** Sound this much softer than the owner counts as background. */
         private const val NEAR_RANGE_DB = 18.0
+        /** Softer than this, even the strongest boost leaves a voice quiet. */
+        private const val FAINT_DB = -55.0
         private const val HUSH_DB = 34.0
         private const val OPEN_HOLD = 18
         private const val SPEAKING_HOLD = 30

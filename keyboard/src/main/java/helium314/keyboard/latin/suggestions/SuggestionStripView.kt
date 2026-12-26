@@ -100,6 +100,7 @@ import kotlin.math.min
 
 private val TOOLBAR_INTERPOLATOR = PathInterpolator(0.1f, 0.9f, 0.2f, 1.0f)
 private const val FINISHING_MS = 300L
+private const val STATUS_FADE_MS = 90L
 
 @SuppressLint("InflateParams")
 class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int) :
@@ -113,6 +114,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         fun onCodeInput(primaryCode: Int, x: Int, y: Int, isKeyRepeat: Boolean)
         fun removeSuggestion(word: String?)
         fun removeExternalSuggestions()
+        /** A finger landed on the mic key. */
+        fun onMicTouched()
     }
 
     private val moreSuggestionsContainer: View
@@ -765,17 +768,17 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private var isVoiceActive = false
         set(value) {
             field = value
-            // the row belongs to the dictation: one cross, the bars and the mic
+            // the row belongs to the dictation: one cross, a few words and the mic
             if (!Settings.getValues().mSplitToolbar)
                 toolbarExpandKey.isVisible = !value && Settings.getValues().mToolbarMode == ToolbarMode.EXPANDABLE
         }
-    private var voiceBars: View? = null
+    private var voiceStatus: TextView? = null
     private var voiceMic: ImageButton? = null
     private var isVoiceError = false
     private var voiceErrorDismiss: Runnable? = null
 
-    /** [waves] fill the row while listening. Without them it says [statusText]. [onStop] sits where the mic key was. */
-    fun showVoiceStatus(statusText: String, waves: View?, onStop: Runnable?, onCancel: Runnable) {
+    /** [statusText] says how it goes, see [updateVoiceStatus]. [onStop] sits where the mic key was. */
+    fun showVoiceStatus(statusText: String, onStop: Runnable?, onCancel: Runnable) {
         clear()
         isExternalSuggestionVisible = true
         isVoiceActive = true
@@ -783,7 +786,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
         val colors = Settings.getValues().mColors
         val size = getEffectiveKeyDimension()
-        fun key(icon: Drawable?, description: String, action: Runnable) = ImageButton(context, null, R.attr.suggestionWordStyle).apply {
+        fun key(icon: Drawable?, description: String, clicks: Boolean, action: Runnable) = ImageButton(context, null, R.attr.suggestionWordStyle).apply {
             setImageDrawable(icon)
             setBackgroundResource(R.drawable.toolbar_key_background)
             background?.let { colors.setColor(it, ColorType.TOOL_BAR_EXPAND_KEY_BACKGROUND) }
@@ -796,7 +799,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             layoutParams = LinearLayout.LayoutParams(size, size)
             contentDescription = description
             setOnClickListener {
-                AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this@SuggestionStripView, HapticEvent.KEY_PRESS)
+                val feedback = AudioAndHapticFeedbackManager.getInstance()
+                if (clicks) feedback.performAudioFeedback(KeyCode.NOT_SPECIFIED, HapticEvent.KEY_PRESS)
+                feedback.performHapticFeedback(this@SuggestionStripView, HapticEvent.KEY_PRESS)
                 action.run()
             }
         }
@@ -807,25 +812,27 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
             setPaddingRelative(0, 0, 6.dpToPx(resources), 0) // like the pinned keys, so the mic doesn't move
         }
-        container.addView(key(ContextCompat.getDrawable(context, R.drawable.ic_close)?.mutate(), context.getString(android.R.string.cancel), onCancel))
-        val middle = waves ?: TextView(context).apply {
+        container.addView(key(ContextCompat.getDrawable(context, R.drawable.ic_close)?.mutate(), context.getString(android.R.string.cancel), true, onCancel))
+        val status = TextView(context).apply {
             text = statusText
+            tag = statusText // what it says once any fade is over
             setTextColor(colors.get(ColorType.KEY_TEXT))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Settings.getInstance().customTypeface
             gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
-        middle.contentDescription = statusText
-        container.addView(middle, LinearLayout.LayoutParams(0, (size * 0.8f).toInt(), 1f).apply {
+        container.addView(status, LinearLayout.LayoutParams(0, (size * 0.8f).toInt(), 1f).apply {
             marginStart = 12.dpToPx(resources)
             marginEnd = 12.dpToPx(resources)
         })
         if (onStop != null) {
-            val mic = key(KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.VOICE.name, context), context.getString(R.string.voice_action_done), onStop)
+            val mic = key(KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.VOICE.name, context), context.getString(R.string.voice_action_done), false, onStop)
             dressMic(mic)
             container.addView(mic)
             voiceMic = mic
-            voiceBars = waves
+            voiceStatus = status
         }
 
         suggestionsStrip.addView(container)
@@ -835,13 +842,24 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         updateSplitToolbarState()
     }
 
-    /** Listening has ended: the bars settle and the ring changes color, in one motion. False if there is no row to settle. */
+    /** Changes the words in the row, which fade over so nothing jumps. False if there is no row. */
+    fun updateVoiceStatus(statusText: String): Boolean {
+        val status = voiceStatus ?: return false
+        if (!isVoiceActive || isVoiceError || !status.isAttachedToWindow) return false
+        if (status.tag == statusText) return true
+        status.tag = statusText
+        status.animate().cancel()
+        status.animate().alpha(0f).setDuration(STATUS_FADE_MS).withEndAction {
+            status.text = statusText
+            status.animate().alpha(1f).setDuration(STATUS_FADE_MS).start()
+        }.start()
+        return true
+    }
+
+    /** Listening has ended: the words change and the ring changes color, in one motion. False if there is no row. */
     fun finishVoiceStatus(statusText: String): Boolean {
-        val bars = voiceBars ?: return false
         val mic = voiceMic ?: return false
-        if (!isVoiceActive || isVoiceError || !bars.isAttachedToWindow) return false
-        bars.contentDescription = statusText
-        bars.animate().scaleY(0.6f).alpha(0.55f).setDuration(FINISHING_MS).setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f)).start()
+        if (!updateVoiceStatus(statusText)) return false
         mic.isClickable = false
         val look = KeyboardLook.current.at(isDarkColor(Settings.getValues().mColors.get(ColorType.MAIN_BACKGROUND)))
         val finishing = look.micFinishing?.invoke(context) ?: return true
@@ -953,7 +971,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     fun hideVoiceStatus() {
         if (!isVoiceActive) return
-        voiceBars = null
+        voiceStatus = null
         voiceMic = null
         isVoiceActive = false
         isVoiceError = false
@@ -1176,8 +1194,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             dismissMoreSuggestionsPanel()
         }
         disarmDeleteMode()
-        AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
         val tag = view.tag
+        // the mic has answered when the finger landed
+        if (tag != ToolbarKey.VOICE) AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
         if (tag is ToolbarKey) {
             KeyboardSwitcher.getInstance().closeMenu()
             val code = getCodeForToolbarKey(tag)
@@ -1671,6 +1690,13 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         } else {
             view.setOnClickListener(this)
             view.setOnLongClickListener(this)
+            if (tag == ToolbarKey.VOICE) view.setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    listener.onMicTouched()
+                    AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
+                }
+                false
+            }
         }
         setToolbarButtonActivatedState(view)
         setClipboardKeyDimmed(view)

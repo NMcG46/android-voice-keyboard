@@ -41,6 +41,7 @@ class DictationSessionTest {
         override fun onListening() { log += "listening" }
         override fun onPartial(text: String) { log += "partial $text" }
         override fun onLevel(level: Float) { if (level > 0.5f && "loud" !in log) log += "loud" }
+        override fun onHearing(hearing: helium314.keyboard.latin.voice.KeyboardDictation.Hearing) { log += "hearing $hearing" }
         override fun onWorking() { log += "working" }
         override fun onFinal(text: String, raw: String) { log += "final $text / $raw" }
         override fun onBetter(text: String) { log += "better $text" }
@@ -109,7 +110,7 @@ class DictationSessionTest {
         waitFor("partial") { it == "partial um see" }
         s.stop()
         waitFor("final") { it == "final See you Thursday. / um see you Thursday" }
-        assertTrue(log.containsAll(listOf("listening", "loud", "working", "partial See you Thursday")))
+        assertTrue(log.containsAll(listOf("listening", "hearing HEARD", "loud", "working", "partial See you Thursday")))
         assertTrue(Diag.recent(ctx), Regex("After stop: words \\d+, cleanup by Google \\d+, total \\d+").containsMatchIn(Diag.recent(ctx)))
         assertTrue(released)
     }
