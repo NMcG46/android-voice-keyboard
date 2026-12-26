@@ -25,6 +25,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowAudioRecord
+import org.robolectric.shadows.ShadowChoreographer
 import java.io.File
 import java.time.Duration
 
@@ -37,14 +39,36 @@ class BubbleTest {
     private val service = Robolectric.buildService(WhisperAccessibilityService::class.java).create().get()
 
     init {
+        // Frames come as time passes, as on a real 120 Hz screen. By default every frame moves the clock on instead,
+        // so bars that follow the sound would never let it rest.
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(FRAME_MS))
+        // The pretend microphone takes as long as a real one. By default it never waits, and fills the disk.
+        ShadowAudioRecord.setSourceProvider { object : ShadowAudioRecord.AudioRecordSource {
+            override fun readInByteArray(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, isBlocking: Boolean): Int {
+                Thread.sleep(sizeInBytes / 32L)
+                return sizeInBytes
+            }
+        } }
         Updater.updateUrl = "http://127.0.0.1:1/none"
         WhisperAccessibilityService::class.java.getDeclaredMethod("showOverlays").apply { isAccessible = true }.invoke(service)
         idle()
     }
 
-    @After fun tearDown() { WhisperAccessibilityService.instance = null }
+    @After fun tearDown() {
+        // Ends a dictation that a test left open. Its bars would otherwise go on moving through the next test.
+        service.onDestroy()
+        idle()
+    }
 
-    private fun idle(ms: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+    /** Lets [ms] pass one frame at a time, because a frame only comes when the clock moves. */
+    private fun idle(ms: Long = 0) {
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idle()
+        for (passed in 0 until ms step FRAME_MS) looper.idleFor(Duration.ofMillis(minOf(FRAME_MS, ms - passed)))
+    }
+
+    private companion object { const val FRAME_MS = 8L }
 
     private fun <T> field(name: String): T {
         @Suppress("UNCHECKED_CAST")
