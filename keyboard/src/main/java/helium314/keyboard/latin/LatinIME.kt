@@ -1098,7 +1098,7 @@ class LatinIME : InputMethodService(),
             }
             optionsDialog = null
         }
-        voiceInputManager?.cancelVoice()
+        voiceInputManager?.release()
         updateVoiceKeepScreenOn(VoiceInputManager.VoiceState.IDLE)
         keyboardSwitcher.hideGifPicker()
         keyboardSwitcher.hideOcrPanels()
@@ -1138,7 +1138,7 @@ class LatinIME : InputMethodService(),
             keyboardSwitcher.hideOcrPanels()
         }
         ProofreadHelper.cancelCurrentJob()
-        voiceInputManager?.cancelVoice()
+        voiceInputManager?.release()
         updateVoiceKeepScreenOn(VoiceInputManager.VoiceState.IDLE)
         clipboardHistoryManager.onFinishInputView()
         AudioAndHapticFeedbackManager.getInstance().onFinishInputView()
@@ -2254,7 +2254,7 @@ class LatinIME : InputMethodService(),
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (Intent.ACTION_SCREEN_OFF == intent.action) {
-                voiceInputManager?.cancelVoice()
+                voiceInputManager?.release()
                 updateVoiceKeepScreenOn(VoiceInputManager.VoiceState.IDLE)
             }
         }
@@ -2383,7 +2383,7 @@ class LatinIME : InputMethodService(),
         helium314.keyboard.latin.ocr.OcrPluginLoader.release()
         helium314.keyboard.latin.translation.TranslationLoader.unloadPlugin()
         helium314.keyboard.latin.gif.GifImageLoader.clearMemory()
-        voiceInputManager?.cancelVoice()
+        voiceInputManager?.release()
         if (forceUnbindVoice) {
         } else {
         }

@@ -1094,7 +1094,6 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
         keys.visibility = View.VISIBLE
         keys.alpha = 1f
         mMenuView?.setPadding(keys.paddingLeft, keys.paddingTop, keys.paddingRight, keys.paddingBottom)
-        mMenuView?.bringToFront()
     }
 
     fun sendToolbarKey(key: ToolbarKey) {

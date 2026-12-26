@@ -125,7 +125,7 @@ object Defaults {
     // ponytail: default value to disable multi-word suggestions is false
     const val PREF_DISABLE_MULTI_WORD_SUGGESTIONS = false
     val PREF_SPLIT_SPACER_SCALE = arrayOf(DEFAULT_SIZE_SCALE, 2f)
-    val PREF_KEYBOARD_HEIGHT_SCALE = arrayOf(1.12f, 0.62f)
+    val PREF_KEYBOARD_HEIGHT_SCALE = arrayOf(0.96f, 0.6f)
     val PREF_UNFOLDED_KEYBOARD_HEIGHT_SCALE = arrayOf(0.65f, 0.40f)
     val PREF_BOTTOM_PADDING_SCALE = arrayOf(1.05f, 0f)
     val PREF_UNFOLDED_BOTTOM_PADDING_SCALE = arrayOf(0.5f, 0f)
@@ -164,7 +164,7 @@ object Defaults {
     const val PREF_SUGGEST_CLIPBOARD_CONTENT = true
     /** stored instead of a count: show as many suggestions as fit without cutting a word */
     const val SUGGESTIONS_COUNT_AUTO = 1
-    const val PREF_SUGGESTIONS_COUNT_IN_STRIP = SUGGESTIONS_COUNT_AUTO
+    const val PREF_SUGGESTIONS_COUNT_IN_STRIP = 3
     const val PREF_SUGGEST_SCREENSHOTS = false
     const val PREF_COMPRESS_SCREENSHOTS = true
     const val PREF_INLINE_MATH_CALCULATION = true
@@ -262,7 +262,7 @@ object Defaults {
     const val PREF_TOOLBAR_MODE = "EXPANDABLE"
     const val PREF_TOOLBAR_HIDING_GLOBAL = true
     const val PREF_QUICK_PIN_TOOLBAR_KEYS = false
-    const val PREF_TOOLBAR_LONG_PRESS_HINT = true
+    const val PREF_TOOLBAR_LONG_PRESS_HINT = false
     val PREF_PINNED_TOOLBAR_KEYS = defaultPinnedToolbarPref
     val PREF_TOOLBAR_KEYS = defaultToolbarPref
     const val PREF_AUTO_SHOW_TOOLBAR = false

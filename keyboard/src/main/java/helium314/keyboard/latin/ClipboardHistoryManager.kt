@@ -23,7 +23,6 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.updateLayoutParams
-import helium314.keyboard.latin.suggestions.SuggestionChip
 import android.view.ViewOutlineProvider
 import helium314.keyboard.latin.utils.dpToPx
 import helium314.keyboard.latin.common.ColorType
@@ -851,7 +850,6 @@ class ClipboardHistoryManager(
                 marginEnd = 6.dpToPx(latinIME.resources)
             })
         }
-        SuggestionChip.apply(whole, latinIME.resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height))
         wholeText.maxWidth = 150.dpToPx(latinIME.resources)
         wholeText.updateLayoutParams<LinearLayout.LayoutParams> { width = LinearLayout.LayoutParams.WRAP_CONTENT; weight = 0f }
         row.addView(whole, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))

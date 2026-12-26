@@ -644,7 +644,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         if (isShowingEmojiSuggestions) return
         clear()
         isExternalSuggestionVisible = true
-        SuggestionChip.apply(view, getEffectiveKeyDimension())
+        // a scrolling row holds the clip's useful pieces before the chip with all of it
+        val chip = if (view is HorizontalScrollView) view.findViewById<View>(R.id.clipboard_suggestion_close)?.parent as? View else view
+        SuggestionChip.apply(chip ?: view, getEffectiveKeyDimension())
 
         val targetView = if (addCloseButton) {
             // autofill: one pill around the password manager's suggestions and the close button, like the clipboard suggestion
@@ -1701,7 +1703,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val isPassword = InputTypeUtils.isAnyPasswordInputType(KeyboardSwitcher.getInstance().latinIME?.currentInputEditorInfo?.inputType ?: 0)
         val effectiveDim = getEffectiveKeyDimension()
         val density = resources.displayMetrics.density
-        val keyPadding = Math.round(effectiveDim * 0.15f).coerceIn((3 * density).toInt(), (effectiveDim / 4))
+        val keyPadding = Math.round(effectiveDim * 0.2f).coerceIn((3 * density).toInt(), (effectiveDim / 4))
 
         // Expand key sizing - always square (effectiveDim x effectiveDim)
         toolbarExpandKey.minimumWidth = 0
@@ -1802,13 +1804,19 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
         (toolbar as? LinearLayout)?.gravity = if (useEqualSpacing) Gravity.NO_GRAVITY else alignmentGravity
 
+        // with the grid and the mic at the ends, all of the icons stand equally far apart
+        val micAtEnd = Settings.getValues().mAutoHidePinnedKeys && ToolbarKey.VOICE in getPinnedToolbarKeys(context.prefs())
+        val between = (containerWidth + expandKeyWidth) / (visibleCount + 1)
+        val edge = if (useEqualSpacing && hasExpandKey && micAtEnd) ((containerWidth - visibleCount * between) / 2).coerceAtLeast(0) else 0
+        if (toolbar.paddingLeft != edge) toolbar.setPadding(edge, 0, edge, 0)
+
         (toolbarContainer as? HorizontalScrollView)?.let { hsv ->
             hsv.overScrollMode = if (useEqualSpacing) View.OVER_SCROLL_NEVER else View.OVER_SCROLL_IF_CONTENT_SCROLLS
             if (useEqualSpacing) hsv.scrollTo(0, 0)
         }
 
         val density = resources.displayMetrics.density
-        val keyPadding = Math.round(singleKeyWidth * 0.15f).coerceIn((3 * density).toInt(), (singleKeyWidth / 4))
+        val keyPadding = Math.round(singleKeyWidth * 0.2f).coerceIn((3 * density).toInt(), (singleKeyWidth / 4))
         // Floating mode: keep full toolbar keys square like the pinned keys and spread them with
         // margins, instead of stretching each key to an equal share of the strip width
         val spreadWithMargins = useEqualSpacing && FloatingKeyboardManager.isFloatingMode(context)
@@ -1850,7 +1858,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     fun onFloatingKeyboardScaleChanged() {
         val effectiveDim = getEffectiveKeyDimension()
         val density = resources.displayMetrics.density
-        val expandPadding = Math.round(effectiveDim * 0.15f).coerceIn((3 * density).toInt(), (effectiveDim / 4))
+        val expandPadding = Math.round(effectiveDim * 0.2f).coerceIn((3 * density).toInt(), (effectiveDim / 4))
 
         toolbarExpandKey.minimumWidth = 0
         toolbarExpandKey.minimumHeight = 0

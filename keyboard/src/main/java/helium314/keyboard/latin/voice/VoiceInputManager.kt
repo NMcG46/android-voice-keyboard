@@ -97,7 +97,17 @@ class VoiceInputManager(private val ims: LatinIME) {
         updateState(VoiceState.IDLE)
     }
 
-    fun release() = cancelVoice()
+    fun release() {
+        keepLiveWords()
+        cancelVoice()
+    }
+
+    /** Only the cancel button may take words back out of the field. */
+    private fun keepLiveWords() {
+        if (sessionEmittedText.isEmpty()) return
+        ims.currentInputConnection?.finishComposingText()
+        sessionEmittedText = ""
+    }
 
     private inner class Callbacks : KeyboardDictation.Listener {
         var owner: KeyboardDictation? = null
@@ -118,7 +128,9 @@ class VoiceInputManager(private val ims: LatinIME) {
         }
 
         override fun onNothing() {
-            if (current) cancelVoice()
+            if (!current) return
+            keepLiveWords()
+            cancelVoice()
         }
 
         override fun onFinal(text: String) {
@@ -175,7 +187,8 @@ class VoiceInputManager(private val ims: LatinIME) {
 
         // If onFinal has empty text (e.g. silence timeout fired after audio stream closed),
         // lock whatever text was already emitted during partials and commit a trailing space.
-        if (isFinal && trimmed.isEmpty()) {
+        // the same goes for a result that lost most of the words that are already in the field
+        if (isFinal && (trimmed.isEmpty() || losesWords(sessionEmittedText, trimmed))) {
             if (sessionEmittedText.isNotEmpty()) {
                 ic.beginBatchEdit()
                 try {
@@ -189,7 +202,7 @@ class VoiceInputManager(private val ims: LatinIME) {
             return
         }
 
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty() || losesWords(sessionEmittedText, trimmed)) return
         finishTypedWord(ic)
 
         val fullTargetText = trimmed
@@ -305,6 +318,16 @@ class VoiceInputManager(private val ims: LatinIME) {
         private const val PUNCTUATION_BEFORE_SPACE = ".!?,;:)…،؛؟।"
         private val scriptsWithoutSpaces =
             listOf(ScriptUtils.SCRIPT_THAI, ScriptUtils.SCRIPT_LAO, ScriptUtils.SCRIPT_KHMER, ScriptUtils.SCRIPT_MYANMAR)
+
+        /**
+         * Whether [new] has lost so much of [shown] that something went wrong. Tidying up removes a few words,
+         * not half of them. A short message may shrink that much by a spoken correction, such as "scratch that".
+         */
+        internal fun losesWords(shown: String, new: String): Boolean {
+            fun words(text: String) = text.split(' ', '\n').count { it.isNotBlank() }
+            val before = words(shown)
+            return before >= 25 && words(new) * 2 < before
+        }
 
         /** Whether [dictated] would stick to the word or sentence that ends the text [before] the cursor. */
         internal fun needsSpaceBefore(before: CharSequence?, dictated: String): Boolean {

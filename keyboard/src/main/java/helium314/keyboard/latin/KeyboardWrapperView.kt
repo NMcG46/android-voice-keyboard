@@ -249,6 +249,8 @@ class KeyboardWrapperView @JvmOverloads constructor(
 
         val isLeftGravity = oneHandedGravity == Gravity.LEFT
         val width = right - left
+        // the menu covers the keys and the space beside them
+        findViewById<View>(R.id.keyboard_menu_view)?.let { if (it.visibility != GONE) it.layout(0, 0, width, bottom - top) }
         val keyboardView = KeyboardSwitcher.getInstance().visibleKeyboardView ?: return
         val spareWidth = width - keyboardView.measuredWidth
 

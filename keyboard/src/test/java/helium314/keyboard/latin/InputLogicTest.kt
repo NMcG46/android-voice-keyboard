@@ -3226,6 +3226,42 @@ class InputLogicTest {
         assertEquals("hey ", text)
     }
 
+    @Test fun `dictated words survive a broken result, silence and closing the keyboard`() {
+        val spoken = "please send the report to everyone before lunch today " + "and ask them to read it before the call at noon ".repeat(2).trim()
+        reset()
+        chainInput("hey ")
+        startDictation().second.let {
+            it.listener.onPartial(spoken)
+            it.stop()
+            it.listener.onPartial("please send")
+            assertEquals("hey $spoken", text)
+            it.listener.onFinal("please send")
+        }
+        assertEquals("hey $spoken ", text)
+
+        reset()
+        chainInput("hey ")
+        startDictation().second.let { it.listener.onPartial(spoken); it.listener.onNothing() }
+        assertEquals("hey $spoken", text)
+
+        reset()
+        chainInput("hey ")
+        startDictation().let { (voice, dictation) -> dictation.listener.onPartial(spoken); voice.release() }
+        assertEquals("hey $spoken", text)
+    }
+
+    @Test fun `tidying up may still shorten what was said`() {
+        reset()
+        chainInput("hey ")
+        startDictation().second.let { it.listener.onPartial("um so please uh send the report"); it.listener.onFinal("Please send the report.") }
+        assertEquals("hey Please send the report. ", text)
+
+        reset()
+        chainInput("hey ")
+        startDictation().second.let { it.listener.onPartial("see you at noon scratch that call me"); it.listener.onFinal("Call me.") }
+        assertEquals("hey Call me. ", text)
+    }
+
     @Test fun `dictation without any words ends quietly and types nothing`() {
         reset()
         chainInput("hey ")

@@ -318,12 +318,16 @@ class KeyboardMenuView @JvmOverloads constructor(
     private fun showSize() {
         isResizing = true
         removeAllViews()
-        setBackgroundColor(ColorUtils.setAlphaComponent(colors.get(ColorType.MAIN_BACKGROUND), 0xB8))
+        setBackgroundColor(ColorUtils.setAlphaComponent(colors.get(ColorType.MAIN_BACKGROUND), 0xA0))
         KeyboardSwitcher.getInstance().showKeysBelowMenu()
 
         val column = column()
         column.addView(header(R.string.menu_size_hint) { KeyboardSwitcher.getInstance().closeMenu() })
-        val row = LinearLayout(context).apply { gravity = Gravity.CENTER }
+        val row = LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            background = pill(colors.get(ColorType.MAIN_BACKGROUND)).apply { setStroke(1.dp, ColorUtils.setAlphaComponent(ink, 0x30)) }
+            setPadding(6.dp, 6.dp, 6.dp, 6.dp)
+        }
         val percent = label(sizeText(), 22f, ink).apply { gravity = Gravity.CENTER }
         fun button(text: String, description: Int, action: () -> Unit) = label(text, 22f, ink).apply {
             gravity = Gravity.CENTER
@@ -341,7 +345,9 @@ class KeyboardMenuView @JvmOverloads constructor(
         row.addView(percent, LinearLayout.LayoutParams(88.dp, 48.dp))
         row.addView(button("+", R.string.menu_larger) { setScale(scale() + STEP) }, LinearLayout.LayoutParams(56.dp, 48.dp))
         row.addView(reset, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, 48.dp).apply { marginStart = 16.dp })
-        column.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        val middle = FrameLayout(context)
+        middle.addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        column.addView(middle, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         addView(column)
 
         var startY = 0f
@@ -385,7 +391,8 @@ class KeyboardMenuView @JvmOverloads constructor(
 
     private fun header(@StringRes text: Int, onDone: () -> Unit) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(8.dp, 0, 4.dp, 4.dp)
+        background = pill(colors.get(ColorType.MAIN_BACKGROUND))
+        setPadding(14.dp, 2.dp, 4.dp, 2.dp)
         addView(label(context.getString(text), 14f, ink), LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(label(context.getString(R.string.menu_done), 15f, colors.get(ColorType.ACTION_KEY_ICON)).apply {
             gravity = Gravity.CENTER
