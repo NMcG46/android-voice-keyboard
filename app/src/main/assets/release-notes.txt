@@ -1,3 +1,12 @@
+1.23
+- Make it yours! One page for colors, fonts, key shapes, spacing and more. Your real keyboard stays open and changes while you slide.
+- Pick from eight ready-made looks, or save your own and switch in one tap.
+- Eight fonts to choose from, in normal or bold. They're already on your phone, so they hardly take any room.
+- Give your keys corners as round as you like, a raised edge, a line around them, or let your background shine through.
+- Make the toolbar taller and its buttons bigger or smaller.
+- Find it in the keyboard's settings, or under Colors in the keyboard's menu.
+- Keyboard pages you open from the app now slide back with your finger, too.
+
 1.22
 - Slide any page to the right to go back. The page before it is waiting right underneath.
 - Looking for something? Tap Search at the bottom and ask for it in your own words.

@@ -145,6 +145,14 @@ private fun More(part: Part, ctx: Context) {
         Preference(name = stringResource(title), onClick = { SettingsDestination.navigateTo(destination) }) { NextScreenIcon() }
 
     @Composable
+    fun size(@StringRes title: Int, key: String, default: Float, everything: Boolean) {
+        val prefs = ctx.prefs()
+        LiveSlider(stringResource(title), 0.6f..1.5f, default, { prefs.getFloat(key, default) }, { percent(it / default) }, everything = everything) {
+            prefs.edit { putFloat(key, it) }
+        }
+    }
+
+    @Composable
     fun show(vararg keys: String) = keys.forEach { SettingsActivity.settingsContainer[it]?.Preference() }
 
     when (part) {
@@ -153,7 +161,12 @@ private fun More(part: Part, ctx: Context) {
             show(SettingsWithoutKey.BACKGROUND_IMAGE)
             page(R.string.yours_more_colors, SettingsDestination.AppearanceTheme)
         }
-        Part.LETTERS -> show(Settings.PREF_SECONDARY_FONT_SCALE, Settings.PREF_SUGGESTION_FONT_SCALE, SettingsWithoutKey.CUSTOM_FONT, Settings.PREF_SPACE_BAR_TEXT)
+        Part.LETTERS -> {
+            // the same settings as in the list, but with sliders that show the change right away
+            size(R.string.prefs_secondary_font_scale, Settings.PREF_SECONDARY_FONT_SCALE, Defaults.PREF_SECONDARY_FONT_SCALE, false)
+            size(R.string.prefs_suggestion_font_scale, Settings.PREF_SUGGESTION_FONT_SCALE, Defaults.PREF_SUGGESTION_FONT_SCALE, true)
+            show(SettingsWithoutKey.CUSTOM_FONT, Settings.PREF_SPACE_BAR_TEXT)
+        }
         Part.KEYS -> show(Settings.PREF_ICON_STYLE, Settings.PREF_SHOW_HINTS)
         Part.SIZE -> {
             SwitchPreference(
@@ -315,7 +328,7 @@ fun createMakeItYoursSettings(context: Context): List<Setting> {
         Setting(context, Settings.PREF_LOOK_FONT_WEIGHT, R.string.yours_weight) { Weights(it.title) },
         Setting(context, SettingsWithoutKey.YOURS_LETTER_SIZE, R.string.yours_letter_size) {
             val prefs = LocalContext.current.prefs()
-            LiveSlider(it.title, 0.6f..1.5f, Defaults.PREF_FONT_SCALE, { prefs.getFloat(Settings.PREF_FONT_SCALE, Defaults.PREF_FONT_SCALE) }, ::percent) { value ->
+            LiveSlider(it.title, 0.6f..1.5f, Defaults.PREF_FONT_SCALE, { prefs.getFloat(Settings.PREF_FONT_SCALE, Defaults.PREF_FONT_SCALE) }, { percent(it / Defaults.PREF_FONT_SCALE) }) { value ->
                 prefs.edit { putFloat(Settings.PREF_FONT_SCALE, value) }
             }
         },
@@ -331,12 +344,18 @@ fun createMakeItYoursSettings(context: Context): List<Setting> {
         live(context, Settings.PREF_KEY_GAP_ROW, R.string.yours_gap_row, Defaults.PREF_KEY_GAP_ROW, 0f..2.5f),
         live(context, Settings.PREF_KEY_DEPTH, R.string.yours_depth, Defaults.PREF_KEY_DEPTH, 0f..4f, dp, 0.5f),
         live(context, Settings.PREF_KEY_OUTLINE, R.string.yours_outline, Defaults.PREF_KEY_OUTLINE, 0f..3f, dp, 0.5f),
-        live(context, Settings.PREF_KEY_OPACITY, R.string.yours_opacity, Defaults.PREF_KEY_OPACITY, 0f..1f),
+        Setting(context, Settings.PREF_KEY_OPACITY, R.string.yours_opacity) {
+            val prefs = LocalContext.current.prefs()
+            // further to the right means more to see through
+            LiveSlider(it.title, 0f..1f, 0f, { 1f - prefs.getFloat(it.key, Defaults.PREF_KEY_OPACITY) }, ::percent) { value ->
+                prefs.edit { if (value == 0f) remove(it.key) else putFloat(it.key, 1f - value) }
+            }
+        },
         Setting(context, SettingsWithoutKey.YOURS_HEIGHT, R.string.yours_height) {
             val ctx = LocalContext.current
             val landscape = ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
             LiveSlider(
-                it.title, 0.6f..1.4f, Settings.defaultHeightScale(landscape), { Settings.getValues().mKeyboardHeightScale }, ::percent, 0.02f
+                it.title, 0.6f..1.4f, Settings.defaultHeightScale(landscape), { Settings.getValues().mKeyboardHeightScale }, { percent(it / Settings.defaultHeightScale(landscape)) }, 0.02f
             ) { value -> Settings.getInstance().writeHeightScale(value) }
         },
         live(context, Settings.PREF_TOOLBAR_HEIGHT_SCALE, R.string.yours_toolbar_height, Defaults.PREF_TOOLBAR_HEIGHT_SCALE, 0.8f..1.5f, everything = true),

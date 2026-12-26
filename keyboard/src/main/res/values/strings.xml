@@ -1383,9 +1383,9 @@ New dictionary:
     <!-- Theme name for user-defined theme -->
     <string name="theme_name_user" tools:keep="@string/theme_name_user">User-Defined</string>
     <!-- Theme name for LeanBitLab Light theme -->
-    <string name="theme_name_leanbitlab_light" tools:keep="@string/theme_name_leanbitlab_light">LeanBitLab Light</string>
+    <string name="theme_name_leanbitlab_light" tools:keep="@string/theme_name_leanbitlab_light">Soft light</string>
     <!-- Theme name for LeanBitLab Dark theme -->
-    <string name="theme_name_leanbitlab_dark" tools:keep="@string/theme_name_leanbitlab_dark">LeanBitLab Dark</string>
+    <string name="theme_name_leanbitlab_dark" tools:keep="@string/theme_name_leanbitlab_dark">Soft dark</string>
     <string name="theme_name_dynamic_vivid" tools:keep="@string/theme_name_dynamic_vivid">Dynamic colors (vivid)</string>
     <string name="theme_name_warm_night" tools:keep="@string/theme_name_warm_night">Warm Night</string>
     <string name="theme_name_high_contrast_light" tools:keep="@string/theme_name_high_contrast_light">High Contrast Light</string>

@@ -1597,6 +1597,8 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
             latinIme.setNavigationBarColor()
         } else KeyboardLayoutSet.onKeyboardThemeChanged()
         reloadKeyboard()
+        // the new toolbar shows its buttons again
+        if (everything) latinIme.setNeutralSuggestionStrip()
     }
 
     fun setThemeNeedsReload() {
