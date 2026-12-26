@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import helium314.keyboard.settings.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import helium314.keyboard.settings.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -162,7 +162,6 @@ fun createAboutSettings(context: Context) = listOf(
             helium314.keyboard.settings.dialogs.PreferenceDialog(
                 onDismissRequest = { showDialog = false },
                 title = stringResource(R.string.license),
-                showCloseButton = true,
                 buttons = {
                     Column(
                         modifier = Modifier
@@ -245,7 +244,6 @@ fun createAboutSettings(context: Context) = listOf(
             helium314.keyboard.settings.dialogs.PreferenceDialog(
                 onDismissRequest = { showDialog = false },
                 title = stringResource(R.string.log_options_title),
-                showCloseButton = true,
                 buttons = {
                     Column(
                         modifier = Modifier

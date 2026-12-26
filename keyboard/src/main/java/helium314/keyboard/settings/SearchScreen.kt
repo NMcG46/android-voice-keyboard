@@ -36,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -82,9 +81,6 @@ fun SearchSettingsScreen(
         title = {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
             )
         },
         headerContent = headerContent,
@@ -159,19 +155,14 @@ fun SearchSettingsScreen(
                             }
                         }
                         items(rows, key = { it.id }) { row ->
-                            val shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                                topStart = if (row.first) 12.dp else 0.dp, topEnd = if (row.first) 12.dp else 0.dp,
-                                bottomStart = if (row.last) 12.dp else 0.dp, bottomEnd = if (row.last) 12.dp else 0.dp
-                            )
                             Box(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 16.dp, top = if (row.first) 8.dp else 0.dp, bottom = if (row.last) 8.dp else 0.dp)
-                                    .clip(shape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .padding(start = 16.dp, end = 16.dp, bottom = if (row.last) 8.dp else 0.dp)
+                                    .then(if (row.key == null) Modifier else Modifier.cardPiece(row.first, row.last))
                             ) {
                                 if (row.key == null) {
-                                    PreferenceCategory(stringResource(row.titleRes!!))
+                                    PreferenceCategory(stringResource(row.titleRes!!), side = 12.dp)
                                 } else {
                                     val key = row.key
                                     val highlight by animateColorAsState(
@@ -219,18 +210,15 @@ fun SearchSettingsScreen(
     )
 }
 
-/** A row of a settings screen: the title of a category ([key] is null) or a setting; first and last row of a card */
+/** A row of a settings screen: the title over a card ([key] is null) or a setting; first and last row of a card */
 private data class SettingRow(
     val id: String, val titleRes: Int?, val key: String?, val first: Boolean = false, val last: Boolean = false
 )
 
 private fun settingRows(groups: List<Pair<Int?, List<String>>>): List<SettingRow> = buildList {
     groups.forEachIndexed { index, (titleRes, keys) ->
-        val group = buildList {
-            if (titleRes != null) add(SettingRow("title_${index}_$titleRes", titleRes, null))
-            keys.forEach { add(SettingRow("${index}_$it", null, it)) }
-        }
-        group.forEachIndexed { i, row -> add(row.copy(first = i == 0, last = i == group.lastIndex)) }
+        if (titleRes != null) add(SettingRow("title_${index}_$titleRes", titleRes, null))
+        keys.forEachIndexed { i, key -> add(SettingRow("${index}_$key", null, key, i == 0, i == keys.lastIndex)) }
     }
 }
 
@@ -286,18 +274,14 @@ fun <T: Any?> SearchScreen(
                 color = androidx.compose.ui.graphics.Color.Transparent,
             ) {
                 Column {
-                    TopAppBar(
+                    Header(
                         title = title,
-                        windowInsets = WindowInsets(0),
-                        navigationIcon = {
-                            BackButton { // same as BackHandler above
-                                if (showSearch) setShowSearch(false)
-                                else onClickBack()
-                            }
+                        back = { // same as BackHandler above
+                            if (showSearch) setShowSearch(false)
+                            else onClickBack()
                         },
                         actions = {
                             androidx.compose.foundation.layout.Row(
-                                modifier = Modifier.padding(end = 12.dp),
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                             ) {
                                 if (icon == null)

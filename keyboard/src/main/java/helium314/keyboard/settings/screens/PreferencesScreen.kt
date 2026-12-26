@@ -62,6 +62,7 @@ import kotlin.math.roundToInt
 @Composable
 fun PreferencesScreen(
     onClickBack: () -> Unit,
+    start: Int? = null,
 ) {
     val ctx = LocalContext.current
     val prefs = ctx.prefs()
@@ -142,7 +143,8 @@ fun PreferencesScreen(
     CategorizedSettingsScreen(
         onClickBack = onClickBack,
         title = stringResource(R.string.settings_screen_preferences),
-        settings = items
+        settings = items,
+        start = start,
     )
 }
 
@@ -399,7 +401,7 @@ private fun Preview() {
     initPreview(LocalContext.current)
     Theme(previewDark) {
         Surface {
-            PreferencesScreen { }
+            PreferencesScreen({ })
         }
     }
 }

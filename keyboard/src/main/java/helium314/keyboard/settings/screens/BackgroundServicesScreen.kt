@@ -12,15 +12,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
+import helium314.keyboard.settings.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import helium314.keyboard.settings.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import helium314.keyboard.settings.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +34,7 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.prefs
-import helium314.keyboard.settings.BackButton
+import helium314.keyboard.settings.Header
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,10 +56,7 @@ fun BackgroundServicesScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.background_services_title)) },
-                navigationIcon = { BackButton(onClickBack) }
-            )
+            Header({ Text(stringResource(R.string.background_services_title)) }, onClickBack)
         }
     ) { innerPadding ->
         Column(

@@ -153,7 +153,7 @@ fun PersonalDictionaryScreen(
                 words.filter { it.word.startsWith(term, true) || it.shortcut?.startsWith(term, true) == true }
             },
             itemContent = {
-                androidx.compose.material3.Card(
+                helium314.keyboard.settings.Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),

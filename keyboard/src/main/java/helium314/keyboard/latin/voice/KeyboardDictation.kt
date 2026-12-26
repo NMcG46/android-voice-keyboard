@@ -31,7 +31,18 @@ interface KeyboardDictation {
     /** What the message box holds before the cursor and the app it is in. Both are empty for private boxes. */
     class Field(val textBefore: String = "", val appPackage: String = "")
 
+    /** Follows one box after a dictation, to learn from the fixes made in it. */
+    interface Corrections {
+        /** Looks at the box again. False once there is nothing left to follow. */
+        fun check(): Boolean
+        fun finish()
+    }
+
     companion object {
+        /** Starts following the box: takes the words said and a way to read the box. Null if learning is off. */
+        @Volatile
+        var corrections: ((Context, String, () -> String?) -> Corrections?)? = null
+
         @Volatile
         var factory: ((Context, Field, Listener) -> KeyboardDictation)? = null
     }

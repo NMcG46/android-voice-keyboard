@@ -220,7 +220,7 @@ class Sheet(private val screen: Activity, title: String) {
     internal val content: View get() = dialog.window!!.decorView
 
     internal companion object {
-        private const val SHEET_NIGHT = 0xFF2A2B2E.toInt()
+        const val SHEET_NIGHT = 0xFF2A2B2E.toInt()
         /** For tests. */
         var latest: Sheet? = null
     }

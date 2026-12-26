@@ -20,7 +20,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import helium314.keyboard.settings.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,9 +34,11 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
 import helium314.keyboard.settings.IconOrImage
+import helium314.keyboard.settings.rowLine
 import helium314.keyboard.settings.Theme
 import helium314.keyboard.settings.previewDark
 
@@ -46,12 +48,12 @@ import helium314.keyboard.settings.previewDark
 fun PreferenceCategory(
     title: String,
     modifier: Modifier = Modifier,
+    side: Dp = 28.dp, // a little further in than the card below
 ) {
     Column {
-        // Divider removed as cards provide separation
         Text(
             text = title,
-            modifier = modifier.padding(top = 16.dp, start = 16.dp, end = 16.dp, bottom = 4.dp),
+            modifier = modifier.padding(top = 12.dp, start = side, end = side, bottom = 6.dp),
             color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.titleSmall
         )
@@ -76,6 +78,7 @@ fun Preference(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .rowLine()
             .then(
                 if (onLongClick == null) Modifier.clickable(enabled = enabled) { onClick() }
                 else Modifier.combinedClickable(
@@ -85,32 +88,32 @@ fun Preference(
                     onClick = onClick,
                 )
             )
-            .heightIn(min = 44.dp)
-            .padding(vertical = 10.dp, horizontal = 12.dp),
+            .heightIn(min = 60.dp)
+            .padding(vertical = 10.dp, horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null && icon != 0) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .size(36.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.secondaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 CompositionLocalProvider(
                     LocalContentColor provides MaterialTheme.colorScheme.onSecondaryContainer
                 ) {
-                    IconOrImage(icon, name, 24)
+                    IconOrImage(icon, name, 21)
                 }
             }
         }
         Column(modifier = Modifier.weight(1f)) {
             val alpha = if (enabled) 1f else 0.38f
-            Text(text = name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+            Text(text = name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
             if (description != null) {
                 CompositionLocalProvider(
-                    LocalTextStyle provides MaterialTheme.typography.bodyMedium,
+                    LocalTextStyle provides MaterialTheme.typography.bodySmall,
                     LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f)
                 ) {
                     Text(

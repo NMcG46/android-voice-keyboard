@@ -51,6 +51,30 @@ class LearnerTest {
         assertEquals(listOf("later"), Learner.all(prefs).map { it.word })
     }
 
+    @Test fun `deleting the message teaches nothing, wherever it is caught`() {
+        val said = "Please call Amway now"
+        for (left in said.length - 1 downTo 0) assertEquals("", fixes(said, said.take(left)).joinToString())
+        var box = said
+        val found = mutableListOf<Learner.Fix>()
+        val w = FixWatcher({ box }, said, { 0L }) { found += it }
+        while (box.isNotEmpty()) { w.check(); box = box.dropLast(1) }
+        w.check()
+        assertTrue(found.isEmpty())
+    }
+
+    @Test fun `the keyboard's fixes are learned, and not when learning is off`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val saved = context.getSharedPreferences(AppPrefs.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        var box = "Ask zen trova now "
+        val watch = followFixes(context, "Ask zen trova now", { box })!!
+        box = "Ask Zentrova now "
+        watch.check()
+        watch.finish()
+        assertEquals(listOf("Zentrova"), Learner.all(saved).map { it.word })
+        saved.edit().putBoolean(Learner.KEY_ON, false).commit()
+        assertEquals(null, followFixes(context, "Ask zen trova now", { box }))
+    }
+
     @Test fun `the box is watched until the message is sent`() {
         var box: String? = "Ask zen trova now"
         var now = 0L

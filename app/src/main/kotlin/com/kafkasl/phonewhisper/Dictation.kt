@@ -34,7 +34,7 @@ object DictationPrefs {
         val saved = prefs.getString(KEY_START_SOUND, null)
         return StartSound.entries.firstOrNull { it.name == saved }
             // Version 1.5 only had an on and off switch.
-            ?: if (prefs.getBoolean(KEY_OLD_START_TONE, true)) StartSound.PAIR else StartSound.OFF
+            ?: if (prefs.getBoolean(KEY_OLD_START_TONE, true)) StartSound.MARIMBA else StartSound.OFF
     }
 
     fun liveTyping(prefs: SharedPreferences) = prefs.getBoolean(KEY_LIVE_TYPING, true)

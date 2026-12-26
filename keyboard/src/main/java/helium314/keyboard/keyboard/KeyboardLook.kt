@@ -31,6 +31,13 @@ class KeyboardLook(
     val card: Int = Color.WHITE,
     val line: Int = 0xFFE1E4EC.toInt(),
     val tint: Int = 0xFFE2EBFF.toInt(),
+    /** buttons and switches that are on, from left to right */
+    val fill: IntArray = intArrayOf(accent),
+    /** a switch that is off */
+    val off: Int = 0xFFC3C9D6.toInt(),
+    val danger: Int = 0xFFD42C48.toInt(),
+    /** what slides up instead of a dialog */
+    val sheet: Int = card,
     val dark: Boolean = false,
     val font: (Context) -> Typeface? = { null },
     val strongFont: (Context) -> Typeface? = { null },

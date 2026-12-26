@@ -29,7 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import helium314.keyboard.settings.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,8 +39,10 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import helium314.keyboard.settings.TextButton
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.runtime.Composable
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.window.DialogWindowProvider
@@ -82,7 +84,7 @@ import helium314.keyboard.settings.dropdownMenuShape
 import helium314.keyboard.latin.utils.TextExpanderText
 import helium314.keyboard.latin.utils.TextExpanderUtils
 import helium314.keyboard.latin.utils.prefs
-import helium314.keyboard.settings.BackButton
+import helium314.keyboard.settings.Header
 import kotlinx.coroutines.launch
 
 /** previous state of the text expander data, kept when saving in the text editor, for restoring it */
@@ -166,20 +168,15 @@ fun TextExpanderTextEditor(onClose: (Boolean) -> Unit) {
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
-                TopAppBar(
+                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) { Header(
                     title = {
-                        Text( // like the titles of the other settings screens
+                        Text(
                             text = stringResource(R.string.text_expander_all_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
-                    navigationIcon = {
-                        BackButton(onClick = ::close)
-                    },
+                    back = ::close,
                     actions = {
                         // default icon button size and color, like in the top bar of the other settings screens
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -225,7 +222,7 @@ fun TextExpanderTextEditor(onClose: (Boolean) -> Unit) {
                             }
                         }
                     }
-                )
+                ) }
             }
         ) { innerPadding ->
             Column(

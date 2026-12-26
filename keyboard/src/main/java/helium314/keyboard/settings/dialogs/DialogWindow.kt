@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -22,9 +22,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import helium314.keyboard.latin.R
+import helium314.keyboard.settings.useFullRefreshRate
 
 /**
- * The window of the settings dialogs: as wide as the screen allows, and above the keyboard, so a dialog with a text
+ * The window of the settings dialogs: a card that slides up from the bottom, and stays above the keyboard, so a dialog with a text
  * field keeps its buttons visible. The dialog content must be able to shrink, by scrolling.
  * Of [properties], the dismiss and security settings are used.
  */
@@ -40,13 +42,18 @@ fun DialogWindow(onDismissRequest: () -> Unit, properties: DialogProperties, con
             decorFitsSystemWindows = false,
         )
     ) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            // before Android 11 the keyboard insets are only reported to windows that resize for it
-            val view = LocalView.current
-            SideEffect {
-                @Suppress("DEPRECATION")
-                (view.parent as? DialogWindowProvider)?.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        val view = LocalView.current
+        DisposableEffect(Unit) {
+            (view.parent as? DialogWindowProvider)?.window?.let {
+                it.setWindowAnimations(R.style.SettingsSheetAnimation)
+                it.useFullRefreshRate(view.context)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                    // before Android 11 the keyboard insets are only reported to windows that resize for it
+                    @Suppress("DEPRECATION")
+                    it.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                }
             }
+            onDispose { }
         }
         val dismiss by rememberUpdatedState(onDismissRequest)
         val dismissOnClickOutside by rememberUpdatedState(properties.dismissOnClickOutside)
@@ -56,8 +63,8 @@ fun DialogWindow(onDismissRequest: () -> Unit, properties: DialogProperties, con
                 .fillMaxSize()
                 .pointerInput(Unit) { detectTapGestures { if (dismissOnClickOutside) dismiss() } }
                 .safeDrawingPadding()
-                .padding(16.dp),
-            contentAlignment = Alignment.Center
+                .padding(10.dp),
+            contentAlignment = Alignment.BottomCenter
         ) {
             Box(
                 modifier = Modifier

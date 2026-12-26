@@ -9,18 +9,22 @@ import helium314.keyboard.latin.voice.KeyboardDictation
 
 /** Starts the keyboard's parts and gives its mic key the same dictation as the bubble. */
 class HoldToTalkApp : App() {
+    override val preparesAtStart get() = false
+
     override fun onCreate() {
         // Before the keyboard starts, which reads it for its default theme. No screen has turned Look dark yet,
         // so these are the light colors, and "night" holds the dark ones.
         KeyboardLook.current = KeyboardLook(
             accent = Look.ACCENT, onAccent = Look.ON_FILL, keyboard = Look.KEYBOARD, key = Look.KEY, sideKey = Look.KEY_SIDE,
             keyCorner = Look.KEY_CORNER, ink = Look.INK, muted = Look.MUTED, screen = Look.BACKGROUND, card = Look.CARD,
-            line = Look.LINE, tint = Look.TINT, font = Look::regular, strongFont = Look::strong, mic = { Look.mic(disc = Look.KEY) }, onMic = Look.INK,
+            line = Look.LINE, tint = Look.TINT, fill = Look.FILL, off = Look.OFF, danger = Look.DANGER, font = Look::regular, strongFont = Look::strong, mic = { Look.mic(disc = Look.KEY) }, onMic = Look.INK,
             micFinishing = { Look.mic(Look.RING_FINISHING, Look.KEY) },
             action = Look.KEY_ENTER, onAction = Look.ON_KEY_ENTER,
             night = KeyboardLook(
                 accent = Look.KEY_ENTER, onAccent = Look.ON_KEY_ENTER, keyboard = Look.NIGHT_KEYBOARD, key = Look.NIGHT_KEY,
                 sideKey = Look.NIGHT_KEY_SIDE, keyCorner = Look.KEY_CORNER, ink = Look.NIGHT_INK, muted = Look.NIGHT_MUTED,
+                screen = Look.NIGHT_KEYBOARD, card = Look.NIGHT_KEY, sheet = Sheet.SHEET_NIGHT, line = Look.NIGHT_LINE.toInt(),
+                tint = Look.NIGHT_TINT.toInt(), fill = Look.FILL, off = Look.NIGHT_OFF.toInt(), danger = Look.NIGHT_DANGER.toInt(),
                 action = Look.KEY_ENTER, onAction = Look.ON_KEY_ENTER, dark = true, font = Look::regular, strongFont = Look::strong,
                 mic = { Look.mic(disc = Look.NIGHT_KEY) }, onMic = Look.NIGHT_INK,
                 micFinishing = { Look.mic(Look.RING_FINISHING, Look.NIGHT_KEY) }
@@ -31,6 +35,22 @@ class HoldToTalkApp : App() {
         KeyboardLook.picked = { if (users.isUserUnlocked) Look.picked(this) else null }
         super.onCreate()
         KeyboardDictation.factory = ::MicKeyDictation
+        KeyboardDictation.corrections = ::followFixes
+    }
+}
+
+/** Learns from fixes to words the mic key typed, by the same rules as the bubble. */
+internal fun followFixes(context: Context, said: String, read: () -> String?): KeyboardDictation.Corrections? {
+    if (!context.getSystemService(UserManager::class.java).isUserUnlocked) return null
+    val prefs = context.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+    if (!Learner.isOn(prefs)) return null
+    val watcher = FixWatcher(read, said) { fixes ->
+        fixes.forEach { Learner.learn(prefs, it) }
+        Diag.log(context, "learned from ${fixes.size} fixes")
+    }
+    return object : KeyboardDictation.Corrections {
+        override fun check() = watcher.check()
+        override fun finish() = watcher.finish()
     }
 }
 

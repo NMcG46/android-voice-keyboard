@@ -17,8 +17,20 @@ import helium314.keyboard.latin.utils.prefs
 
 open class App : Application() {
 
+    /** False if the keyboard's parts wait until something of the keyboard opens, see [prepareKeyboard]. */
+    protected open val preparesAtStart get() = true
+    private var prepared = false
+
     override fun onCreate() {
         super.onCreate()
+        instance = this
+        if (preparesAtStart) prepare()
+    }
+
+    @Synchronized
+    private fun prepare() {
+        if (prepared) return
+        prepared = true
         trustLetsEncryptOnAndroid6(this)
         LanguagePacks.init(this)
         DebugFlags.init(this)
@@ -55,6 +67,15 @@ open class App : Application() {
     }
 
     companion object {
+        private var instance: App? = null
+
+        /**
+         * Everything of the keyboard that Android can start calls this first, before its fields read the settings.
+         * The rest of the app starts faster without it.
+         */
+        @JvmStatic
+        fun prepareKeyboard() { instance?.prepare() }
+
         // used so JniUtils can access application once
         private var app: App? = null
         fun getApp(): App? {

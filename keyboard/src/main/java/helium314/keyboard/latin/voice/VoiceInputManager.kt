@@ -38,6 +38,7 @@ class VoiceInputManager(private val ims: LatinIME) {
     private var finished: KeyboardDictation? = null
     private var finishedText = ""
     private var finishedEditor: String? = null
+    private val corrections = CorrectionWatch(ims)
     private var listener: VoiceInputListener? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -56,6 +57,7 @@ class VoiceInputManager(private val ims: LatinIME) {
         if (isRecording()) return stopVoice()
         dismissError()
         cancelVoice()
+        corrections.finish()
         val editor = ims.currentInputEditorInfo
         if (isBlockedEditor(editor)) {
             listener?.onError(ims.getString(R.string.voice_blocked_in_password), null, null)
@@ -105,6 +107,7 @@ class VoiceInputManager(private val ims: LatinIME) {
     fun release() {
         keepLiveWords()
         cancelVoice()
+        corrections.finish()
     }
 
     /** Only the cancel button may take words back out of the field. */
@@ -147,6 +150,7 @@ class VoiceInputManager(private val ims: LatinIME) {
             finishedEditor = sessionEditor
             session = null
             updateState(VoiceState.IDLE)
+            corrections.start(finishedText)
         }
 
         override fun onBetter(text: String) {
@@ -272,6 +276,7 @@ class VoiceInputManager(private val ims: LatinIME) {
         // every character has to be there: this deletes them, and an editor that doesn't tell its text gets no change
         val before = ic.getTextBeforeCursor(shown.length + 1, 0)?.toString()?.replace('\u00a0', ' ')
         if (before != "$shown ") return
+        corrections.finish()
         val same = shown.commonPrefixWith(better).length
         ic.beginBatchEdit()
         try {
@@ -281,7 +286,11 @@ class VoiceInputManager(private val ims: LatinIME) {
             ic.endBatchEdit()
         }
         finishedText = better
+        corrections.start(better)
     }
+
+    /** The text or the cursor in the box moved. */
+    fun onFieldChanged() = corrections.onChanged()
 
     /** A word still being typed is the composing text of the field: committing the dictated text would replace it. */
     private fun finishTypedWord(ic: InputConnection) {

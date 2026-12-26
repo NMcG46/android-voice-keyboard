@@ -1,9 +1,17 @@
-1.21
+1.22
+- The mic starts with a new sound: two soft notes on a wooden marimba. Pick another, like a thumb piano or a plucked string, under Sound and voice.
 - Help now knows your phone. It shows what's working, and each fix has steps in your phone's own words with a button to the right screen.
 - Setup walks you through turning on the Hold to Talk keyboard.
-- The start sound is clearer, and plays when your phone is on vibrate.
+- The start sound is louder, and plays when your phone is on vibrate.
 - The pill around the camera shows when you use the keyboard's mic too.
 - About says which Claude built the app.
+
+1.20
+- Fix a word the keyboard's mic got wrong, and it learns the right one. It all stays on your phone.
+- Deleting a message can no longer teach it half a word.
+- The keyboard's setup and settings now look like the rest of the app, light and dark.
+- The app starts faster when you use only the bubble.
+- It is called "Hold to Talk Keyboard" in your phone's keyboard list.
 
 1.19
 - Your first word is caught, even if you talk right as you tap.

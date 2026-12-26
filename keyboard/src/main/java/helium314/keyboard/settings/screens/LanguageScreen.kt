@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import helium314.keyboard.settings.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -50,7 +50,7 @@ import helium314.keyboard.settings.Theme
 import helium314.keyboard.settings.initPreview
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
+import helium314.keyboard.settings.Card
 import androidx.compose.material3.CardDefaults
 import helium314.keyboard.settings.NextScreenIcon
 import helium314.keyboard.settings.SearchSettingsScreen
@@ -87,6 +87,7 @@ fun LanguageScreen(
                 .padding(vertical = 8.dp)
         ) {
             // Card 1: Active Keyboards
+            PreferenceCategory(stringResource(R.string.active_keyboards_title))
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -96,7 +97,6 @@ fun LanguageScreen(
                 )
             ) {
                 Column {
-                    PreferenceCategory(stringResource(R.string.active_keyboards_title))
                     for (subtype in enabledSubtypes) {
                         val layoutName = subtype.mainLayoutNameOrQwerty()
                         val layoutDisplayName = SubtypeLocaleUtils.getLayoutDisplayNameInSystemLocale(layoutName, subtype.locale())
@@ -127,6 +127,7 @@ fun LanguageScreen(
             }
 
             // Card 2: Configuration
+            PreferenceCategory(stringResource(R.string.settings_category_configuration))
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -136,7 +137,6 @@ fun LanguageScreen(
                 )
             ) {
                 Column {
-                    PreferenceCategory(stringResource(R.string.settings_category_configuration))
                     Preference(
                         name = stringResource(R.string.settings_screen_secondary_layouts),
                         onClick = { SettingsDestination.navigateTo(SettingsDestination.Layouts) },

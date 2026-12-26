@@ -30,6 +30,7 @@ import helium314.keyboard.latin.utils.Log
  */
 class DictionaryPackInstallBroadcastReceiver : BroadcastReceiver {
     private val mService: LatinIME?
+    init { App.prepareKeyboard() }
 
     constructor() {
         // This empty constructor is necessary for the system to instantiate this receiver.

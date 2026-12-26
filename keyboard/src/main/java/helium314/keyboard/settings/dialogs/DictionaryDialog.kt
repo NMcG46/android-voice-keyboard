@@ -8,7 +8,7 @@ import helium314.keyboard.latin.dictionary.LeanTypeDictionaries
 import helium314.keyboard.latin.dictionary.MainDictChoice
 import helium314.keyboard.latin.dictionary.DictPackInstaller
 import androidx.compose.runtime.key
-import androidx.compose.material3.RadioButton
+import helium314.keyboard.settings.RadioButton
 import android.content.Intent
 import android.content.Context
 import helium314.keyboard.dictionarypack.DictionaryPackConstants
@@ -24,8 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
+import helium314.keyboard.settings.OutlinedButton
+import helium314.keyboard.settings.Switch
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable

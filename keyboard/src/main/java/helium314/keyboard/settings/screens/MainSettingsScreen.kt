@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
+import helium314.keyboard.settings.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -134,6 +134,7 @@ fun MainSettingsScreen(
                 }
 
                 // Group 1: General (Languages, Appearance, Preferences, Toolbar)
+                PreferenceCategory(stringResource(R.string.settings_group_keyboard))
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -143,7 +144,6 @@ fun MainSettingsScreen(
                     )
                 ) {
                     Column {
-                        PreferenceCategory(stringResource(R.string.settings_group_keyboard))
                         Preference(
                             name = stringResource(R.string.language_and_layouts_title),
                             description = enabledSubtypesDescription,
@@ -169,6 +169,7 @@ fun MainSettingsScreen(
                 }
 
                 // Group 2: Typing (Gesture, Correction, Dictionaries)
+                PreferenceCategory(stringResource(R.string.settings_group_typing))
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -178,7 +179,6 @@ fun MainSettingsScreen(
                     )
                 ) {
                     Column {
-                        PreferenceCategory(stringResource(R.string.settings_group_typing))
                         Preference(
                             name = stringResource(R.string.settings_screen_gestures_swipes),
                             onClick = onClickGestureTyping,
@@ -203,6 +203,7 @@ fun MainSettingsScreen(
                 }
 
                 // Group 4: Other (Advanced, Updates, About)
+                PreferenceCategory(stringResource(R.string.settings_group_system))
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -212,7 +213,6 @@ fun MainSettingsScreen(
                     )
                 ) {
                     Column {
-                        PreferenceCategory(stringResource(R.string.settings_group_system))
                         Preference(
                             name = stringResource(R.string.settings_screen_advanced),
                             onClick = onClickAdvanced,

@@ -34,8 +34,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import helium314.keyboard.settings.Button
+import helium314.keyboard.settings.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
@@ -43,9 +43,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import helium314.keyboard.settings.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import helium314.keyboard.settings.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -178,9 +178,6 @@ fun TextExpanderScreen(onClickBack: () -> Unit) {
             title = {
                 Text(
                     text = stringResource(R.string.text_expander_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
                 )
             },
             filteredItems = { term ->
@@ -226,80 +223,76 @@ fun TextExpanderScreen(onClickBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // 1. Behavior & Options
-                    PreferenceCategory(stringResource(R.string.text_expander_options_category))
-
-                    SwitchPreference(
-                        name = stringResource(R.string.text_expander_enable_title),
-                        key = TextExpanderUtils.PREF_ENABLED,
-                        default = false,
-                        description = stringResource(R.string.text_expander_enable_summary),
-                        onCheckedChange = { isExpanderEnabled = it }
-                    )
-
-                    SwitchPreference(
-                        name = stringResource(R.string.text_expander_immediate_title),
-                        key = TextExpanderUtils.PREF_IMMEDIATE,
-                        default = false,
-                        description = stringResource(R.string.text_expander_immediate_summary),
-                        enabled = isExpanderEnabled,
-                        onCheckedChange = { isImmediateEnabled = it }
-                    )
-
-                    SwitchPreference(
-                        name = stringResource(R.string.text_expander_backspace_undo_title),
-                        key = TextExpanderUtils.PREF_BACKSPACE_REVERTS,
-                        default = false,
-                        description = stringResource(R.string.text_expander_backspace_undo_summary),
-                        enabled = isExpanderEnabled,
-                        onCheckedChange = { isBackspaceRevertsEnabled = it }
-                    )
-
-                    SwitchPreference(
-                        name = stringResource(R.string.text_expander_suggestions_title),
-                        key = TextExpanderUtils.PREF_SUGGESTIONS,
-                        default = true,
-                        description = stringResource(R.string.text_expander_suggestions_summary),
-                        enabled = isExpanderEnabled,
-                        onCheckedChange = { isSuggestionsEnabled = it }
-                    )
-
-                    SwitchPreference(
-                        name = stringResource(R.string.text_expander_prefix_autocomplete_title),
-                        key = TextExpanderUtils.PREF_PREFIX_AUTOCOMPLETE,
-                        default = false,
-                        description = stringResource(R.string.text_expander_prefix_autocomplete_summary),
-                        enabled = isExpanderEnabled && isSuggestionsEnabled,
-                        onCheckedChange = { isPrefixAutocompleteEnabled = it }
-                    )
-
-                    SwitchPreference(
-                        name = stringResource(R.string.text_expander_suggestions_only_title),
-                        key = TextExpanderUtils.PREF_SUGGESTIONS_ONLY,
-                        default = false,
-                        description = stringResource(R.string.text_expander_suggestions_only_summary),
-                        enabled = isExpanderEnabled && isSuggestionsEnabled,
-                        onCheckedChange = { isSuggestionsOnly = it }
-                    )
+                    PreferenceCategory(stringResource(R.string.text_expander_options_category), side = 12.dp)
+                    Card(Modifier.fillMaxWidth()) {
+                        SwitchPreference(
+                            name = stringResource(R.string.text_expander_enable_title),
+                            key = TextExpanderUtils.PREF_ENABLED,
+                            default = false,
+                            description = stringResource(R.string.text_expander_enable_summary),
+                            onCheckedChange = { isExpanderEnabled = it }
+                        )
+                        SwitchPreference(
+                            name = stringResource(R.string.text_expander_immediate_title),
+                            key = TextExpanderUtils.PREF_IMMEDIATE,
+                            default = false,
+                            description = stringResource(R.string.text_expander_immediate_summary),
+                            enabled = isExpanderEnabled,
+                            onCheckedChange = { isImmediateEnabled = it }
+                        )
+                        SwitchPreference(
+                            name = stringResource(R.string.text_expander_backspace_undo_title),
+                            key = TextExpanderUtils.PREF_BACKSPACE_REVERTS,
+                            default = false,
+                            description = stringResource(R.string.text_expander_backspace_undo_summary),
+                            enabled = isExpanderEnabled,
+                            onCheckedChange = { isBackspaceRevertsEnabled = it }
+                        )
+                        SwitchPreference(
+                            name = stringResource(R.string.text_expander_suggestions_title),
+                            key = TextExpanderUtils.PREF_SUGGESTIONS,
+                            default = true,
+                            description = stringResource(R.string.text_expander_suggestions_summary),
+                            enabled = isExpanderEnabled,
+                            onCheckedChange = { isSuggestionsEnabled = it }
+                        )
+                        SwitchPreference(
+                            name = stringResource(R.string.text_expander_prefix_autocomplete_title),
+                            key = TextExpanderUtils.PREF_PREFIX_AUTOCOMPLETE,
+                            default = false,
+                            description = stringResource(R.string.text_expander_prefix_autocomplete_summary),
+                            enabled = isExpanderEnabled && isSuggestionsEnabled,
+                            onCheckedChange = { isPrefixAutocompleteEnabled = it }
+                        )
+                        SwitchPreference(
+                            name = stringResource(R.string.text_expander_suggestions_only_title),
+                            key = TextExpanderUtils.PREF_SUGGESTIONS_ONLY,
+                            default = false,
+                            description = stringResource(R.string.text_expander_suggestions_only_summary),
+                            enabled = isExpanderEnabled && isSuggestionsEnabled,
+                            onCheckedChange = { isSuggestionsOnly = it }
+                        )
+                    }
 
                     // 2. Tools & Documentation
-                    PreferenceCategory(stringResource(R.string.text_expander_tools_category))
-
-                    Preference(
-                        name = stringResource(R.string.text_expander_all_as_text),
-                        description = stringResource(R.string.text_expander_all_as_text_summary),
-                        icon = R.drawable.ic_text_edit,
-                        onClick = { showTextEditor = true }
-                    )
-
-                    Preference(
-                        name = stringResource(R.string.text_expander_guide_title),
-                        description = stringResource(R.string.text_expander_guide_summary),
-                        icon = R.drawable.ic_settings_about_wiki,
-                        onClick = { openGuide() }
-                    )
+                    PreferenceCategory(stringResource(R.string.text_expander_tools_category), side = 12.dp)
+                    Card(Modifier.fillMaxWidth()) {
+                        Preference(
+                            name = stringResource(R.string.text_expander_all_as_text),
+                            description = stringResource(R.string.text_expander_all_as_text_summary),
+                            icon = R.drawable.ic_text_edit,
+                            onClick = { showTextEditor = true }
+                        )
+                        Preference(
+                            name = stringResource(R.string.text_expander_guide_title),
+                            description = stringResource(R.string.text_expander_guide_summary),
+                            icon = R.drawable.ic_settings_about_wiki,
+                            onClick = { openGuide() }
+                        )
+                    }
 
                     // 3. Shortcuts List
-                    PreferenceCategory("${stringResource(R.string.text_expander_custom_shortcuts_title)} (${shortcutsMap.size})")
+                    PreferenceCategory("${stringResource(R.string.text_expander_custom_shortcuts_title)} (${shortcutsMap.size})", side = 12.dp)
                     if (shortcutsMap.size > 1) {
                         // same as in the personal dictionary
                         Row(
@@ -383,7 +376,6 @@ fun TextExpanderScreen(onClickBack: () -> Unit) {
                                         editingIsRegex = false
                                         showAddDialog = true
                                     },
-                                    shape = RoundedCornerShape(10.dp)
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.ic_edit),

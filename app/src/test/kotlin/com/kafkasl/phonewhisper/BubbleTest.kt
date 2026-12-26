@@ -448,7 +448,7 @@ class BubbleTest {
     @Test fun `start sounds are short, soft and end quietly`() {
         for (sound in StartSound.entries - StartSound.OFF) {
             val pcm = sound.samples()
-            assertTrue(pcm.size <= StartTone.RATE / 5)
+            assertTrue(pcm.size <= StartTone.RATE * 3 / 10)
             assertTrue("${sound.name} ${pcm.max()}", pcm.max() in 6000..13000)
             assertTrue(kotlin.math.abs(pcm.first().toInt()) < 50 && kotlin.math.abs(pcm.last().toInt()) < 50)
             System.getenv("SOUND_DIR")?.let { dir ->

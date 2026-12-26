@@ -9,13 +9,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
+import helium314.keyboard.settings.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import helium314.keyboard.settings.Switch
 import androidx.compose.material3.Text
 import helium314.keyboard.settings.preferences.PreferenceCategory
 import androidx.compose.runtime.Composable
@@ -173,6 +173,7 @@ fun SubtypeScreen(
                 .padding(vertical = 8.dp),
         ) {
                 // Card 1: Layout & Locale Configuration
+                PreferenceCategory(stringResource(R.string.settings_category_configuration))
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -182,7 +183,6 @@ fun SubtypeScreen(
                     )
                 ) {
                     Column(Modifier.padding(vertical = 4.dp, horizontal = 8.dp)) {
-                        PreferenceCategory(stringResource(R.string.settings_category_configuration))
                         MainLayoutRow(currentSubtype, customMainLayouts) { setCurrentSubtype(it) }
                         if (availableLocalesForScript.isNotEmpty()) {
                             WithSmallTitle(stringResource(R.string.secondary_locale)) {
@@ -272,6 +272,7 @@ fun SubtypeScreen(
                 }
 
                 // Card 2: Popup Keys & Hints
+                PreferenceCategory(stringResource(R.string.popup_order_and_hint_source))
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -281,7 +282,6 @@ fun SubtypeScreen(
                     )
                 ) {
                     Column(Modifier.padding(vertical = 4.dp, horizontal = 8.dp)) {
-                        PreferenceCategory(stringResource(R.string.popup_order_and_hint_source))
                         ActionRow(onClick = { showKeyOrderDialog = true }) {
                             Text(stringResource(R.string.popup_order),
                                 modifier = Modifier
@@ -323,6 +323,7 @@ fun SubtypeScreen(
                 }
 
                 // Card 3: Secondary Layouts
+                PreferenceCategory(stringResource(R.string.settings_screen_secondary_layouts))
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -332,7 +333,6 @@ fun SubtypeScreen(
                     )
                 ) {
                     Column(Modifier.padding(vertical = 4.dp, horizontal = 8.dp)) {
-                        PreferenceCategory(stringResource(R.string.settings_screen_secondary_layouts))
                         val customCount = prefs.getInt("custom_layouts_count", 0)
                         LayoutType.entries.forEach { type ->
                             if (type == LayoutType.MAIN) return@forEach

@@ -12,7 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import helium314.keyboard.settings.RadioButton
+import helium314.keyboard.settings.rowLine
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -104,6 +105,7 @@ fun <T: Any> ListPickerDialog(
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
+                                    .then(if (item == filteredItems.firstOrNull()) Modifier else Modifier.rowLine())
                                     .clickable {
                                         if (confirmImmediately) {
                                             onDismissRequest()
@@ -114,21 +116,11 @@ fun <T: Any> ListPickerDialog(
                                     .padding(horizontal = if (showRadioButtons) 8.dp else 16.dp)
                                     .heightIn(min = 56.dp)
                             ) {
-                                if (showRadioButtons)
-                                    RadioButton(
-                                        selected = selected == item,
-                                        onClick = {
-                                            if (confirmImmediately) {
-                                                onDismissRequest()
-                                                onItemSelected(item)
-                                            }
-                                            selected = item
-                                        }
-                                    )
                                 Text(
                                     text = getItemName(item),
                                     modifier = Modifier.weight(1f),
                                 )
+                                if (showRadioButtons) RadioButton(selected == item, null)
                             }
                         }
                     }

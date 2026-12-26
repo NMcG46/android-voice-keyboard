@@ -21,7 +21,6 @@ import helium314.keyboard.settings.SettingsActivity
  * [Intent.ACTION_BOOT_COMPLETED] broadcast intent.
  */
 class SystemBroadcastReceiver : BroadcastReceiver() {
-
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_MY_PACKAGE_REPLACED -> {

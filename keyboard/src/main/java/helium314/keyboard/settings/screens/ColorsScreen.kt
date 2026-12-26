@@ -34,7 +34,9 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import helium314.keyboard.settings.Switch
+import helium314.keyboard.settings.cardPiece
+import helium314.keyboard.settings.rowLine
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -202,29 +204,25 @@ fun ColorsScreen(
                 val colors = (mainColors.filter { mainColorSection(it.name) == section }
                     + otherColors.filter { ColorType.valueOf(it.name).section() == section }).filter(matches)
                 if (colors.isEmpty()) return@forEach
-                val rows = listOf(ColorListRow(ctx.getString(section), null)) + colors.map { ColorListRow(null, it) }
-                result.addAll(rows.mapIndexed { i, row -> row.copy(first = i == 0, last = i == rows.lastIndex) })
+                result.add(ColorListRow(ctx.getString(section), null))
+                result.addAll(colors.mapIndexed { i, color -> ColorListRow(null, color, first = i == 0, last = i == colors.lastIndex) })
             }
             result
         },
         itemContent = { row ->
             val colorSetting = row.color
-            val shape = RoundedCornerShape(
-                topStart = if (row.first) 12.dp else 0.dp, topEnd = if (row.first) 12.dp else 0.dp,
-                bottomStart = if (row.last) 12.dp else 0.dp, bottomEnd = if (row.last) 12.dp else 0.dp
-            )
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = if (row.first) 8.dp else 0.dp, bottom = if (row.last) 8.dp else 0.dp)
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(start = 16.dp, end = 16.dp, bottom = if (row.last) 8.dp else 0.dp)
+                    .then(if (colorSetting == null) Modifier else Modifier.cardPiece(row.first, row.last))
             ) {
-                if (colorSetting == null) PreferenceCategory(row.header ?: "")
+                if (colorSetting == null) PreferenceCategory(row.header ?: "", side = 12.dp)
                 else Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .rowLine()
                         .clickable { chosenColorString = Json.encodeToString(colorSetting) }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {

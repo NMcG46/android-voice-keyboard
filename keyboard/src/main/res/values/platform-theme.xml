@@ -16,6 +16,11 @@
         <item name="android:alertDialogTheme">@style/AlertDialogTheme</item>
     </style>
 
+    <style name="SettingsSheetAnimation">
+        <item name="android:windowEnterAnimation">@anim/settings_sheet_in</item>
+        <item name="android:windowExitAnimation">@anim/settings_sheet_out</item>
+    </style>
+
     <style name="AlertDialogTheme" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:background">@color/action_bar_color</item>

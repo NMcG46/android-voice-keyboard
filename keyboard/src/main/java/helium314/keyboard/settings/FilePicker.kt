@@ -63,7 +63,6 @@ fun ImportingDialog() {
     PreferenceDialog(
         onDismissRequest = {},
         title = stringResource(R.string.voice_badge_loading),
-        showCloseButton = false,
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
     ) {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())

@@ -5,6 +5,7 @@
  */
 package helium314.keyboard.settings.dialogs
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,7 +20,9 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import helium314.keyboard.settings.Button
+import helium314.keyboard.settings.OutlinedButton
+import helium314.keyboard.settings.TextButton
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,10 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import helium314.keyboard.settings.Theme
 import helium314.keyboard.settings.previewDark
+
+@Composable
+private fun ButtonText(text: String) = Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 
 @Composable
 fun ThreeButtonAlertDialogContent(
@@ -54,55 +61,25 @@ fun ThreeButtonAlertDialogContent(
         modifier = modifier,
         titleComposable = title,
         icon = icon,
-        showCloseButton = true,
         scrollContent = scrollContent,
         content = content,
         buttons = {
             if (neutralButtonText != null || confirmButtonText != null || cancelButtonText != null) {
-                if (neutralButtonText == null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        if (cancelButtonText != null)
-                            TextButton(onClick = onDismissRequest) {
-                                Text(cancelButtonText, maxLines = 1, softWrap = false)
-                            }
-                        if (confirmButtonText != null)
-                            TextButton(
-                                enabled = checkOk(),
-                                onClick = { onConfirmed(); if (dismissOnConfirm) onDismissRequest() },
-                            ) {
-                                Text(confirmButtonText, color = confirmButtonColor, maxLines = 1, softWrap = false)
-                            }
-                    }
-                } else {
-                    androidx.compose.foundation.layout.FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
-                    ) {
-                        TextButton(onClick = onNeutral) {
-                            Text(neutralButtonText, maxLines = 1, softWrap = false)
-                        }
-                        Row(
-                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                        ) {
+                Column(Modifier.fillMaxWidth()) {
+                    if (neutralButtonText != null)
+                        TextButton(onClick = onNeutral, modifier = Modifier.fillMaxWidth()) { ButtonText(neutralButtonText) }
+                    if (cancelButtonText != null || confirmButtonText != null)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (cancelButtonText != null)
-                                TextButton(onClick = onDismissRequest) {
-                                    Text(cancelButtonText, maxLines = 1, softWrap = false)
-                                }
-                            if (confirmButtonText != null)
-                                TextButton(
-                                    enabled = checkOk(),
-                                    onClick = { onConfirmed(); if (dismissOnConfirm) onDismissRequest() },
-                                ) {
-                                    Text(confirmButtonText, color = confirmButtonColor, maxLines = 1, softWrap = false)
+                                OutlinedButton(onClick = onDismissRequest, modifier = Modifier.weight(1f)) { ButtonText(cancelButtonText) }
+                            val confirm = { onConfirmed(); if (dismissOnConfirm) onDismissRequest() }
+                            if (confirmButtonText != null && confirmButtonColor == Color.Unspecified)
+                                Button(onClick = confirm, modifier = Modifier.weight(1f), enabled = checkOk()) { ButtonText(confirmButtonText) }
+                            else if (confirmButtonText != null)
+                                OutlinedButton(onClick = confirm, modifier = Modifier.weight(1f), enabled = checkOk(), contentColor = confirmButtonColor) {
+                                    ButtonText(confirmButtonText)
                                 }
                         }
-                    }
                 }
             }
         }

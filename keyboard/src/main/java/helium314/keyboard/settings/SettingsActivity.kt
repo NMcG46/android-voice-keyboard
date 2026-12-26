@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
+import android.graphics.Color
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,13 +21,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.stringResource
 import helium314.keyboard.compat.locale
@@ -48,10 +50,8 @@ import android.content.ClipData
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
@@ -74,6 +74,8 @@ import java.util.zip.ZipOutputStream
 //  https://developer.android.com/topic/performance/baselineprofiles/overview
 // todo: consider viewModel, at least for LanguageScreen and ColorsScreen it might help making them less awkward and complicated
 open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPreferenceChangeListener {
+    init { helium314.keyboard.latin.App.prepareKeyboard() }
+
     override fun attachBaseContext(newBase: Context) {
         val prefs = DeviceProtectedUtils.getSharedPreferences(newBase)
         val lang = prefs.getString(Settings.PREF_APP_LANGUAGE, Defaults.PREF_APP_LANGUAGE) ?: Defaults.PREF_APP_LANGUAGE
@@ -125,8 +127,16 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
 
         val cv = ComposeView(context = this)
         setContentView(cv)
+        window.useFullRefreshRate(this)
         cv.setContent {
             Theme {
+                val background = MaterialTheme.colorScheme.background.toArgb()
+                val dark = LocalLook.current.dark
+                androidx.compose.runtime.LaunchedEffect(dark) {
+                    window.decorView.setBackgroundColor(background)
+                    val bars = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.BLACK)
+                    enableEdgeToEdge(bars, bars)
+                }
                 Surface {
                     val dictUri by dictUriFlow.collectAsState()
                     val crashReports by crashReportFiles.collectAsState()
@@ -157,13 +167,7 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                             snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) }
                         ) { innerPadding ->
                             Column(Modifier.padding(innerPadding)) {
-                                TopAppBar(
-                                    title = { Text(stringResource(R.string.android_spell_checker_settings)) },
-                                    windowInsets = WindowInsets(0),
-                                    navigationIcon = {
-                                        BackButton { this@SettingsActivity.finish() }
-                                    },
-                                )
+                                Header({ Text(stringResource(R.string.android_spell_checker_settings)) }, { this@SettingsActivity.finish() })
                                 settingsContainer[Settings.PREF_USE_APPS]?.Preference()
                                 settingsContainer[Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE]?.Preference()
                             }
@@ -196,7 +200,6 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                                     PreferenceDialog(
                                         onDismissRequest = { crashReportFiles.value = emptyList() },
                                         title = stringResource(R.string.crash_reports_dialog_title),
-                                        showCloseButton = true,
                                         buttons = {
                                             Column(
                                                 modifier = Modifier
@@ -280,8 +283,6 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
             }
             intent = null
         }
-
-        enableEdgeToEdge()
     }
 
     override fun onStart() {

@@ -81,21 +81,27 @@ object Look {
         return (now != dark).also { dark = now }
     }
 
+    // The keyboard's settings need both sets at once.
+    const val NIGHT_LINE = 0xFF4B4D50
+    const val NIGHT_TINT = 0xFF45526B
+    const val NIGHT_DANGER = 0xFFFF8A9B
+    const val NIGHT_OFF = 0xFF6B6E73
+
     private fun pick(light: Long, night: Long) = (if (dark) night else light).toInt()
 
     val BACKGROUND get() = pick(0xFFF4F5F8, 0xFF1E1F21)
     val CARD get() = pick(0xFFFFFFFF, 0xFF38393B)
-    val LINE get() = pick(0xFFE1E4EC, 0xFF4B4D50)
+    val LINE get() = pick(0xFFE1E4EC, NIGHT_LINE)
     val INK get() = pick(0xFF12131A, 0xFFE8EAED)
     val MUTED get() = pick(0xFF606675, 0xFFBDC1C6)
     val ACCENT get() = pick(0xFF1459E0, 0xFFA8C8FB)
-    val TINT get() = pick(0xFFE2EBFF, 0xFF45526B)
+    val TINT get() = pick(0xFFE2EBFF, NIGHT_TINT)
     const val ON_FILL = 0xFFFFFFFF.toInt()
     val WARNING get() = pick(0xFFA85400, 0xFFFFB870)
     val WARNING_TINT get() = pick(0xFFFFEBD3, 0xFF5A4630)
-    val DANGER get() = pick(0xFFD42C48, 0xFFFF8A9B)
+    val DANGER get() = pick(0xFFD42C48, NIGHT_DANGER)
     /** A switch that is off: clear to see on its card. */
-    val OFF get() = pick(0xFFC3C9D6, 0xFF6B6E73)
+    val OFF get() = pick(0xFFC3C9D6, NIGHT_OFF)
 
     /** The ring around the mic. It ends where it starts, so it has no seam. */
     val RING get() = intArrayOf(0xFF1769FF.toInt(), 0xFF19C3D0.toInt(), 0xFF7D5CFF.toInt(), 0xFF1769FF.toInt())

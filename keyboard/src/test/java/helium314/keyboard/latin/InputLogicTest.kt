@@ -3227,6 +3227,38 @@ class InputLogicTest {
         assertEquals("One. ", text)
     }
 
+    @Test fun `the app follows fixes to dictated words until the box is left`() {
+        reset()
+        lateinit var read: () -> String?
+        val seen = mutableListOf<String?>()
+        var said = ""
+        var over = false
+        KeyboardDictation.corrections = { _, words, box ->
+            said = words
+            read = box
+            object : KeyboardDictation.Corrections {
+                override fun check(): Boolean { seen += read(); return true }
+                override fun finish() { over = true }
+            }
+        }
+        try {
+            val (voice, dictation) = startDictation()
+            dictation.listener.onFinal("Ask zen trova.")
+            assertEquals("Ask zen trova.", said)
+            setText("Ask Zentrova. ")
+            voice.onFieldChanged()
+            val pending = delayedMessages.toList()
+            delayedMessages.clear()
+            pending.last().callback.run()
+            assertEquals("Ask Zentrova. ", seen.last())
+            assertFalse(over)
+            voice.release()
+            assertTrue(over)
+        } finally {
+            KeyboardDictation.corrections = null
+        }
+    }
+
     private fun startDictation(): Pair<VoiceInputManager, FakeDictation> {
         lateinit var dictation: FakeDictation
         KeyboardDictation.factory = { _, _, listener -> FakeDictation(listener).also { dictation = it } }
