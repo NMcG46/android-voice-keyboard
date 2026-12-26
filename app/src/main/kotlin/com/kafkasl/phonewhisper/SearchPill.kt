@@ -60,9 +60,9 @@ class SearchPill(ctx: Context, private val open: () -> Unit, private val typed: 
     override fun onInterceptTouchEvent(ev: android.view.MotionEvent) = !typing
 
     fun paint() {
-        background = Look.box(context, if (Look.dark) 0xD9101113.toInt() else 0xE6FFFFFF.toInt(), HEIGHT / 2f, if (Look.dark) 0x40FFFFFF else 0x2612131A)
+        background = Look.box(context, if (Look.dark) 0xEB101113.toInt() else 0xF2FFFFFF.toInt(), HEIGHT / 2f, if (Look.dark) 0x40FFFFFF else 0x2612131A)
         box.setTextColor(Look.INK)
-        box.setHintTextColor(Look.INK)
+        box.setHintTextColor(if (typing) Look.MUTED else Look.INK)
     }
 
     private fun rest() {
@@ -88,6 +88,7 @@ class SearchPill(ctx: Context, private val open: () -> Unit, private val typed: 
             rest()
             box.clearFocus()
         }
+        paint()
         val full = (parent as? View)?.width?.minus(dp(32)) ?: return
         val to = if (on && full > 0) full else dp(WIDTH)
         grow?.cancel()

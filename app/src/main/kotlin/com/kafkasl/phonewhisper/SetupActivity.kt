@@ -51,7 +51,9 @@ object SetupLinks {
                 // Missing on this phone, or reserved for system apps. Try the next one.
             }
         }
-        activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+        try { activity.startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: android.content.ActivityNotFoundException) {
+            // A phone without a settings app has nowhere to go. The steps stay on screen.
+        }
     }
 
     /** Closest first: this app's own switch, Samsung's list of installed apps, then the general screen. */
