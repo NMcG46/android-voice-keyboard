@@ -1185,7 +1185,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                         onStage1Complete(gen, text.trim(), preset, wavFile.absolutePath)
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) { // also a phone that runs out of memory
                 Log.e(TAG, "Local transcription failed", e)
                 handler.post {
                     if (gen != sessionGen.get()) return@post

@@ -80,7 +80,7 @@ class Repair(
                     val at = 44 + i * 2
                     ((bytes[at + 1].toInt() shl 8) or (bytes[at].toInt() and 0xFF)).toShort() / 32768f
                 })
-            } catch (e: Exception) {
+            } catch (e: Throwable) { // also a phone that runs out of memory
                 log("on-phone error: ${e.javaClass.simpleName}")
                 null
             }

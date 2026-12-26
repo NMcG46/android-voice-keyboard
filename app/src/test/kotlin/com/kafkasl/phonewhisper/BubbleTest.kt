@@ -726,6 +726,19 @@ class BubbleTest {
         assertTrue(boxText, "ladder on Thursd" in boxText)
     }
 
+    @Test fun `a phone that runs out of memory keeps the words`() {
+        val wav = File(ctx.cacheDir, "full.wav").apply { writeBytes(ByteArray(40_000)) }
+        val gen = { field<java.util.concurrent.atomic.AtomicLong>("sessionGen").get() }
+        afterLongTalk("I will bring the ladder") { call ->
+            PhoneBackup.readAll = { _, _ -> throw OutOfMemoryError() }
+            call("transcribeLocalFromWav", arrayOf(gen(), wav, ShortcutStore.defaults().first()))
+            val end = System.nanoTime() + 5_000_000_000
+            while (state() == "RECORDING" && System.nanoTime() < end) { idle(100); Thread.sleep(10) }
+        }
+        assertTrue(boxText, "bring the ladder" in boxText)
+        assertEquals("IDLE", state())
+    }
+
     @Test fun `a swiped away dictation can still be found`() {
         afterLongTalk("I will bring the ladder") { it("cancelActiveSession", arrayOf(false, false)) }
         assertEquals("Hi Sam.", boxText)

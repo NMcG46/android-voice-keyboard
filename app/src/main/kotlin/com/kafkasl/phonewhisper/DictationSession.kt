@@ -312,7 +312,7 @@ class DictationSession internal constructor(
         thread(name = "dictation-on-phone") {
             val text = try {
                 PhoneBackup.transcribe(app, floats(recording()))
-            } catch (e: Exception) {
+            } catch (e: Throwable) { // also a phone that runs out of memory
                 Diag.log(app, "session on-phone error: ${e.javaClass.simpleName}")
                 null
             }
