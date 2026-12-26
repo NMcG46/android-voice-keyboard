@@ -53,7 +53,6 @@ fun TextCorrectionScreen(
         listOf(
             // Corrections
             R.string.settings_category_correction,
-            Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE,
             Settings.PREF_AUTO_CORRECTION,
             if (autocorrectEnabled) Settings.PREF_AUTO_CORRECT_AGGRESSIVENESS else null,
             if (autocorrectEnabled) Settings.PREF_AUTO_CORRECT_TRIGGER else null,
@@ -100,11 +99,6 @@ fun TextCorrectionScreen(
 
 fun createCorrectionSettings(context: Context) = listOf(
 
-    Setting(context, Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE,
-        R.string.prefs_block_potentially_offensive_title, R.string.prefs_block_potentially_offensive_summary
-    ) {
-        SwitchPreference(it, Defaults.PREF_BLOCK_POTENTIALLY_OFFENSIVE)
-    },
     Setting(context, Settings.PREF_AUTO_CORRECTION,
         R.string.autocorrect, R.string.auto_correction_summary
     ) {

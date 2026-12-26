@@ -156,6 +156,7 @@ class VoiceInputManager(private val ims: LatinIME) {
             session = null
             updateState(VoiceState.IDLE)
             corrections.start(finishedText)
+            ims.inputLogic.learnDictated(ims.mSettings.current, finishedText)
         }
 
         override fun onBetter(text: String) {

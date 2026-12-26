@@ -895,7 +895,7 @@ open class KeyboardView @JvmOverloads constructor(
         /** corners of the key drawables themselves, in dp */
         private const val DRAWN_KEY_RADIUS = 10f
         private const val PILL_KEY_RADIUS = 500f
-        private const val PRESSED_TINT = 0.18f
+        private const val PRESSED_TINT = 0.24f
 
         private fun blendAlpha(paint: Paint, alpha: Int) {
             val color = paint.color

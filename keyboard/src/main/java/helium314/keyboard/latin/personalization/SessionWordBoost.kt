@@ -96,6 +96,11 @@ class SessionWordBoost private constructor(
             ?: 0
     }
 
+    /** Words written at least twice that are longer than [prefix] and begin with it, the most used recent ones first. */
+    fun startingWith(prefix: String, limit: Int): List<String> = entries.values
+        .filter { it.count >= 2 && it.word.length > prefix.length && it.word.startsWith(prefix, true) }
+        .map { it.word to getBoost(it.word) }.sortedByDescending { it.second }.take(limit).map { it.first }
+
     /**
      * Get the boost score for a candidate word.
      * Returns 0 if the word has never been recorded.
@@ -212,7 +217,7 @@ class SessionWordBoost private constructor(
     companion object {
         private const val TAG = "SessionWordBoost"
         private const val BOOST_FILENAME = "session_word_boost.dat"
-        private const val MAX_ENTRIES_DEFAULT = 200
+        private const val MAX_ENTRIES_DEFAULT = 1000
         private const val MILLIS_PER_DAY = 86_400_000L
         private const val MAX_AGE_DAYS = 30L
 

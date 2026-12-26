@@ -169,7 +169,6 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                             Column(Modifier.padding(innerPadding)) {
                                 Header({ Text(stringResource(R.string.android_spell_checker_settings)) }, { this@SettingsActivity.finish() })
                                 settingsContainer[Settings.PREF_USE_APPS]?.Preference()
-                                settingsContainer[Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE]?.Preference()
                             }
                         }
                     else {

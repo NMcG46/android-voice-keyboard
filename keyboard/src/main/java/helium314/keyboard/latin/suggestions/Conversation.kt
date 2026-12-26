@@ -64,9 +64,12 @@ object Conversation {
 }
 
 /** What was said, ready to look up while typing. Never changes, so any thread can use it. */
-class Talk private constructor(private val words: Map<String, Said>, private val next: Map<String, List<String>>) {
+class Talk private constructor(private val words: Map<String, Said>, private val next: Map<String, List<Next>>) {
     /** [sure]: seen often enough, or written like a name, to trust the spelling although no dictionary has it */
     private class Said(val form: String, val recency: Float, val sure: Boolean)
+
+    /** [again]: said after the same word more than once. A single time says nothing, it can even be a button's label. */
+    private class Next(val form: String, val again: Boolean)
 
     val isEmpty get() = words.isEmpty()
 
@@ -85,8 +88,8 @@ class Talk private constructor(private val words: Map<String, Said>, private val
 
     private fun adjustNext(results: SuggestionResults, wordBefore: String?, locale: Locale) {
         val said = next[wordBefore?.lowercase() ?: return] ?: return
-        lift(results) { word -> if (said.any { it.equals(word, true) }) NEXT_BOOST else 0 }
-        val missing = said.filter { word -> results.none { it.mWord.equals(word, true) } }.take(2)
+        lift(results) { word -> if (said.any { it.form.equals(word, true) }) NEXT_BOOST else 0 }
+        val missing = said.filter { it.again }.map { it.form }.filter { word -> results.none { it.mWord.equals(word, true) } }.take(2)
         // behind the best guess, which knows the language better than a handful of messages
         val score = (results.firstOrNull()?.mScore ?: NEXT_SCORE) - 1
         missing.forEachIndexed { i, word -> results.add(info(word, score - i, SuggestedWordInfo.KIND_PREDICTION, locale)) }
@@ -157,7 +160,7 @@ class Talk private constructor(private val words: Map<String, Said>, private val
         fun of(text: String): Talk {
             class Seen(var form: String, var count: Int = 0, var at: Int = 0, var name: Boolean = false)
             val seen = LinkedHashMap<String, Seen>()
-            val pairs = HashMap<String, LinkedHashMap<String, Int>>()
+            val pairs = HashMap<String, LinkedHashMap<String, MutableList<Int>>>()
             var at = 0
             for (line in text.lineSequence()) {
                 val clean = notWords.replace(line, "|")
@@ -178,7 +181,7 @@ class Talk private constructor(private val words: Map<String, Said>, private val
                     else if (!entry.name && form.first().isLowerCase()) entry.form = form
                     if (gap != null && gap.isBlank()) {
                         val after = pairs.getOrPut(found[i - 1].value.replace('’', '\'').lowercase()) { LinkedHashMap() }
-                        after[key] = (after[key] ?: 0) + at
+                        after.getOrPut(key) { ArrayList(1) } += at
                     }
                 }
             }
@@ -186,7 +189,7 @@ class Talk private constructor(private val words: Map<String, Said>, private val
             val words = seen.entries.sortedByDescending { it.value.at }.take(MAX_WORDS)
                 .associate { (key, w) -> key to Said(w.form, w.at.toFloat() / at, w.name || w.count > 1) }
             val next = pairs.mapValues { (_, after) ->
-                after.entries.sortedByDescending { it.value }.mapNotNull { words[it.key]?.form }.take(3)
+                after.entries.sortedByDescending { it.value.sum() }.mapNotNull { (key, places) -> words[key]?.let { Next(it.form, places.size > 1) } }.take(3)
             }
             return Talk(words, next)
         }

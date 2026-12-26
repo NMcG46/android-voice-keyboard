@@ -2509,6 +2509,23 @@ class InputLogic(
             timeStampInSeconds, settingsValues.mBlockPotentiallyOffensive
         )
         if (mWordComposer.isBatchMode()) mDictionaryFacilitator.recordGestureAccepted(word)
+        suggest.clearNextWordSuggestionsCache() // so what was just learned counts right away
+    }
+
+    /** Dictated words teach the suggestions like typed ones do. */
+    fun learnDictated(settingsValues: SettingsValues, text: String) {
+        if (settingsValues.mIncognitoModeEnabled || !settingsValues.mUsePersonalizedDicts
+            || !settingsValues.isSuggestionsEnabledPerUserSettings() && !settingsValues.mAutoCorrectEnabled) return
+        val now = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis())
+        for (sentence in text.split(SENTENCE_END)) {
+            var context = NgramContext.BEGINNING_OF_SENTENCE
+            for ((i, match) in DICTATED_WORD.findAll(sentence).withIndex()) {
+                val word = match.value.replace('\u2019', '\'')
+                mDictionaryFacilitator.addToUserHistory(word, i == 0 && word.first().isUpperCase(), context, now, true)
+                context = context.getNextNgramContext(NgramContext.WordInfo(word))
+            }
+        }
+        suggest.clearNextWordSuggestionsCache()
     }
 
     /**
@@ -3741,6 +3758,8 @@ class InputLogic(
         private const val LOW_TAP_FROM_TOP = 0.7f
 
         private const val TAG = "InputLogic"
+        private val SENTENCE_END = Regex("[.!?:;\\n]+")
+        private val DICTATED_WORD = Regex("\\p{L}+(?:['\u2019-]\\p{L}+)*")
         private const val INLINE_EMOJI_SEARCH_MARKER = ':'
         /** longer text typed in place of a deleted swipe is not a single word correcting it */
         private const val MAX_RETYPED_SWIPE_LENGTH = 48
