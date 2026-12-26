@@ -3226,6 +3226,23 @@ class InputLogicTest {
         assertEquals("hey ", text)
     }
 
+    @Test fun `dictation without any words ends quietly and types nothing`() {
+        reset()
+        chainInput("hey ")
+        val (voice, dictation) = startDictation()
+        var errors = 0
+        voice.setListener(object : VoiceInputManager.VoiceInputListener {
+            override fun onStateChanged(state: VoiceInputManager.VoiceState) {}
+            override fun onError(message: String, retry: Runnable?, fix: Runnable?) { errors++ }
+        })
+        voice.stopVoice()
+        dictation.listener.onNothing()
+        delayedMessages.toList().forEach { it.callback?.run() }
+        assertEquals("hey ", text)
+        assertEquals(0, errors)
+        assertEquals(VoiceInputManager.VoiceState.IDLE, voice.getState())
+    }
+
     @Test fun `failed dictation keeps the live words and can be sent again`() {
         reset()
         val (voice, dictation) = startDictation()

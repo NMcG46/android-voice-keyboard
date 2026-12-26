@@ -12,6 +12,8 @@ interface KeyboardDictation {
         fun onPartial(text: String)
         fun onWorking()
         fun onFinal(text: String)
+        /** Nothing was said: ends without a message and types nothing. */
+        fun onNothing()
         /** [fix] opens the screen where the user can solve it, null if there is none */
         fun onError(message: String, retry: Boolean, fix: Runnable?)
     }

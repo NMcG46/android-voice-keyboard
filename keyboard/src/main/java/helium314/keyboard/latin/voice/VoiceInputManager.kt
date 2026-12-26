@@ -117,6 +117,10 @@ class VoiceInputManager(private val ims: LatinIME) {
             if (current) updateState(VoiceState.PROCESSING_FINAL)
         }
 
+        override fun onNothing() {
+            if (current) cancelVoice()
+        }
+
         override fun onFinal(text: String) {
             if (!current) return
             syncRecognizedText(text, isFinal = true)
@@ -155,7 +159,6 @@ class VoiceInputManager(private val ims: LatinIME) {
         val editor = ims.currentInputEditorInfo
         if (!mayDictateInto(sessionEditor, editor)) {
             Log.w(TAG, "syncRecognizedText: field changed, dropping the dictation")
-            android.widget.Toast.makeText(ims, ims.getString(R.string.voice_piecewise_field_changed), android.widget.Toast.LENGTH_LONG).show()
             sessionEmittedText = "" // it is in the previous field, cancelling must not delete from this one
             cancelVoice()
             return
@@ -163,7 +166,6 @@ class VoiceInputManager(private val ims: LatinIME) {
         // the corrections below delete before the cursor: that is the user's own text if the cursor was moved or something was typed
         if (!isOwnTextAtCursor(ic)) {
             Log.w(TAG, "syncRecognizedText: dictated text is not at the cursor, dropping the rest")
-            android.widget.Toast.makeText(ims, ims.getString(R.string.voice_piecewise_field_changed), android.widget.Toast.LENGTH_LONG).show()
             sessionEmittedText = ""
             cancelVoice()
             return

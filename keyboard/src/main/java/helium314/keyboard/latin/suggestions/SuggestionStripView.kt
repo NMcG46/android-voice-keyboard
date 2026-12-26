@@ -850,6 +850,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val textView = TextView(context).apply {
             text = message
             setTextColor(textColor)
+            typeface = Settings.getInstance().customTypeface
+            onRetry?.let { action -> setOnClickListener { action.run() } }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 2
