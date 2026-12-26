@@ -43,7 +43,7 @@ class DictationSession internal constructor(
 
     /** Every call arrives on the main thread, except onLevel. Nothing arrives after cancel. */
     interface Listener {
-        /** The microphone is open and the start tone, if any, has finished. */
+        /** The microphone is open. The start tone, if any, may still be playing. */
         fun onListening() {}
         /**
          * What has been heard so far. Comes once more after onWorking with a first tidy-up, to show until onFinal.
@@ -160,7 +160,7 @@ class DictationSession internal constructor(
 
     private fun capture(mic: AudioSource) {
         try {
-            StartTone.playAndWait(app)
+            val tone = StartTone.play(app)
             if (capturing) main.post { if (state == State.RECORDING) listener.onListening() }
             val focus = voice
             val buffer = ByteArray(1024)
@@ -170,10 +170,13 @@ class DictationSession internal constructor(
                 if (n == 0) continue
                 timings.mark(Timings.Step.MIC)
                 peak = maxOf(peak, SelfCheck.peakOf(buffer, n))
-                focus.process(buffer, n)
+                val quiet = tone.over
+                if (quiet) focus.process(buffer, n)
                 synchronized(audio) { audio.write(buffer, 0, n) }
-                meter.feed(buffer, n)
-                listener.onLevel(WaveView.levelOf(buffer, 0, n))
+                if (quiet) {
+                    meter.feed(buffer, n)
+                    listener.onLevel(WaveView.levelOf(buffer, 0, n))
+                }
                 live?.sendPcm(buffer, n)
             }
         } finally {
@@ -450,7 +453,6 @@ class DictationSession internal constructor(
                 private var started = false
 
                 override fun read(buffer: ByteArray): Int {
-                    // Starting on the first read keeps the start tone out of the recording.
                     if (!started) {
                         started = true
                         try { rec.startRecording() } catch (_: IllegalStateException) { return -1 }

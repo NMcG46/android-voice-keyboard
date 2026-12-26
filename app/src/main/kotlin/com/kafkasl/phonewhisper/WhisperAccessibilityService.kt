@@ -964,16 +964,15 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
 
         thread(name = "pw-audio-capture") {
-            // The microphone opens only after the tone has finished, so the tone is never recorded.
-            StartTone.playAndWait(this)
             if (!recordingActive.get() || gen != sessionGen.get()) return@thread
             try {
                 recorder.startRecording()
             } catch (e: IllegalStateException) {
-                // Also happens when the person let go during the tone, which is not a fault.
+                // Also happens when the person let go at once, which is not a fault.
                 Diag.log(this, "microphone didn't start: ${e.message}")
                 return@thread
             }
+            val tone = StartTone.play(this)
             val focus = VoiceFocus(DictationPrefs.focusVoice(prefs()), VoiceFocus.lastVoiceDb)
             voiceFocus = focus
             val meter = SoundMeter()
@@ -984,9 +983,10 @@ class WhisperAccessibilityService : AccessibilityService() {
                 if (n > 0) {
                     timings.mark(Timings.Step.MIC)
                     audioPeak = maxOf(audioPeak, SelfCheck.peakOf(buf, n))
-                    focus.process(buf, n)
+                    val quiet = tone.over
+                    if (quiet) focus.process(buf, n)
                     diskRecorder.write(buf, 0, n)
-                    meter.feed(buf, n)
+                    if (quiet) meter.feed(buf, n)
                     if (!useLocal) {
                         liveSession?.sendPcm(buf, n)
                     }

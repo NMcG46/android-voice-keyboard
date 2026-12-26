@@ -163,6 +163,38 @@ class DictationSessionTest {
         waitFor("error") { it.startsWith("error Your phone sent only silence") }
     }
 
+    private fun withStartSound() {
+        val audio = ctx.getSystemService(android.media.AudioManager::class.java)
+        audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
+        prefs.edit().putString(DictationPrefs.KEY_START_SOUND, "PAIR").commit()
+        assertTrue(StartTone.canPlay(ctx))
+    }
+
+    @Test fun `words said during the start sound are recorded`() {
+        withStartSound()
+        val s = session()
+        s.start()
+        // The words are back before the bars move, which they do only once the sound is over.
+        waitFor("partial") { it == "partial um see" }
+        assertTrue(log.toString(), "loud" !in log)
+        waitFor("sound") { it == "loud" }
+        Thread.sleep(100) // Long enough to count as a word.
+        s.stop()
+        waitFor("final") { it.startsWith("final See you Thursday") }
+    }
+
+    @Test fun `the start sound alone is not a message`() {
+        withStartSound()
+        liveRejects = true
+        val s = session()
+        s.start()
+        waitFor("listening") { it == "listening" }
+        Thread.sleep(60)
+        s.stop()
+        waitFor("nothing") { it == "nothing" }
+    }
+
     @Test fun `nothing arrives after cancel`() {
         val s = session()
         s.start()

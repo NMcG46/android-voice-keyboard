@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.SystemClock
+import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.min
@@ -56,10 +57,29 @@ object StartTone {
         return audio.ringerMode == AudioManager.RINGER_MODE_NORMAL && audio.getStreamVolume(AudioManager.STREAM_MUSIC) > 0
     }
 
+    /** Whether the microphone can still hear the start sound. */
+    class Playing(@Volatile internal var over: Boolean)
+
     /**
-     * Plays the chosen sound at the media volume and returns once it has finished, so the microphone never
-     * hears it. Returns at once when the phone is muted or the sound is off. Never throws.
+     * Plays the chosen sound while the microphone is already recording, so the first word is never lost under it.
+     * What is recorded meanwhile goes to Google and the recording, but must not count as a voice or move the bars.
      */
+    fun play(ctx: Context): Playing {
+        val prefs = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+        if (DictationPrefs.startSound(prefs) == StartSound.OFF || !canPlay(ctx)) return Playing(true)
+        return Playing(false).also {
+            thread(name = "start-tone") {
+                playAndWait(ctx)
+                // What the microphone picked up last is still on its way.
+                Thread.sleep(MIC_DELAY_MS)
+                it.over = true
+            }
+        }
+    }
+
+    private const val MIC_DELAY_MS = 80L
+
+    /** Returns once the sound has finished. Returns at once when the phone is muted or the sound is off. Never throws. */
     fun playAndWait(ctx: Context) {
         val prefs = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
         val sound = DictationPrefs.startSound(prefs)
