@@ -9,10 +9,15 @@ import java.io.File
  * Local on-device transcription via sherpa-onnx.
  * Models are loaded from the app's external files dir.
  */
-class LocalTranscriber private constructor(private val recognizer: OfflineRecognizer) {
+class LocalTranscriber private constructor(private val recognizer: OfflineRecognizer, private val maxSeconds: Double?) {
 
     /** Transcribe raw PCM float samples. Blocking — call from background thread. */
     fun transcribe(samples: FloatArray, sampleRate: Int = 16000): String {
+        if (maxSeconds == null) return transcribePiece(samples, sampleRate)
+        return joinPieces(pieces(samples, sampleRate, maxSeconds).map { transcribePiece(samples.copyOfRange(it.first, it.last + 1), sampleRate) })
+    }
+
+    private fun transcribePiece(samples: FloatArray, sampleRate: Int): String {
         val stream = recognizer.createStream()
         stream.acceptWaveform(samples, sampleRate)
         recognizer.decode(stream)
@@ -23,6 +28,45 @@ class LocalTranscriber private constructor(private val recognizer: OfflineRecogn
 
     companion object {
         private const val TAG = "LocalTranscriber"
+        /** Moonshine returns nothing at all for anything longer than about nine seconds. */
+        private const val MOONSHINE_SECONDS = 8.5
+
+        /** Splits long audio at its quietest moments, and leaves out silence at both ends. */
+        internal fun pieces(samples: FloatArray, rate: Int, maxSeconds: Double): List<IntRange> {
+            val step = rate / 50
+            val loud = FloatArray(samples.size / step) { i ->
+                var sum = 0f
+                for (k in i * step until (i + 1) * step) sum += samples[k] * samples[k]
+                sum
+            }
+            val threshold = (loud.maxOrNull() ?: 0f) * 1e-4f
+            val margin = 10
+            val first = loud.indexOfFirst { it > threshold }
+            if (first < 0) return emptyList()
+            var at = (first - margin).coerceAtLeast(0) * step
+            val end = minOf(samples.size, (loud.indexOfLast { it > threshold } + 1 + margin) * step)
+            val most = (maxSeconds * rate).toInt()
+            return buildList {
+                while (end - at > most) {
+                    val from = (at + most / 2) / step
+                    val to = (at + most) / step - 5
+                    val quietest = (from until to).minByOrNull { i -> (i until i + 5).sumOf { loud[it].toDouble() } } ?: to
+                    val cut = (quietest + 2) * step
+                    add(at until cut)
+                    at = cut
+                }
+                if (end > at) add(at until end)
+            }
+        }
+
+        /** Each piece comes back as its own sentence, so a full stop before a small letter was only the cut. */
+        internal fun joinPieces(pieces: List<String>): String = pieces.filter { it.isNotBlank() }.fold("") { all, next ->
+            when {
+                all.isEmpty() -> next
+                next.first().isLowerCase() -> "${all.trimEnd('.')} $next"
+                else -> "$all $next"
+            }
+        }
 
         /** Find available model dirs under the app's files/models/ dir, ordered by catalog priority. */
         fun availableModels(ctx: Context): List<String> {
@@ -51,7 +95,7 @@ class LocalTranscriber private constructor(private val recognizer: OfflineRecogn
             return try {
                 val recognizer = OfflineRecognizer(assetManager = null, config = config)
                 Log.i(TAG, "Loaded model: $modelName")
-                LocalTranscriber(recognizer)
+                LocalTranscriber(recognizer, MOONSHINE_SECONDS.takeIf { config.modelConfig.moonshine.encoder.isNotEmpty() })
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load model: ${e.message}")
                 null

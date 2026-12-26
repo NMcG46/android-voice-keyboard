@@ -115,7 +115,9 @@ class BubbleTest {
         touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP); idle(200)
         assertEquals(Diag.recent(ctx), "RECORDING", state())
         assertTrue(field<OrbStage>("stage").isOut)
-        assertEquals(View.VISIBLE, field<View>("panelWave").visibility)
+        // One button: the bubble is gone, and a tap on the corner mic finishes.
+        assertEquals(0f, field<ViewGroup>("dockView").getChildAt(0).alpha)
+        assertTrue(field<android.view.WindowManager.LayoutParams>("dockParams").flags and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
         shootListening()
     }
 
@@ -131,7 +133,6 @@ class BubbleTest {
                 v.measure(w, 0)
                 v.layout(0, 0, v.measuredWidth, v.measuredHeight)
                 val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-                field<WaveView>("panelWave").level = level
                 repeat(12) { bmp.eraseColor(0); v.draw(Canvas(bmp)); idle(30) }
                 File(dir, "10-$name-${if (level > 0) "loud" else "quiet"}.png").outputStream()
                     .use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -223,6 +224,56 @@ class BubbleTest {
         assertEquals(View.GONE, field<View>("dockView").visibility)
         service.onTile(); idle(100)
         assertFalse(service.isListening)
+    }
+
+    private fun swipe(v: View, dx: Float, dy: Float) {
+        val t = SystemClock.uptimeMillis()
+        for ((action, part) in listOf(MotionEvent.ACTION_DOWN to 0f, MotionEvent.ACTION_MOVE to 0.5f, MotionEvent.ACTION_MOVE to 1f, MotionEvent.ACTION_UP to 1f)) {
+            val ev = MotionEvent.obtain(t, t, action, 50 + dx * part, 50 + dy * part, 0)
+            v.dispatchTouchEvent(ev); ev.recycle()
+        }
+    }
+
+    @Test fun `the corner mic is the only button`() {
+        val wm = ctx.getSystemService(android.view.WindowManager::class.java)
+        var finished = 0
+        var cancelled = 0
+        val stage = OrbStage(ctx, wm, { finished++ }, { cancelled++ })
+        val button = OrbStage::class.java.getDeclaredField("button").apply { isAccessible = true }.get(stage) as ViewGroup
+        for (left in listOf(false, true)) {
+            stage.goOut(1000, 1500, 150, left, 80, 1080)
+            stage.hearing = left; stage.level = 0.7f
+            idle(1000)
+            assertTrue(texts(button).any { it.text == if (left) "Hearing you" else "Listening" })
+            shootCorner(stage, button, left)
+            swipe(button, 0f, 0f)
+            swipe(button, 20f, 60f)
+            swipe(button, 0f, -200f)
+            stage.think()
+            swipe(button, 0f, 0f)
+            stage.goBack(1000, 1500, 150) {}; idle(1000)
+        }
+        assertEquals(2, finished)
+        assertEquals(2, cancelled)
+        stage.remove()
+    }
+
+    private fun shootCorner(stage: OrbStage, button: ViewGroup, left: Boolean) {
+        val dir = System.getenv("SCREENSHOT_DIR") ?: return
+        val w = (172 * 3); val h = 92 * 3
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp).apply { drawColor(0xFFF2F2F2.toInt()) }
+        button.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        button.layout(0, 0, w, h)
+        val bars = OrbStage::class.java.getDeclaredField("bars").apply { isAccessible = true }.get(stage) as WaveView
+        val orb = OrbStage::class.java.getDeclaredField("orb").apply { isAccessible = true }.get(stage) as OrbView
+        orb.layout(0, 0, h, h)
+        repeat(20) { bars.level = 0.7f; bars.draw(Canvas(Bitmap.createBitmap(200, 80, Bitmap.Config.ARGB_8888))); idle(16) }
+        orb.level = 0.7f
+        button.draw(c)
+        if (!left) c.translate((w - h).toFloat(), 0f)
+        repeat(1) { orb.draw(c) }
+        File(dir, "15-corner-${if (left) "left" else "right"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun `with no text box the words are copied`() {
