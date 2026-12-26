@@ -104,4 +104,15 @@ class WordComposerTest {
         assertEquals("Ac", wordComposer.typedWord)
         assertFalse(wordComposer.isMostlyCaps())
     }
+
+    @Test fun `a copy for looking up words stays as it was while typing goes on`() {
+        val word = WordComposer()
+        word.setComposingWord(intArrayOf('h'.code, 'i'.code), intArrayOf(1, 2, 3, 4), false)
+        val copy = word.copyForLookup()
+        word.reset()
+        assertEquals("hi", copy.getTypedWord())
+        assertEquals(2, copy.size())
+        assertEquals(2, copy.getComposedDataSnapshot().mInputPointers.pointerSize)
+        assertEquals("", word.getTypedWord())
+    }
 }

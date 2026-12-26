@@ -36,7 +36,8 @@ object KeyClick {
     const val DELETE = 2
     const val ENTER = 3
 
-    private const val REST_AFTER_MS = 20_000L
+    /** Waking up can be heard with the first key, so it only rests when a keyboard was left open and forgotten. */
+    private const val REST_AFTER_MS = 180_000L
     /** A click later than this belongs to no key any more. */
     private const val TOO_LATE_MS = 200L
     /** While sound moves between speaker, headphones and microphone, Android may refuse to open for a moment. */
@@ -62,6 +63,9 @@ object KeyClick {
 
     @Volatile private var state = State.CLOSED
     @Volatile private var lastPress = 0L
+    /** When the finger came down that is being handled right now, 0 when a sound has another reason. Main thread. */
+    @JvmField var touchedAt = 0L
+    private var presses = 0
     @Volatile private var quiet = false
     @Volatile private var broken = false
     /** What should be playing, null while the keyboard is closed. Only used by the worker, as is [openedStyle]. */
@@ -92,27 +96,62 @@ object KeyClick {
         val pan = (x.coerceIn(0f, 1f) - 0.5f) * 0.5f
         val left = volume * (1f - pan.coerceAtLeast(0f))
         val right = volume * (1f + pan.coerceAtMost(0f))
-        if (state == State.RUNNING && send(kind, left, right)) return true
+        val touched = touchedAt
+        presses++
+        if (state == State.RUNNING && send(kind, left, right, touched)) return true
         prepare(context, style, inHeadphones)
-        worker.execute { play(kind, left, right, now) }
+        worker.execute { play(kind, left, right, now, touched) }
         return true
     }
 
-    private fun play(kind: Int, left: Float, right: Float, pressedAt: Long) {
+    private fun play(kind: Int, left: Float, right: Float, pressedAt: Long, touched: Long) {
         if (wanted == null || SystemClock.uptimeMillis() - pressedAt > TOO_LATE_MS) return
-        if (state == State.RUNNING && send(kind, left, right)) return
-        worker.schedule({ play(kind, left, right, pressedAt) }, 20, TimeUnit.MILLISECONDS)
+        if (state == State.RUNNING && send(kind, left, right, touched)) return
+        worker.schedule({ play(kind, left, right, pressedAt, touched) }, 5, TimeUnit.MILLISECONDS)
     }
 
     /** Keys come from the touch and, when the sound was asleep, from the worker. Two at once would overwrite each other. */
-    private fun send(kind: Int, left: Float, right: Float) = synchronized(this) { press(kind, left, right) }
+    private fun send(kind: Int, left: Float, right: Float, touched: Long) =
+        synchronized(this) { press(kind, left, right, touched) }
 
     /** Nothing plays or waits while the keyboard is closed. */
     fun close() {
         worker.execute {
             wanted = null
             shut()
+            compareWays()
         }
+    }
+
+    /** How long sound takes to the speaker as a system, game and media sound, found out once while nothing plays. */
+    private var ways: String? = null
+
+    private fun compareWays() {
+        if (ways != null || presses < 20 || broken || quiet) return
+        ways = WAYS.map { (name, usage) ->
+            if (wanted != null) return // the keyboard is back, which comes first
+            val took = measure(usage)
+            name + if (took < 0) " unknown" else " ${took / 1000} ms"
+        }.joinToString()
+    }
+
+    /** What the sound really does on this phone, for "Copy report". */
+    fun summary(context: Context): String {
+        if (presses == 0) return "not played yet"
+        if (quiet) return "silent, headphones or a Bluetooth speaker are connected"
+        if (broken) return "this phone can't play them"
+        val device = try {
+            val id = device()
+            context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.id == id }?.type
+        } catch (e: Exception) { null }
+        val output = when (device) {
+            null -> "output unknown"
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "phone speaker"
+            in HEADPHONES -> "headphones or Bluetooth"
+            else -> "output type $device"
+        }
+        return "$output, ${facts()}${ways?.let { ". Ways: $it" } ?: ""}"
     }
 
     private fun run(attempt: Int = 0) {
@@ -167,6 +206,9 @@ object KeyClick {
         if (!broken && libraryLoaded) nativeClose()
     }
 
+    /** As in AAudio.h */
+    private val WAYS = mapOf("system" to 13, "game" to 14, "media" to 1)
+
     fun headphonesConnected(context: Context): Boolean = try {
         context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in HEADPHONES }
     } catch (e: Exception) {
@@ -184,5 +226,8 @@ object KeyClick {
     private external fun start(): Boolean
     private external fun pause()
     private external fun nativeClose()
-    private external fun press(kind: Int, left: Float, right: Float): Boolean
+    private external fun press(kind: Int, left: Float, right: Float, touchedMs: Long): Boolean
+    private external fun facts(): String
+    private external fun device(): Int
+    private external fun measure(usage: Int): Int
 }

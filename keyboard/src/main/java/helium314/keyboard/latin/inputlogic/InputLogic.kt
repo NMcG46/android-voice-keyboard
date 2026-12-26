@@ -59,7 +59,6 @@ import helium314.keyboard.latin.settings.SpacingAndPunctuations
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
 import helium314.keyboard.latin.utils.AsyncResultHolder
 import helium314.keyboard.latin.utils.FrameMeter
-import java.util.concurrent.atomic.AtomicBoolean
 import helium314.keyboard.latin.utils.DictionaryInfoUtils
 import helium314.keyboard.latin.utils.InputTypeUtils
 import helium314.keyboard.latin.utils.IntentUtils
@@ -148,6 +147,7 @@ class InputLogic(
         get() = mSuggestedWords
 
     fun startInput(combiningSpec: String?, settingsValues: SettingsValues) {
+        mStripLookup = null // it belongs to the box before
         mCapsLockFromRecapitalize = false
         mEnteredText = null
         mWordBeingCorrectedByCursor = null
@@ -197,6 +197,7 @@ class InputLogic(
     }
 
     fun finishInput() {
+        mStripLookup = null
         if (mWordComposer.isComposingWord()) {
             mConnection.finishComposingText()
             StatsUtils.onWordCommitUserTyped(mWordComposer.getTypedWord(), mWordComposer.isBatchMode())
@@ -2587,7 +2588,12 @@ class InputLogic(
         }
     }
 
-    fun performUpdateSuggestionStripSync(settingsValues: SettingsValues, inputStyle: Int) {
+    /**
+     * Looks for the words above the keys. While someone types nothing may hold up the next key, so the words are shown
+     * when they are found. With [wait] they are there when this returns, for a space that has to know the correction.
+     */
+    fun performUpdateSuggestionStripSync(settingsValues: SettingsValues, inputStyle: Int, wait: Boolean = true) {
+        mStripLookup = null
         if (CjkInputManager.getInstance(mLatinIME).isCjkSubtypeActive(mLatinIME.richImm.currentSubtype)) {
             return
         }
@@ -2616,52 +2622,69 @@ class InputLogic(
             }
         }
 
-        val holder = AsyncResultHolder<SuggestedWords>("Suggest")
-        val request = ++mStripRequest
-        val waitingSince = System.nanoTime()
-        val gaveUp = AtomicBoolean()
-        mInputLogicHandler.getSuggestedWords {
-            getSuggestedWords(
-                inputStyle, SuggestedWords.NOT_A_SEQUENCE_NUMBER
-            ) { suggestedWords ->
-                val typedWordString = mWordComposer.getTypedWord()
-                val typedWordInfo = SuggestedWordInfo(
-                    typedWordString, "", SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_TYPED,
-                    Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX,
-                    SuggestedWordInfo.NOT_A_CONFIDENCE
-                )
-                if (suggestedWords != null && (suggestedWords.size() > 1 || typedWordString.length <= 1)) {
-                    holder.set(suggestedWords)
-                } else {
-                    holder.set(retrieveOlderSuggestions(typedWordInfo, mSuggestedWords))
-                }
-                // a busy phone may need longer than the keyboard waits: show the words late instead of never
-                if (gaveUp.get()) mLatinIME.mHandler.post {
-                    if (request == mStripRequest && typedWordString == mWordComposer.getTypedWord()) {
-                        holder.get(null, 0)?.let { showInStrip(it, settingsValues) }
-                    }
-                }
+        val lookup = StripLookup(settingsValues, mWordComposer.getTypedWord())
+        mStripLookup = lookup
+        startLookup(inputStyle, settingsValues) { suggestedWords ->
+            val typedWordInfo = SuggestedWordInfo(
+                lookup.typedWord, "", SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_TYPED,
+                Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX,
+                SuggestedWordInfo.NOT_A_CONFIDENCE
+            )
+            if (suggestedWords != null && (suggestedWords.size() > 1 || lookup.typedWord.length <= 1)) {
+                lookup.result.set(suggestedWords)
+            } else {
+                lookup.result.set(retrieveOlderSuggestions(typedWordInfo, mSuggestedWords))
             }
+            mLatinIME.mHandler.post { finishLookup(lookup, 0) }
         }
-        var suggestedWords = holder.get(null, Constants.GET_SUGGESTED_WORDS_TIMEOUT.toLong())
-        if (suggestedWords == null) {
-            gaveUp.set(true)
-            suggestedWords = holder.get(null, 0) // they may have come in just before
-        }
-        FrameMeter.keyboard.waited(System.nanoTime() - waitingSince)
-        suggestedWords?.let { showInStrip(it, settingsValues) }
-        if (DebugFlags.DEBUG_ENABLED && suggestedWords != null) {
-            Log.i("SuggestTrace", "updateStrip: composing=${mWordComposer.isComposingWord()}"
-                + " typedLen=${mWordComposer.getTypedWord().length}"
-                + " suggestedSize=${suggestedWords.size()}"
-                + " punctuation=${suggestedWords.isPunctuationSuggestions}")
+        if (wait) finishLookup(lookup, Constants.GET_SUGGESTED_WORDS_TIMEOUT.toLong())
+        if (DebugFlags.DEBUG_ENABLED) {
             val runTimeMillis = System.currentTimeMillis() - startTimeMillis
             Log.d(TAG, "performUpdateSuggestionStripSync() : $runTimeMillis ms to finish")
         }
     }
 
-    /** Counts the requests for the strip, so that late words of an older one are dropped. Main thread. */
-    private var mStripRequest = 0
+    /** Everything the lookup needs from the text is read here, so that typing can go on while it runs. */
+    private fun startLookup(inputStyle: Int, settingsValues: SettingsValues, callback: Suggest.OnGetSuggestedWordsCallback) {
+        val keyboard = KeyboardSwitcher.getInstance().keyboard
+        if (keyboard == null || isInlineEmojiSearchAction()) {
+            mInputLogicHandler.getSuggestedWords {
+                getSuggestedWords(inputStyle, SuggestedWords.NOT_A_SEQUENCE_NUMBER, callback)
+            }
+            return
+        }
+        mWordComposer.adviseCapitalizedModeBeforeFetchingSuggestions(
+            getActualCapsMode(settingsValues, KeyboardSwitcher.getInstance().keyboardShiftMode)
+        )
+        val word = mWordComposer.copyForLookup()
+        val context = getNgramContextFromNthPreviousWordForSuggestion(
+            settingsValues.mSpacingAndPunctuations, if (word.isComposingWord()) 2 else 1
+        )
+        mInputLogicHandler.getSuggestedWords { lookUp(word, context, keyboard, inputStyle, SuggestedWords.NOT_A_SEQUENCE_NUMBER, callback) }
+    }
+
+    /** One search for the words above the keys. */
+    private class StripLookup(val settingsValues: SettingsValues, val typedWord: String) {
+        val result = AsyncResultHolder<SuggestedWords>("Suggest")
+    }
+
+    /** The search that is still to be shown, null when there is none. Main thread. */
+    private var mStripLookup: StripLookup? = null
+
+    /** Shows what [lookup] found, unless something newer came up. Waits up to [timeout] ms for it. */
+    private fun finishLookup(lookup: StripLookup, timeout: Long) {
+        if (lookup !== mStripLookup) return
+        if (lookup.typedWord != mWordComposer.getTypedWord()) {
+            mStripLookup = null
+            return
+        }
+        val waitingSince = System.nanoTime()
+        val suggestedWords = lookup.result.get(null, timeout)
+        if (timeout > 0) FrameMeter.keyboard.waited(System.nanoTime() - waitingSince)
+        if (suggestedWords == null) return // it shows itself when it is done
+        mStripLookup = null
+        showInStrip(suggestedWords, lookup.settingsValues)
+    }
 
     private fun showInStrip(suggestedWords: SuggestedWords, settingsValues: SettingsValues) {
         if (mSuggestionStripViewAccessor.isExternalSuggestionVisible && !mWordComposer.isComposingWord()) return
@@ -3140,7 +3163,7 @@ class InputLogic(
         if (handler.hasPendingUpdateSuggestions()) {
             handler.cancelUpdateSuggestionStrip()
             performUpdateSuggestionStripSync(settingsValues, SuggestedWords.INPUT_STYLE_TYPING)
-        }
+        } else mStripLookup?.let { finishLookup(it, Constants.GET_SUGGESTED_WORDS_TIMEOUT.toLong()) }
         val autoCorrectionOrNull = mWordComposer.getAutoCorrectionOrNull()
         val typedWord = mWordComposer.getTypedWord()
         val stringToCommit = autoCorrectionOrNull?.mWord ?: typedWord
@@ -3309,17 +3332,25 @@ class InputLogic(
         mWordComposer.adviseCapitalizedModeBeforeFetchingSuggestions(
             getActualCapsMode(settingsValues, KeyboardSwitcher.getInstance().keyboardShiftMode)
         )
+        val context = getNgramContextFromNthPreviousWordForSuggestion(
+            settingsValues.mSpacingAndPunctuations, if (mWordComposer.isComposingWord()) 2 else 1
+        )
+        lookUp(mWordComposer, context, keyboard, inputStyle, sequenceNumber, callback)
+    }
+
+    private fun lookUp(
+        word: WordComposer,
+        context: NgramContext,
+        keyboard: Keyboard,
+        inputStyle: Int,
+        sequenceNumber: Int,
+        callback: Suggest.OnGetSuggestedWordsCallback
+    ) {
+        val settingsValues = Settings.getValues()
         try {
             val suggestedWords = mSuggest.getSuggestedWords(
-                mWordComposer,
-                getNgramContextFromNthPreviousWordForSuggestion(
-                    settingsValues.mSpacingAndPunctuations,
-                    if (mWordComposer.isComposingWord()) 2 else 1
-                ),
-                keyboard,
-                settingsValues.mSettingsValuesForSuggestion,
-                settingsValues.mAutoCorrectEnabled,
-                inputStyle, sequenceNumber
+                word, context, keyboard, settingsValues.mSettingsValuesForSuggestion,
+                settingsValues.mAutoCorrectEnabled, inputStyle, sequenceNumber
             )
             callback.onGetSuggestedWords(suggestedWords)
         } catch (e: Exception) {

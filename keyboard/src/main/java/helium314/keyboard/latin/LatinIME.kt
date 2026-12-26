@@ -2486,7 +2486,7 @@ class LatinIME : InputMethodService(),
             when (msg.what) {
                 MSG_UPDATE_SUGGESTION_STRIP -> {
                     cancelUpdateSuggestionStrip()
-                    latinIme.inputLogic.performUpdateSuggestionStripSync(latinIme.settings.current, msg.arg1)
+                    latinIme.inputLogic.performUpdateSuggestionStripSync(latinIme.settings.current, msg.arg1, wait = false)
                 }
                 MSG_UPDATE_SHIFT_STATE -> latinIme.keyboardSwitcher.requestUpdatingShiftState(latinIme.currentAutoCapsState, latinIme.currentRecapitalizeState)
                 MSG_SHOW_GESTURE_PREVIEW_AND_SET_SUGGESTIONS -> {

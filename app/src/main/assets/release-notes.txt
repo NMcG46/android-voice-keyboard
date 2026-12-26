@@ -1,3 +1,8 @@
+1.30
+- Key sounds come much closer to your touch. Looking up suggested words no longer holds up your keys, the sound stays awake while the keyboard is open, and it asks your phone for its fastest way to the speaker.
+- "Copy report" now shows how long your phone really takes from touch to sound. You'll find it under "Not working?".
+- "Bring back" no longer offers a message you already sent.
+
 1.29
 Size: 22.8 MB
 - Your tools are always one tap away. GIFs, clipboard, text editing, undo and settings now sit in the row above the keys whenever you're not typing. While you type, suggested words take over, and the arrow on the left brings the tools back.

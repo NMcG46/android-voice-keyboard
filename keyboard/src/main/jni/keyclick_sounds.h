@@ -14,7 +14,7 @@
 namespace keyclick {
 
 enum Kind { LETTER, SPACE, DELETE, ENTER, KINDS };
-constexpr int RATE = 48000; // of all sounds, Android converts it where a phone wants another one
+constexpr int RATE = 48000; // of all sounds, see fit() for a phone that wants another one
 constexpr int MAX_LENGTH = RATE / 4;
 
 struct Sound {
@@ -98,6 +98,21 @@ inline void make(const Style &style, int kind, Sound &out) {
 inline void render(int style, int kind, Sound &out) {
     if (style < RECORDING_COUNT) play(RECORDINGS[std::max(style, 0)], pitchOf(kind), out);
     else make(STYLES[std::min(style - RECORDING_COUNT, STYLE_COUNT - 1)], kind, out);
+}
+
+/** For a phone that plays at another rate than ours. Letting Android convert it would take the slow way to the speaker. */
+inline void fit(Sound &sound, int rate) {
+    if (rate == RATE || rate < 8000) return;
+    static Sound from; // too big for the stack, and only one thread opens the sound
+    from = sound;
+    const float step = static_cast<float>(RATE) / rate;
+    sound.length = std::min(MAX_LENGTH, static_cast<int>((from.length - 1) / step));
+    for (int i = 0; i < sound.length; i++) {
+        const float at = i * step;
+        const int before = std::min(static_cast<int>(at), from.length - 2);
+        const float part = at - before;
+        sound.samples[i] = static_cast<int16_t>(from.samples[before] * (1 - part) + from.samples[before + 1] * part);
+    }
 }
 
 } // namespace keyclick

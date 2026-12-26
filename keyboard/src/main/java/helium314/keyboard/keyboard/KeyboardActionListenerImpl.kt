@@ -68,11 +68,11 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     private var cursorMoveStepCount = 0
 
     override fun onPressKey(primaryCode: Int, repeatCount: Int, isSinglePointer: Boolean, hapticEvent: HapticEvent) {
+        // first of all: the key should be heard and felt with the touch
+        latinIME.hapticAndAudioFeedback(primaryCode, repeatCount, hapticEvent)
         metaOnPressKey(primaryCode)
         if (primaryCode == KeyCode.SHIFT) inputLogic.onShiftKeyPressed()
         keyboardSwitcher.onPressKey(primaryCode, isSinglePointer, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
-        // we need to use LatinIME for handling of key-down audio and haptics
-        latinIME.hapticAndAudioFeedback(primaryCode, repeatCount, hapticEvent)
     }
 
     override fun onLongPressKey(primaryCode: Int) {

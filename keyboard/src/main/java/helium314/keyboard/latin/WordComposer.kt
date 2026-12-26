@@ -73,6 +73,23 @@ class WordComposer {
         return ComposedData(getInputPointers(), isBatchMode(), mTypedWordCache.toString())
     }
 
+    /** The word as it is now, for looking up suggestions on another thread while typing goes on here. */
+    fun copyForLookup(): WordComposer {
+        val copy = WordComposer()
+        copy.mInputPointers.copy(mInputPointers)
+        copy.mAutoCorrection = mAutoCorrection
+        copy.mIsResumed = mIsResumed
+        copy.mIsBatchMode = mIsBatchMode
+        copy.mRejectedBatchModeSuggestion = mRejectedBatchModeSuggestion
+        copy.mTypedWordCache = mTypedWordCache.toString()
+        copy.mCodePointArrayCache = mCodePointArrayCache
+        copy.mCapitalizedMode = mCapitalizedMode
+        copy.mCodePointSize = mCodePointSize
+        copy.mCursorPositionWithinWord = mCursorPositionWithinWord
+        copy.mIsOnlyFirstCharCapitalized = mIsOnlyFirstCharCapitalized
+        return copy
+    }
+
     /**
      * Restart the combiners, possibly with a new spec.
      *
