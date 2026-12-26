@@ -223,7 +223,7 @@ fun TextExpanderScreen(onClickBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // 1. Behavior & Options
-                    PreferenceCategory(stringResource(R.string.text_expander_options_category))
+                    PreferenceCategory(stringResource(R.string.text_expander_options_category), side = 12.dp)
                     Card(Modifier.fillMaxWidth()) {
                         SwitchPreference(
                             name = stringResource(R.string.text_expander_enable_title),
@@ -275,7 +275,7 @@ fun TextExpanderScreen(onClickBack: () -> Unit) {
                     }
 
                     // 2. Tools & Documentation
-                    PreferenceCategory(stringResource(R.string.text_expander_tools_category))
+                    PreferenceCategory(stringResource(R.string.text_expander_tools_category), side = 12.dp)
                     Card(Modifier.fillMaxWidth()) {
                         Preference(
                             name = stringResource(R.string.text_expander_all_as_text),
@@ -292,7 +292,7 @@ fun TextExpanderScreen(onClickBack: () -> Unit) {
                     }
 
                     // 3. Shortcuts List
-                    PreferenceCategory("${stringResource(R.string.text_expander_custom_shortcuts_title)} (${shortcutsMap.size})")
+                    PreferenceCategory("${stringResource(R.string.text_expander_custom_shortcuts_title)} (${shortcutsMap.size})", side = 12.dp)
                     if (shortcutsMap.size > 1) {
                         // same as in the personal dictionary
                         Row(

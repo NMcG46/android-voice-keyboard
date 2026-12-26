@@ -34,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
 import helium314.keyboard.settings.IconOrImage
@@ -47,11 +48,12 @@ import helium314.keyboard.settings.previewDark
 fun PreferenceCategory(
     title: String,
     modifier: Modifier = Modifier,
+    side: Dp = 28.dp, // a little further in than the card below
 ) {
     Column {
         Text(
             text = title,
-            modifier = modifier.padding(top = 12.dp, start = 12.dp, end = 12.dp, bottom = 2.dp),
+            modifier = modifier.padding(top = 12.dp, start = side, end = side, bottom = 6.dp),
             color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.titleSmall
         )

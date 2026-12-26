@@ -217,7 +217,7 @@ fun ColorsScreen(
                     .padding(start = 16.dp, end = 16.dp, bottom = if (row.last) 8.dp else 0.dp)
                     .then(if (colorSetting == null) Modifier else Modifier.cardPiece(row.first, row.last))
             ) {
-                if (colorSetting == null) PreferenceCategory(row.header ?: "")
+                if (colorSetting == null) PreferenceCategory(row.header ?: "", side = 12.dp)
                 else Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier

@@ -162,7 +162,7 @@ fun SearchSettingsScreen(
                                     .then(if (row.key == null) Modifier else Modifier.cardPiece(row.first, row.last))
                             ) {
                                 if (row.key == null) {
-                                    PreferenceCategory(stringResource(row.titleRes!!))
+                                    PreferenceCategory(stringResource(row.titleRes!!), side = 12.dp)
                                 } else {
                                     val key = row.key
                                     val highlight by animateColorAsState(

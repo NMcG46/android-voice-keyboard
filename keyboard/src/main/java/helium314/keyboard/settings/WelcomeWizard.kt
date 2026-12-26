@@ -98,7 +98,7 @@ fun WelcomeWizard(
         }
     }
     val useWideLayout = isWideScreen()
-    val appName = stringResource(ctx.applicationInfo.labelRes)
+    val appName = stringResource(R.string.english_ime_name) // the name in the phone's list
     
     @Composable fun bigText() {
         Text(
