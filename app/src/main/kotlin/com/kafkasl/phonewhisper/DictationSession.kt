@@ -49,7 +49,6 @@ class DictationSession internal constructor(
         fun onListening() {}
         /**
          * What has been heard so far. Comes once more after onWorking with a first tidy-up, to show until onFinal.
-         * Never called while listening in on-phone mode.
          */
         fun onPartial(text: String) {}
         /** Loudness from 0 to 1, from a background thread. The bars use [meter] instead. */
@@ -78,7 +77,7 @@ class DictationSession internal constructor(
     private val main = Handler(Looper.getMainLooper())
     private val preset = ShortcutStore.defaultPreset(prefs)
     /** True when this dictation stays on the phone, by choice or because Google can't be used. */
-    private var onPhone = prefs.getBoolean(AppPrefs.KEY_USE_LOCAL, false) || PhoneBackup.shouldUseNow(app)
+    private var onPhone = AppPrefs.isOnPhone(prefs) || PhoneBackup.shouldUseNow(app)
     private val elevenLabs = AppPrefs.isElevenLabs(prefs)
     private val key = AppPrefs.activeSttApiKey(prefs)
 
@@ -113,22 +112,16 @@ class DictationSession internal constructor(
         if (!SelfCheck.micAllowed(app)) {
             return refuse(Problem.Explained("The microphone isn't allowed yet", Problem.Fix.MICROPHONE, "Mic is off"))
         }
-        if (!onPhone && key.isBlank()) {
-            return refuse(Problem.Explained("Your speech key isn't saved yet", Problem.Fix.KEY, "No key yet"))
-        }
+        if (onPhone) PhoneBackup.keepReady(app)
+        if (onPhone && !PhoneBackup.canStart(app)) return refuse(PhoneBackup.NOT_YET)
         // Before the microphone, which takes a while to open. The tap is answered at once.
         tone = StartTone.play(app)
         val mic = openMic() ?: return refuse(Problem.Explained("The microphone wouldn't open. Another app may be using it.", short = "Mic is busy"))
         state = State.RECORDING
         capturing = true
         Diag.log(app, "session start")
-        if (!onPhone) {
-            live = connect()
-            if (preset.postProcess) PostProcessor.warmUp(AppPrefs.cleanupBaseUrl(prefs))
-        } else {
-            // Loads while the person talks, so nothing has to stay in memory between dictations.
-            thread(name = "dictation-model") { PhoneBackup.load(app) }
-        }
+        live = connect()
+        if (!onPhone && preset.postProcess) PostProcessor.warmUp(AppPrefs.cleanupBaseUrl(prefs))
         main.postDelayed(timeLimit, DictationPrefs.maxSeconds(prefs) * 1000L)
         thread(name = "dictation-capture") { capture(mic) }
         return true
@@ -212,7 +205,7 @@ class DictationSession internal constructor(
         }
     }
 
-    private fun connect(): LiveStreamSession {
+    private fun connect(): LiveStreamSession? {
         val events = object : StreamListener {
             override fun onReady() = timings.mark(Timings.Step.READY)
 
@@ -236,13 +229,15 @@ class DictationSession internal constructor(
                 liveFailed = true
                 beforeDrop = heard
                 val hopeless = Problem.explain(message).fix == Problem.Fix.KEY || Problem.isLimit(message)
-                if (state == State.RECORDING && !hopeless && reconnects++ < 4) {
+                if (state == State.RECORDING && !hopeless && !onPhone && reconnects++ < 4) {
                     main.postDelayed({ if (state == State.RECORDING && live == null) live = connect() }, 400L * reconnects)
                 }
-                if (state == State.WORKING && captureEnded) { if (heard.isNotBlank()) clean(heard, sure = false) else sendRecording() }
+                if (state == State.WORKING && captureEnded) { if (onPhone) transcribeOnPhone() else if (heard.isNotBlank()) clean(heard, sure = false) else sendRecording() }
             }
         }
-        return if (elevenLabs) {
+        return if (onPhone) {
+            PhoneBackup.listen(app, preset.toBcp47(), events)
+        } else if (elevenLabs) {
             ElevenLabsLiveClient.startStream(key, AppPrefs.elevenLabsStreamModel(prefs), preset.languageCode, events)
         } else {
             GeminiLiveClient.startStream(key, AppPrefs.streamingModel(prefs), preset.toBcp47(), events,
@@ -258,8 +253,7 @@ class DictationSession internal constructor(
             size == 0 -> { heard = ""; nothing() }
             peak != 0 && voice.voicedMs < VoiceFocus.MIN_SPEECH_MS && Heard.wordsOf(heard).size <= 3 -> { heard = ""; nothing() }
             peak == 0 -> fail(Problem.Explained("Your phone sent only silence. Another app may be using the microphone.", short = "Mic is busy"), canRetry = false)
-            onPhone -> transcribeOnPhone()
-            live == null -> if (heard.isNotBlank()) clean(heard, sure = false) else sendRecording()
+            live == null -> if (onPhone) transcribeOnPhone() else if (heard.isNotBlank()) clean(heard, sure = false) else sendRecording()
             else -> live?.finish()
         }
     }
@@ -268,7 +262,7 @@ class DictationSession internal constructor(
         val complete = (live as? GeminiLiveClient.LiveSession)?.isComplete ?: true
         live = null
         val text = liveText.orEmpty()
-        if (text.isEmpty()) sendRecording() else clean(text, sure = complete && !liveFailed && !Repair.looksShort(text, voice.voicedMs))
+        if (text.isEmpty()) { if (onPhone) transcribeOnPhone() else sendRecording() } else clean(text, sure = complete && !liveFailed && !Repair.looksShort(text, voice.voicedMs))
     }
 
     /** Sends the whole recording at once. Used when the live connection dropped or heard nothing. */
@@ -309,15 +303,22 @@ class DictationSession internal constructor(
     }
 
     private fun transcribeOnPhone() {
+        if (!PhoneBackup.isReady(app)) {
+            // Android's own recognition got some of it. The rest follows once the speech model is there.
+            if (heard.isNotBlank()) return clean(heard, sure = false)
+            fail(PhoneBackup.NOT_YET.copy(text = "Your words are saved. They appear when the speech download is done."), canRetry = true)
+            return tryAgainLater()
+        }
         thread(name = "dictation-on-phone") {
             val text = try {
-                PhoneBackup.load(app)?.transcribe(floats(recording()))
-            } catch (e: Exception) {
+                PhoneBackup.transcribe(app, floats(recording()))
+            } catch (e: Throwable) { // also a phone that runs out of memory
                 Diag.log(app, "session on-phone error: ${e.javaClass.simpleName}")
                 null
             }
             onMain {
                 when {
+                    text == null && heard.isNotBlank() -> clean(heard)
                     text == null -> fail(Problem.Explained("The on-phone speech model isn't ready. Download it in Hold to Talk.", short = "Not ready"), canRetry = true)
                     text.isBlank() -> nothing()
                     else -> clean(text.trim())
@@ -329,14 +330,14 @@ class DictationSession internal constructor(
     private fun clean(result: String, sure: Boolean = true) {
         val raw = Heard.whole(result, heard)
         if (!sure) {
-            finish(Cleanup.offline(raw, DictationPrefs.words(prefs)), raw)
+            finish(quick(raw), raw)
             fillIn(raw)
             return
         }
         timings.mark(Timings.Step.WORDS)
         if (!preset.postProcess) return finish(raw, raw)
         val words = DictationPrefs.words(prefs)
-        val offline = Cleanup.offline(raw, words)
+        val offline = quick(raw)
         val cleanupKey = AppPrefs.effectiveCleanupApiKey(prefs)
         val style = DictationPrefs.style(prefs)
         val hints = ScreenContext(textBeforeCursor = textBefore.takeLast(500), recentDictations = RecentWords.of(appPackage))
@@ -372,6 +373,8 @@ class DictationSession internal constructor(
             }
         }
     }
+
+    private fun quick(raw: String) = Cleanup.offline(raw, DictationPrefs.words(prefs), punctuate = onPhone)
 
     private fun finish(text: String, raw: String) {
         state = State.OVER
@@ -421,8 +424,7 @@ class DictationSession internal constructor(
     private fun fillIn(raw: String) {
         val wav = wav(recording())
         repair = Repair(app, preset, raw, { wav }) { whole ->
-            val words = DictationPrefs.words(prefs)
-            val quick = Cleanup.offline(whole, words)
+            val quick = quick(whole)
             save(whole, quick, RecordingStore.STATUS_COMPLETED)
             listener.onBetter(quick)
         }.also { it.start() }

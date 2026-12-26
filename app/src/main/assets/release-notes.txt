@@ -1,9 +1,19 @@
 1.27
 - Resize the keyboard by dragging its top edge. The keys follow your finger, and there are no percentages to think about. Tap Reset if you want the usual size back.
-- The letter that popped up above each key is off now, so typing feels quicker. Want it back? Turn on "Popup on keypress" in the keyboard's settings. Holding a key for accents and symbols works as before.
+- Pressing a key is lighter work now. The keyboard used to redraw every key on each touch. Now it redraws only what changed.
+- The letter that popped up above each key is off now, for a calmer feel. Want it back? Turn on "Popup on keypress" in the keyboard's settings. Holding a key for accents and symbols works as before.
 - The sliders under "Make it yours" lost their numbers too. Your keyboard shows you the result while you slide.
 - "Copy report" now says how fast and how smoothly the keyboard really runs on your phone.
 - Moving the bubble no longer plays the whole mic sound.
+
+1.26
+Size: 22.3 MB
+- Works right away, no key needed. Your phone can now turn your voice into text by itself, even without internet, and your voice never leaves it.
+- That takes one free download of 104 MB. It starts by itself on Wi-Fi and runs while you set up. On mobile data, the app asks first. If you talk before it's done, your words are kept and written once it finishes.
+- Words now show up live as you talk on the phone's own speech too, and it gets more of them right than before.
+- Better tidying without Google: it follows changes of mind like "Tuesday, no wait, Thursday", drops words said twice, and adds missing full stops and question marks.
+- A free Google key is now an extra you can add later. It's under "Google key", with easy steps, and still does best with messy sentences and other languages.
+- Already have a key? Nothing changes for you, except that your offline backup gets better.
 
 1.25
 Size: 22.3 MB

@@ -22,6 +22,7 @@ import kotlin.math.abs
 
 /** Turns raw service errors into a sentence that says what to do. */
 object Problem {
+    internal const val SPEECH_NOT_READY = "on-phone model missing"
     enum class Fix { NONE, KEY, MICROPHONE, BACKUP }
     /** [short] is a few words, for a hint while talking. */
     data class Explained(val text: String, val fix: Fix = Fix.NONE, val short: String = "Not sent")
@@ -41,6 +42,7 @@ object Problem {
         val m = raw.orEmpty().lowercase()
         fun has(vararg parts: String) = parts.any { it in m }
         return when {
+            raw == SPEECH_NOT_READY -> Explained("Your words are saved. They appear when the speech download is done.", Fix.BACKUP, "Words are saved")
             has("no speech heard") -> Explained("I didn't hear any words. Try again a little closer.")
             has("leaked") ->
                 Explained("Google blocked your key because it was exposed. Make a new one and paste it in.", Fix.KEY)
@@ -115,7 +117,7 @@ object Diag {
         appendLine("Bubble on: ${yes(WhisperAccessibilityService.instance != null)}")
         appendLine("Google key saved: ${yes(AppPrefs.geminiApiKey(prefs).isNotBlank())}")
         appendLine("Setup finished: ${yes(SetupActivity.isDone(ctx))}")
-        appendLine("On-phone mode: ${yes(prefs.getBoolean(AppPrefs.KEY_USE_LOCAL, false))}")
+        appendLine("On-phone mode: ${yes(AppPrefs.isOnPhone(prefs))}, speech model: ${yes(PhoneBackup.isReady(ctx))}")
         if (!AppPrefs.isElevenLabs(prefs)) appendLine("Speech model: ${AppPrefs.streamingModel(prefs)}")
         for (c in checks) appendLine("${if (c.ok) "OK" else "PROBLEM"}: ${c.text}${c.detail?.let { " [${redact(it)}]" } ?: ""}")
         appendLine("Keyboard: screen at ${FrameMeter.screen.ifEmpty { "?" }}, ${FrameMeter.keyboard.summary()}")
@@ -157,11 +159,10 @@ object SelfCheck {
         lines += checkMic(ctx)
         val key = AppPrefs.geminiApiKey(prefs)
         when {
-            prefs.getBoolean(AppPrefs.KEY_USE_LOCAL, false) -> lines +=
+            AppPrefs.isOnPhone(prefs) -> lines +=
                 if (LocalTranscriber.availableModels(ctx).isNotEmpty()) Line(true, "On-phone speech model is installed")
-                else Line(false, "On-phone mode is on, but no speech model is downloaded.")
+                else Line(false, if (PhoneBackup.downloading) "The speech download isn't done yet. ${PhoneBackup.status}" else "The speech download is missing. Tap the status at the top of the app to get it.")
             AppPrefs.isElevenLabs(prefs) -> lines += Line(true, "Using ElevenLabs (not checked)")
-            key.isBlank() -> lines += Line(false, "Your Google key isn't saved. Open the setup guide to add it.")
             else -> {
                 val problem = checkLive(key, AppPrefs.streamingModel(prefs))
                 lines += if (problem == null) Line(true, "Google's speech service is ready")

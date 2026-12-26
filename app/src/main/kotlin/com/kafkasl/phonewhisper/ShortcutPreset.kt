@@ -58,6 +58,9 @@ object AppPrefs {
         prefs.getString(KEY_ELEVENLABS_RETRY_MODEL, DEFAULT_ELEVENLABS_RETRY_MODEL)?.trim()
             ?.takeIf { it.isNotEmpty() } ?: DEFAULT_ELEVENLABS_RETRY_MODEL
 
+    /** Speech stays on the phone by choice, or because there is no key for an online service. That is how the app starts out. */
+    fun isOnPhone(prefs: SharedPreferences) = prefs.getBoolean(KEY_USE_LOCAL, false) || activeSttApiKey(prefs).isBlank()
+
     fun activeSttApiKey(prefs: SharedPreferences): String =
         if (isElevenLabs(prefs)) elevenLabsApiKey(prefs) else geminiApiKey(prefs)
 

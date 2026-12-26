@@ -32,6 +32,7 @@ import java.io.File
 @Config(sdk = [34], qualifiers = "w360dp-h780dp-xxhdpi")
 class ScreensTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
+    init { PhoneBackup.isFree = { false }; org.robolectric.shadows.ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(false) }
     init { Updater.updateUrl = "http://127.0.0.1:1/none"; Updater.freshUrl = null }
     private fun prefs() = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -405,6 +406,52 @@ class ScreensTest {
             assertTrue(texts(a.window.decorView).any { it.hint?.toString() == "Tap here first" })
             shoot(a.window.decorView, "7-try-ready")
         } finally {
+            WhisperAccessibilityService.instance = null
+        }
+    }
+
+    @Test fun `setup and the app work without a key and still recommend one`() {
+        shadowOf(ctx as android.app.Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        shadowOf(ctx.packageManager).setCanRequestPackageInstalls(true)
+        WhisperAccessibilityService.instance = Robolectric.buildService(WhisperAccessibilityService::class.java).get()
+        fun shows(a: android.app.Activity, text: String) = texts(a.window.decorView).any { text in it.text }
+        try {
+            val welcome = setup(SetupActivity.Step.WELCOME)
+            assertTrue(shows(welcome, "${PhoneBackup.MODEL.sizeMb} MB"))
+            shoot(welcome.window.decorView, "40-welcome-mobile-data")
+            // Walking through setup never comes to a key.
+            welcome.tap("Start setup"); idle()
+            var steps = 0
+            while (!shows(welcome, "Try it") && steps++ < 6) { welcome.tap("Keep my own keyboard"); idle() }
+            assertTrue(shows(welcome, "Step 5 of 5"))
+            assertTrue(shows(welcome, "One thing left"))
+            FakePhoneSpeech.downloading(true)
+            val waiting = setup(SetupActivity.Step.TRY)
+            assertTrue(shows(waiting, "Almost there"))
+            shoot(waiting.window.decorView, "41-try-downloading")
+            prefs().edit().putBoolean(SetupActivity.KEY_DONE, true).commit()
+            assertEquals("Getting ready to listen", Health.now(ctx).title)
+            FakePhoneSpeech.downloading(false)
+            assertEquals(Health.Fix.MODEL, Health.now(ctx).fix)
+            FakePhoneSpeech.install(ctx)
+            assertTrue(Health.now(ctx).good != false)
+            val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); idle()
+            shoot(a.window.decorView, "42-home-no-key")
+            assertTrue(shows(a, "Recommended"))
+            a.tap("Google key")
+            val opened = shadowOf(a).nextStartedActivity
+            assertEquals("KEY", opened.getStringExtra(SetupActivity.EXTRA_STEP))
+            a.tap("Speech"); idle()
+            assertTrue(a.shows("Google key"))
+            shootWhole(a, "43-speech-no-key")
+            val key = setup(SetupActivity.Step.KEY)
+            assertTrue(shows(key, "Recommended, not required"))
+            shootWhole(key, "44-key")
+            key.tap("Not now")
+            assertTrue(key.isFinishing)
+        } finally {
+            FakePhoneSpeech.downloading(false)
+            FakePhoneSpeech.remove(ctx)
             WhisperAccessibilityService.instance = null
         }
     }

@@ -136,6 +136,7 @@ class MainActivity : AppCompatActivity() {
         Updater.onChange = { runOnUiThread(::refresh) }
         PhoneBackup.onChange = { runOnUiThread(::refresh) }
         Updater.onScreenShown(this)
+        PhoneBackup.keepReady(this)
         Health.check(this) { refresh() }
         refresh()
         if (intent.getBooleanExtra(PhoneBackup.EXTRA_OFFER, false)) {
@@ -361,7 +362,10 @@ class MainActivity : AppCompatActivity() {
             tile(Icon.BOOK, "Your words", { count(DictationPrefs.words(prefs()).size, "word", "Add names") }) { show(Page.WORDS) },
             tile(Icon.CHAT, "Messages", { ShortcutStore.defaultPreset(prefs()).languageDisplayName() }) { show(Page.MESSAGES) },
             tile(Icon.CLOCK, "Recent", { count(RecordingStore.listClips(this).size, "message", "None yet") }) { show(Page.RECENT) },
-            tile(Icon.PHONE, "Backup", ::backupShort) { offerBackup() },
+            // Until there is a key, speech on the phone is no backup but the main thing.
+            if (AppPrefs.isOnPhone(prefs()) && AppPrefs.geminiApiKey(prefs()).isBlank())
+                tile(Icon.KEY, "Google key", { "Recommended" }) { openSetup(SetupActivity.Step.KEY, only = true) }
+            else tile(Icon.PHONE, "Backup", ::backupShort) { offerBackup() },
             tile(Icon.TEXT, "Speech", ::speechShort) { show(Page.SPEECH) },
             tile(Icon.MOON, "Theme", { when (Look.mode(this)) { Look.Mode.AUTO -> "Automatic"; else -> Look.mode(this).label } }) { show(Page.LOOK) },
             tile(Icon.HELP, "Help", { "Check and fix" }) { show(Page.HELP) },
@@ -378,7 +382,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun speechShort() = when {
-        prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false) -> "On this phone"
+        AppPrefs.isOnPhone(prefs()) -> "On this phone"
         AppPrefs.isElevenLabs(prefs()) -> "ElevenLabs"
         else -> "Google Gemini"
     }
@@ -394,7 +398,7 @@ class MainActivity : AppCompatActivity() {
     private fun tile(icon: Icon, title: String, text: () -> String, onClick: () -> Unit) =
         live(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(parts.dp(13), 0, parts.dp(14), 0)
+            setPadding(parts.dp(13), 0, parts.dp(5), 0)
             parts.pressable(this, 32f, Look.CARD, onClick)
             addView(Look.tile(context, icon).apply { background = Look.box(context, Look.TINT, 19f) },
                 LinearLayout.LayoutParams(parts.dp(38), parts.dp(38)).apply { marginEnd = parts.dp(10) })
@@ -436,7 +440,7 @@ class MainActivity : AppCompatActivity() {
         Health.Fix.MICROPHONE -> openSetup(SetupActivity.Step.MICROPHONE)
         Health.Fix.BUBBLE -> openSetup(SetupActivity.Step.BUBBLE)
         Health.Fix.KEY -> if (AppPrefs.isElevenLabs(prefs())) show(Page.SPEECH) else openSetup(SetupActivity.Step.KEY)
-        Health.Fix.MODEL -> show(Page.SPEECH)
+        Health.Fix.MODEL -> { PhoneBackup.download(this); refresh() }
         Health.Fix.UPDATE -> Updater.installNow(this)
         Health.Fix.CHECK, Health.Fix.NONE -> {
             Health.check(this, again = true) { refresh() }
@@ -453,16 +457,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun offerBackup() {
-        val sheet = Sheet(this, "On-phone backup")
+        val onPhone = AppPrefs.isOnPhone(prefs())
+        val sheet = Sheet(this, if (onPhone) "Speech on your phone" else "On-phone backup")
         if (PhoneBackup.isReady(this)) {
-            sheet.text("Ready. Your phone writes your words itself when Google's free limit runs out or you're offline.").button("Done")
+            sheet.text(if (onPhone) "Ready. Your phone writes your words itself, with or without internet." else "Ready. Your phone writes your words itself when Google's free limit runs out or you're offline.").button("Done")
         } else if (PhoneBackup.downloading) {
             sheet.text("${PhoneBackup.status}\n\nKeep the app open until it's done.").button("OK")
         } else {
             if (PhoneBackup.status.isNotEmpty()) sheet.view(parts.note(PhoneBackup.status))
-            sheet.text("When Google's free limit runs out or you're offline, your phone can write your words itself. " +
-                "They appear when you finish instead of live, and cleanup is simpler.\n\n" +
-                "It's a free, one-time ${PhoneBackup.MODEL.sizeMb} MB download for English, so Wi-Fi is best. Keep the app open until it's done.")
+            sheet.text((if (onPhone) "Your phone turns your voice into text by itself, with or without internet. Your voice never leaves it.\n\n" else "When Google's free limit runs out or you're offline, your phone can write your words itself. " +
+                "Cleanup is a little simpler.\n\n") +
+                "It's a free, one-time ${PhoneBackup.MODEL.sizeMb} MB download for English, so Wi-Fi is best.")
                 .button("Not now", Kind.SOFT).button("Download") { PhoneBackup.download(this) }
         }
         sheet.show()
@@ -634,7 +639,7 @@ class MainActivity : AppCompatActivity() {
         ))
         column.add(parts.label("Still stuck?"))
         column.add(parts.card(
-            row(Icon.HELP, "Test everything", { "Tries the mic and Google for real, and makes a report" }) { runSelfCheck() },
+            row(Icon.HELP, "Test everything", { "Tries the mic and speech for real, and makes a report" }) { runSelfCheck() },
             row(Icon.GUIDE, "Setup guide", { "Each step again, with buttons to the right screens" }) { openSetup(SetupActivity.Step.WELCOME) },
             row(Icon.PLAY, "Practice", { "Try it in a test box" }) { openSetup(SetupActivity.Step.TRY, only = true) },
             row(Icon.BUG, "Report a bug", { "Say what went wrong and send it" }) { show(Page.BUG) },
@@ -812,17 +817,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun speech(column: LinearLayout) {
-        val local = prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)
+        val local = AppPrefs.isOnPhone(prefs())
         val eleven = AppPrefs.isElevenLabs(prefs())
         column.add(parts.text("What turns your voice into words. It works as it is, so you can leave this alone.", 14f).apply { setPadding(parts.dp(12), 0, parts.dp(12), 0) }, 10)
         column.add(parts.label("Speech to text"))
-        val speech = mutableListOf<View>(parts.switchRow(Icon.MIC, "Use an online service", "On: your words show live. Off: speech stays on this phone.", !local) { on ->
+        val speech = mutableListOf<View>(parts.switchRow(Icon.MIC, "Use an online service", if (local) "Off. Your phone writes your words, and your voice stays on it." else "On. Turn it off to keep your voice on this phone.", !local) { on ->
+            // There is nothing to switch to without a key, so that comes first.
+            if (on && AppPrefs.activeSttApiKey(prefs()).isBlank()) { openSetup(SetupActivity.Step.KEY, only = true); redraw(); return@switchRow }
             prefs().edit().putBoolean(AppPrefs.KEY_USE_LOCAL, !on).apply()
             if (!on) WhisperAccessibilityService.instance?.reloadModel()
             fadeTo(::redraw)
         })
         if (local) {
             pickInstalledModel()
+            if (AppPrefs.geminiApiKey(prefs()).isBlank()) speech.add(0, row(Icon.KEY, "Google key", { "Recommended and free. Gets more words right, tidies better, and knows more languages. Tap for the steps." }) {
+                openSetup(SetupActivity.Step.KEY, only = true)
+            })
             for (m in MODEL_CATALOG) speech += modelRow(m)
         } else {
             speech += row(Icon.MORE, "Service", { if (AppPrefs.isElevenLabs(prefs())) "ElevenLabs" else "Google Gemini" }) {
@@ -853,6 +863,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         column.add(parts.card(*speech.toTypedArray()))
+        // These only say how Google tidies up, so they wait for a key.
+        if (AppPrefs.effectiveCleanupApiKey(prefs()).isBlank()) return
         column.add(parts.label("Cleanup"))
         column.add(parts.card(
             row(Icon.PEN, "Model", { AppPrefs.cleanupModel(prefs()) }) {
@@ -916,8 +928,9 @@ class MainActivity : AppCompatActivity() {
     private fun retryClipFromActivity(clip: SavedClip) {
         val useElevenLabs = AppPrefs.isElevenLabs(prefs())
         val apiKey = AppPrefs.activeSttApiKey(prefs())
-        if (apiKey.isBlank()) {
-            say("Your speech key is missing")
+        val onPhone = AppPrefs.isOnPhone(prefs())
+        if (onPhone && !PhoneBackup.isReady(this)) {
+            say("The speech download isn't done yet")
             return
         }
         val wavFile = File(clip.wavPath)
@@ -939,7 +952,7 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread { say("That didn't work. ${Problem.explain(res.error.orEmpty()).text}") }
                 } else {
                     val cleanupKey = AppPrefs.effectiveCleanupApiKey(prefs())
-                    if (preset.postProcess && cleanupKey.isNotBlank()) {
+                    if (preset.postProcess && cleanupKey.isNotBlank() && !onPhone) {
                         PostProcessor.process(
                             rawText = raw,
                             prompt = Cleanup.prompt(AppPrefs.cleanupPrompt(prefs()),
@@ -962,19 +975,23 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     } else {
+                        val finished = if (preset.postProcess) Cleanup.offline(raw, DictationPrefs.words(prefs()), punctuate = onPhone) else raw
                         RecordingStore.upsertClip(
                             this,
-                            clip.copy(finalText = raw, status = RecordingStore.STATUS_COMPLETED)
+                            clip.copy(finalText = finished, status = RecordingStore.STATUS_COMPLETED)
                         )
                         runOnUiThread {
-                            copyToClipboard(raw)
+                            copyToClipboard(finished)
                             say("Done, and copied")
                             redraw()
                         }
                     }
                 }
             }
-            if (useElevenLabs) {
+            if (onPhone) {
+                val text = try { PhoneBackup.transcribe(this, DictationSession.floats(bytes.copyOfRange(minOf(44, bytes.size), bytes.size))) } catch (_: Exception) { null }
+                cb(RestResult(text, if (text == null) "Something went wrong on the phone" else "no speech heard"))
+            } else if (useElevenLabs) {
                 ElevenLabsLiveClient.transcribeWav(bytes, apiKey, AppPrefs.elevenLabsRetryModel(prefs()), clip.languageCode, cb)
             } else {
                 GeminiLiveClient.transcribeWav(bytes, apiKey, AppPrefs.retryModel(prefs()), clip.languageCode, cb)
@@ -1033,7 +1050,7 @@ class MainActivity : AppCompatActivity() {
         when (what) {
             Checkup.MICROPHONE -> openSetup(SetupActivity.Step.MICROPHONE, only = true)
             Checkup.BUBBLE -> openSetup(SetupActivity.Step.BUBBLE, only = true)
-            Checkup.SPEECH -> if (prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false) || AppPrefs.isElevenLabs(prefs())) show(Page.SPEECH)
+            Checkup.SPEECH -> if (AppPrefs.isOnPhone(prefs()) && !PhoneBackup.isReady(this)) offerBackup() else if (AppPrefs.isOnPhone(prefs()) || AppPrefs.isElevenLabs(prefs())) show(Page.SPEECH)
                 else openSetup(SetupActivity.Step.KEY, only = true)
             Checkup.KEYBOARD -> openKeyboard()
             Checkup.BATTERY -> stayOn()

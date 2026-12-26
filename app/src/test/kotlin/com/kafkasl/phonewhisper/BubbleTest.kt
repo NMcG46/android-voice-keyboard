@@ -36,6 +36,7 @@ import java.time.Duration
 @Config(sdk = [34], qualifiers = "w384dp-h800dp-xxhdpi")
 class BubbleTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
+    init { PhoneBackup.isFree = { false }; org.robolectric.shadows.ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(false) }
     private val prefs = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
     private val service = Robolectric.buildService(WhisperAccessibilityService::class.java).create().get()
 
@@ -61,6 +62,7 @@ class BubbleTest {
         // Ends a dictation that a test left open. Its bars would otherwise go on moving through the next test.
         service.onDestroy()
         idle()
+        FakePhoneSpeech.remove(ctx)
     }
 
     /** Lets [ms] pass one frame at a time, because a frame only comes when the clock moves. */
@@ -109,6 +111,7 @@ class BubbleTest {
     private fun ready() {
         shadowOf(ctx as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         prefs.edit().putBoolean(AppPrefs.KEY_USE_LOCAL, true).putString(DictationPrefs.KEY_START_SOUND, "OFF").commit()
+        FakePhoneSpeech.install(ctx)
     }
 
     @Test fun `pressing without microphone access says so and opens that step`() {
@@ -119,10 +122,10 @@ class BubbleTest {
         assertEquals("MICROPHONE", opened.getStringExtra(SetupActivity.EXTRA_STEP))
     }
 
-    @Test fun `pressing without a key says so`() {
+    @Test fun `pressing without a key or a speech download says so`() {
         shadowOf(ctx as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         touch(MotionEvent.ACTION_DOWN); idle(200)
-        assertEquals(listOf("No key yet", "Tap to fix"), hint())
+        assertEquals(listOf("Download needed", "Tap to get it"), hint())
         touch(MotionEvent.ACTION_UP); idle(9000)
         assertFalse(field<OrbStage>("stage").isOut)
     }
@@ -520,7 +523,9 @@ class BubbleTest {
         WhisperAccessibilityService::class.java.getDeclaredField("audioPeak").apply { isAccessible = true }.set(service, 900)
         touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP)
         assertFalse(field<java.util.concurrent.atomic.AtomicBoolean>("recordingActive").get())
-        assertEquals("See you at six", boxText)
+        // The words stay put, and the full stop comes once the phone has read the last bit of sound.
+        assertTrue(boxText, boxText.startsWith("See you at six"))
+        waitForBox("See you at six.")
     }
 
     @Test fun `the bubble finds the strip above the keys on any keyboard`() {
@@ -618,6 +623,9 @@ class BubbleTest {
                 .apply { isAccessible = true }.invoke(service, *args)
         }
         idle(9000)
+        // The phone's own reading runs on another thread, in real time.
+        val end = System.nanoTime() + 5_000_000_000
+        while (state() == "POLISHING" && System.nanoTime() < end) { idle(100); Thread.sleep(10) }
     }
 
     @Test fun `a long message stays in the box whatever goes wrong`() {
@@ -656,6 +664,8 @@ class BubbleTest {
             prefs.edit().putString(AppPrefs.KEY_GEMINI_API_KEY, "k").putString(AppPrefs.KEY_CLEANUP_BASE_URL, server.url("/c").toString()).commit()
             afterLongTalk(heard) { call ->
                 WhisperAccessibilityService::class.java.getDeclaredField("onPhone").apply { isAccessible = true }.set(service, false)
+                prefs.edit().putBoolean(AppPrefs.KEY_USE_LOCAL, false).commit()
+                FakePhoneSpeech.remove(ctx)
                 // The test microphone hears nobody, but this is about someone who did speak.
                 WhisperAccessibilityService::class.java.getDeclaredField("voiceFocus").apply { isAccessible = true }.set(service, null)
                 val wav = File(ctx.cacheDir, "cut.wav").apply { writeBytes(ByteArray(44 + 32000)) }
@@ -716,6 +726,19 @@ class BubbleTest {
         assertTrue(boxText, "ladder on Thursd" in boxText)
     }
 
+    @Test fun `a phone that runs out of memory keeps the words`() {
+        val wav = File(ctx.cacheDir, "full.wav").apply { writeBytes(ByteArray(40_000)) }
+        val gen = { field<java.util.concurrent.atomic.AtomicLong>("sessionGen").get() }
+        afterLongTalk("I will bring the ladder") { call ->
+            PhoneBackup.readAll = { _, _ -> throw OutOfMemoryError() }
+            call("transcribeLocalFromWav", arrayOf(gen(), wav, ShortcutStore.defaults().first()))
+            val end = System.nanoTime() + 5_000_000_000
+            while (state() == "RECORDING" && System.nanoTime() < end) { idle(100); Thread.sleep(10) }
+        }
+        assertTrue(boxText, "bring the ladder" in boxText)
+        assertEquals("IDLE", state())
+    }
+
     @Test fun `a swiped away dictation can still be found`() {
         afterLongTalk("I will bring the ladder") { it("cancelActiveSession", arrayOf(false, false)) }
         assertEquals("Hi Sam.", boxText)
@@ -729,6 +752,60 @@ class BubbleTest {
         val clip = RecordingStore.listClips(ctx).single { it.id == "stray" }
         assertEquals(2, clip.durationSec)
         assertEquals("RIFF", String(File(clip.wavPath).readBytes(), 0, 4))
+    }
+
+    /** Says [count] words to the bubble with no key saved, and types them into a box that already holds "Hi Sam.". */
+    private fun sayWithoutKey(count: Int, during: () -> Unit = {}) {
+        val sound = (0 until count).map(FakePhoneSpeech::word).fold(ByteArray(0)) { a, b -> a + b }
+        val at = java.util.concurrent.atomic.AtomicInteger()
+        ShadowAudioRecord.setSourceProvider { object : ShadowAudioRecord.AudioRecordSource {
+            override fun readInByteArray(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, isBlocking: Boolean): Int {
+                Thread.sleep(1)
+                val from = at.getAndAdd(sizeInBytes)
+                for (i in 0 until sizeInBytes) audioData[offsetInBytes + i] = sound.getOrElse(from + i) { 0 }
+                return sizeInBytes
+            }
+        } }
+        prefs.edit().putBoolean(AppPrefs.KEY_USE_LOCAL, false).remove(AppPrefs.KEY_GEMINI_API_KEY).commit()
+        boxText = "Hi Sam."
+        touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP)
+        assertEquals("RECORDING", state())
+        WhisperAccessibilityService::class.java.getDeclaredField("liveTyper").apply { isAccessible = true }.set(service, LiveTyper(object : TextBox {
+            override fun read() = TextBox.Content(boxText, boxText.length, boxText.length)
+            override fun write(text: String, cursor: Int): Boolean { boxText = text; return true }
+        }))
+        val end = System.nanoTime() + 30_000_000_000
+        while (at.get() < sound.size && System.nanoTime() < end) { idle(16); Thread.sleep(2) }
+        during()
+        touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP)
+    }
+
+    private fun waitForBox(text: String) {
+        val end = System.nanoTime() + 15_000_000_000
+        while (!boxText.equals(text, ignoreCase = true) && System.nanoTime() < end) { idle(100); Thread.sleep(10) }
+        assertEquals(text.lowercase(), boxText.lowercase())
+    }
+
+    @Test fun `without a key every word lands in the box`() {
+        ready()
+        sayWithoutKey(120) { assertTrue(boxText, "word3" in boxText) }
+        waitForBox("Hi Sam. ${(0 until 120).joinToString(" ") { "word$it" }}.")
+        assertEquals("IDLE", state())
+    }
+
+    @Test fun `words said during the speech download land once it is done`() {
+        ready()
+        FakePhoneSpeech.remove(ctx)
+        FakePhoneSpeech.downloading(true)
+        try {
+            sayWithoutKey(30)
+            idle(500)
+            assertEquals("Words are saved", hint().firstOrNull())
+            assertEquals("Hi Sam.", boxText)
+            FakePhoneSpeech.install(ctx)
+            FakePhoneSpeech.arrived()
+            waitForBox("Hi Sam. ${(0 until 30).joinToString(" ") { "word$it" }}.")
+        } finally { FakePhoneSpeech.downloading(false) }
     }
 
     private var boxText = ""
