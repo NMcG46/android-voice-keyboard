@@ -2490,7 +2490,7 @@ class InputLogic(
         recordRetypedSwipeCorrection(settingsValues, suggestion)
         // no learning without correction, to keep out sensitive fields and fields that expect non-words
         val isCorrecting = settingsValues.isSuggestionsEnabledPerUserSettings() || settingsValues.mAutoCorrectEnabled
-        if (!isCorrecting || TextUtils.isEmpty(suggestion)) {
+        if (!isCorrecting || TextUtils.isEmpty(suggestion) || settingsValues.mInputAttributes.mMayHoldNonWords) {
             return
         }
         val wasAutoCapitalized = mWordComposer.wasAutoCapitalized() && !mWordComposer.isMostlyCaps()
@@ -2516,7 +2516,7 @@ class InputLogic(
 
     /** Dictated words teach the suggestions like typed ones do. */
     fun learnDictated(settingsValues: SettingsValues, text: String) {
-        if (settingsValues.mIncognitoModeEnabled || !settingsValues.mUsePersonalizedDicts
+        if (settingsValues.mIncognitoModeEnabled || !settingsValues.mUsePersonalizedDicts || settingsValues.mInputAttributes.mMayHoldNonWords
             || !settingsValues.isSuggestionsEnabledPerUserSettings() && !settingsValues.mAutoCorrectEnabled) return
         val now = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis())
         for (sentence in text.split(SENTENCE_END)) {
@@ -2609,8 +2609,7 @@ class InputLogic(
 
         if (!mWordComposer.isComposingWord()) {
             val ngramContext = getNgramContextFromNthPreviousWordForSuggestion(settingsValues.mSpacingAndPunctuations, 1)
-            val isFirstWord = ngramContext.isBeginningOfSentenceContext
-            if (isFirstWord || !settingsValues.mBigramPredictionEnabled) {
+            if (isFirstWordOfText(ngramContext) || !settingsValues.mBigramPredictionEnabled) {
                 mSuggestionStripViewAccessor.setNeutralSuggestionStrip()
                 return
             }
@@ -2926,6 +2925,10 @@ class InputLogic(
         }
         return NgramContext(NgramContext.WordInfo(mLastComposedWord.mCommittedWord.toString()))
     }
+
+    /** Nothing is written yet, so the tools keep their place. A later sentence gets guesses for its first word. */
+    fun isFirstWordOfText(context: NgramContext): Boolean =
+        context.isBeginningOfSentenceContext && mConnection.getTextBeforeCursor(FIRST_WORD_LOOK_BACK, 0).isNullOrBlank()
 
     private fun performEditorAction(
         actionId: Int,
@@ -3776,6 +3779,7 @@ class InputLogic(
         private const val TAG = "InputLogic"
         private val SENTENCE_END = Regex("[.!?:;\\n]+")
         private val DICTATED_WORD = Regex("\\p{L}+(?:['\u2019-]\\p{L}+)*")
+        private const val FIRST_WORD_LOOK_BACK = 20
         private const val INLINE_EMOJI_SEARCH_MARKER = ':'
         /** longer text typed in place of a deleted swipe is not a single word correcting it */
         private const val MAX_RETYPED_SWIPE_LENGTH = 48

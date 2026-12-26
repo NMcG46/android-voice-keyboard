@@ -108,6 +108,7 @@ import helium314.keyboard.latin.utils.LeakGuardHandlerWrapper
 import helium314.keyboard.latin.utils.LocaleUtils
 import helium314.keyboard.latin.ai.OfflineAiLoader
 import helium314.keyboard.latin.utils.FrameMeter
+import helium314.keyboard.latin.utils.WordBoxes
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.ProofreadHelper
 import helium314.keyboard.latin.utils.RecapitalizeMode
@@ -1010,6 +1011,7 @@ class LatinIME : InputMethodService(),
         }
         
         followConversation()
+        WordBoxes.opened(editorInfo, currentSettingsValues, dictionaryFacilitator.hasAtLeastOneInitializedMainDictionary())
         keyboardSwitcher.updateStripVisibility(currentSettingsValues)
         if (currentSettingsValues.mToolbarMode != ToolbarMode.HIDDEN) {
             suggestionStripView?.onStartInputView()
@@ -1977,6 +1979,7 @@ class LatinIME : InputMethodService(),
             noSuggestionsFromDictionaries
         ) {
             suggestionStripView?.setSuggestions(suggestedWords, richImm.currentSubtype.isRtlSubtype)
+            if (!noSuggestionsFromDictionaries) WordBoxes.offered(inputLogic.isComposingWord)
             if (shouldAutoHideToolbar(currentSettingsValues.mAutoHideToolbar, noSuggestionsFromDictionaries,
                     inputLogic.isComposingWord, suggestedWords.mInputStyle)) {
                 suggestionStripView?.foldToolbar(!currentSettingsValues.mAutoShowToolbarNoSuggestions)
@@ -2076,8 +2079,7 @@ class LatinIME : InputMethodService(),
         }
         
         val ngramContext = inputLogic.getNgramContextFromNthPreviousWordForSuggestion(currentSettings.mSpacingAndPunctuations, 1)
-        val isFirstWord = ngramContext.isBeginningOfSentenceContext
-        val predictionEnabled = !isFirstWord && currentSettings.mBigramPredictionEnabled
+        val predictionEnabled = !inputLogic.isFirstWordOfText(ngramContext) && currentSettings.mBigramPredictionEnabled
         
         if (predictionEnabled) {
             inputLogic.getSuggestedWords(SuggestedWords.INPUT_STYLE_PREDICTION, 0, object : Suggest.OnGetSuggestedWordsCallback {
@@ -2137,8 +2139,7 @@ class LatinIME : InputMethodService(),
         if (!settingsValues.mBigramPredictionEnabled) return false
 
         val ngramContext = inputLogic.getNgramContextFromNthPreviousWordForSuggestion(settingsValues.mSpacingAndPunctuations, 1)
-        val firstWordContext = ngramContext.isBeginningOfSentenceContext
-        return !firstWordContext
+        return !inputLogic.isFirstWordOfText(ngramContext)
     }
 
     fun showTranslateLanguageSelector() {
