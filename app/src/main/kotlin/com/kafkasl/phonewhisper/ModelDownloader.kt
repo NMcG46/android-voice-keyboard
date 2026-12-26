@@ -55,7 +55,7 @@ object ModelDownloader {
 
         Thread {
             var whole = false
-            try {
+            val end = try {
                 downloadFile(url, tmpFile, onState)
                 whole = true
                 onState(DownloadState.Extracting)
@@ -64,14 +64,16 @@ object ModelDownloader {
                 extractTarBz2(tmpFile, partDir)
                 outDir.mkdirs()
                 if (!File(partDir, model.archive).renameTo(modelDir(ctx, model))) throw IOException("Couldn't save the model")
-                onState(DownloadState.Done)
+                DownloadState.Done
             } catch (e: Exception) {
-                onState(DownloadState.Error(e.message ?: "Unknown error"))
+                DownloadState.Error(e.message ?: "Unknown error")
             } finally {
                 // What arrived before the connection dropped is kept, and the next try goes on from there.
                 if (whole) tmpFile.delete()
                 partDir.deleteRecursively()
             }
+            // only now, or a new try right after this could lose its file to the cleaning up above
+            onState(end)
         }.start()
     }
 
