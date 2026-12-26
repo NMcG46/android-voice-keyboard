@@ -2621,7 +2621,7 @@ class InputLogic(
             }
         }
 
-        val lookup = StripLookup(settingsValues, mWordComposer.getTypedWord())
+        val lookup = StripLookup(settingsValues, mWordComposer.getTypedWord(), showsItself = !wait)
         mStripLookup = lookup
         startLookup(inputStyle, settingsValues) { suggestedWords ->
             val typedWordInfo = SuggestedWordInfo(
@@ -2634,7 +2634,7 @@ class InputLogic(
             } else {
                 lookup.result.set(retrieveOlderSuggestions(typedWordInfo, mSuggestedWords))
             }
-            mLatinIME.mHandler.post { finishLookup(lookup, 0) }
+            if (lookup.showsItself) mLatinIME.mHandler.post { finishLookup(lookup, 0) }
         }
         if (wait) finishLookup(lookup, Constants.GET_SUGGESTED_WORDS_TIMEOUT.toLong())
         if (DebugFlags.DEBUG_ENABLED) {
@@ -2663,7 +2663,7 @@ class InputLogic(
     }
 
     /** One search for the words above the keys. */
-    private class StripLookup(val settingsValues: SettingsValues, val typedWord: String) {
+    private class StripLookup(val settingsValues: SettingsValues, val typedWord: String, @Volatile var showsItself: Boolean) {
         val result = AsyncResultHolder<SuggestedWords>("Suggest")
     }
 
@@ -2678,9 +2678,12 @@ class InputLogic(
             return
         }
         val waitingSince = System.nanoTime()
-        val suggestedWords = lookup.result.get(null, timeout)
+        var suggestedWords = lookup.result.get(null, timeout)
         if (timeout > 0) FrameMeter.keyboard.waited(System.nanoTime() - waitingSince)
-        if (suggestedWords == null) return // it shows itself when it is done
+        if (suggestedWords == null) {
+            lookup.showsItself = true
+            suggestedWords = lookup.result.get(null, 0) ?: return // unless it came in just before
+        }
         mStripLookup = null
         showInStrip(suggestedWords, lookup.settingsValues)
     }
