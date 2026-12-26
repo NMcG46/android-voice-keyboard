@@ -1,11 +1,17 @@
 package com.kafkasl.phonewhisper
 
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,7 +20,6 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
@@ -28,21 +33,51 @@ object Updater {
     private const val PREFS = "updater"
     private const val KEY_LAST_CHECK = "last_check"
     private const val KEY_SEEN_VERSION = "seen_version"
-    private const val CHECK_EVERY_MS = 6 * 60 * 60 * 1000L
+    private const val CHECK_EVERY_MS = 60 * 60 * 1000L
+    private const val KEY_NOTIFIED = "notified"
+    private const val INSTALL_TIMEOUT_MS = 90_000L
+    private const val CHANNEL = "updates"
+    private const val NOTIFICATION = 1
+    const val EXTRA_INSTALL = "install_update"
     const val ACTION_STATUS = "com.kafkasl.phonewhisper.UPDATE_STATUS"
 
     data class Release(val versionCode: Int, val apkUrl: String, val sha256: String)
 
-    private val busy = AtomicBoolean(false)
+    private var busy = false
+    private val waiting = mutableListOf<(Boolean) -> Unit>()
+    /** Replaced in tests. */
+    internal var updateUrl = BuildConfig.UPDATE_URL
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    /** Set when Android wants a tap before installing; opened from the settings screen. */
+    enum class Stage { IDLE, CHECKING, DOWNLOADING, READY, INSTALLING, CONFIRM, FAILED, CURRENT }
+
+    /** [percent] is only meaningful while downloading. [message] says what went wrong in FAILED. */
+    data class State(val stage: Stage, val version: Int = 0, val percent: Int = 0, val message: String = "") {
+        val versionName get() = "1.$version"
+        val text get() = when (stage) {
+            Stage.IDLE -> "Updates install by themselves. Tap to check now."
+            Stage.CHECKING -> "Checking for updates..."
+            Stage.DOWNLOADING -> "Downloading version $versionName: $percent%"
+            Stage.READY -> "Version $versionName is ready to install"
+            Stage.INSTALLING -> "Installing version $versionName. The app will close when it's done."
+            Stage.CONFIRM -> "Your phone wants you to confirm version $versionName"
+            Stage.FAILED -> message
+            Stage.CURRENT -> "You have the newest version"
+        }
+    }
+
+    @Volatile var state = State(Stage.IDLE)
+        private set
+    /** Android's own "update this app?" screen, when it wants a tap first. */
     @Volatile var confirmIntent: Intent? = null
-    @Volatile var status: String = ""
-    @Volatile var onStatus: (() -> Unit)? = null
+    @Volatile var onChange: (() -> Unit)? = null
+    /** The app screen in view, if any. Android only lets a visible screen open the installer. */
+    @Volatile var visibleScreen: Activity? = null
+    /** Ignores news about installs that were replaced by a newer attempt. */
+    @Volatile private var sessionId = -1
 
     internal fun parseRelease(json: String): Release? = try {
         val obj = JSONObject(json)
@@ -68,51 +103,84 @@ object Updater {
 
     /** Looks for a newer release and downloads it. [done] gets true when an update is ready. */
     fun check(ctx: Context, done: (Boolean) -> Unit = {}) {
-        if (!busy.compareAndSet(false, true)) return
+        if (state.stage == Stage.INSTALLING) return
+        synchronized(waiting) {
+            waiting += done
+            // A check is already running, and its answer will do for this caller too.
+            if (busy) return
+            busy = true
+        }
         val app = ctx.applicationContext
         thread(name = "updater") {
             var ready = false
             try {
-                setStatus("Checking for updates...")
-                val release = client.newCall(Request.Builder().url(BuildConfig.UPDATE_URL).build()).execute().use { r ->
+                if (state.version == 0) set(app, State(Stage.CHECKING))
+                val release = client.newCall(Request.Builder().url(updateUrl).build()).execute().use { r ->
                     if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
                     parseRelease(r.body?.string().orEmpty()) ?: throw IOException("unreadable update information")
                 }
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
                 if (release.versionCode > BuildConfig.VERSION_CODE) {
+                    val confirming = confirmIntent != null && state.version == release.versionCode
                     download(app, release)
                     ready = true
-                    setStatus("Version 1.${release.versionCode} is ready. It installs when your screen turns off, or tap to install now.")
+                    if (!confirming) {
+                        confirmIntent = null
+                        set(app, State(Stage.READY, release.versionCode))
+                        notifyReady(app)
+                    }
                 } else {
                     clearOld(app)
-                    setStatus("Up to date")
+                    set(app, State(Stage.CURRENT))
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Update check failed", e)
-                setStatus("Couldn't check for updates: ${e.message}")
-            } finally {
-                busy.set(false)
+                // An update that is already downloaded can still be installed without a connection.
+                if (readyApk(app) != null && state.version > 0) ready = true
+                else set(app, State(Stage.FAILED, state.version, message = checkProblem(e)))
             }
-            done(ready)
+            val callers = synchronized(waiting) { busy = false; waiting.toList().also { waiting.clear() } }
+            callers.forEach { it(ready) }
         }
+    }
+
+    internal fun checkProblem(e: Exception): String = when {
+        e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException ->
+            "Couldn't check for updates. Check your internet connection."
+        "ENOSPC" in e.message.orEmpty() -> "Your phone is out of space, so the update couldn't download."
+        else -> "Couldn't get the update: ${e.message ?: e.javaClass.simpleName}"
     }
 
     private fun download(ctx: Context, release: Release) {
         val target = apkFile(ctx, release.versionCode)
         if (target.exists()) return
         clearOld(ctx)
+        set(ctx, State(Stage.DOWNLOADING, release.versionCode))
         val part = File(ctx.cacheDir, "update.part")
         client.newCall(Request.Builder().url(release.apkUrl).build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             val body = r.body ?: throw IOException("Empty download")
-            part.outputStream().use { out -> body.byteStream().copyTo(out) }
+            val total = body.contentLength()
+            part.outputStream().use { out ->
+                val input = body.byteStream()
+                val buf = ByteArray(65536)
+                var got = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    got += n
+                    val percent = if (total > 0) (got * 100 / total).toInt() else 0
+                    if (percent != state.percent) set(ctx, State(Stage.DOWNLOADING, release.versionCode, percent), log = false)
+                }
+            }
         }
         if (!sha256(part).equals(release.sha256, ignoreCase = true)) {
             part.delete()
-            throw IOException("The download was damaged")
+            throw IOException("the download was damaged")
         }
-        if (!part.renameTo(target)) throw IOException("Could not save the update")
+        if (!part.renameTo(target)) throw IOException("it couldn't be saved")
     }
 
     private fun sha256(file: File): String {
@@ -140,17 +208,57 @@ object Updater {
         ctx.cacheDir.listFiles()?.filter { it.name.startsWith("update") }?.forEach { it.delete() }
     }
 
-    /** Hands the downloaded APK to Android. The app restarts when the install succeeds. */
+    /** Called whenever one of the app's screens comes into view. Leaves a failed install's reason on screen. */
+    fun onScreenShown(screen: Activity) {
+        visibleScreen = screen
+        clearNotification(screen)
+        if (screen.intent.getBooleanExtra(EXTRA_INSTALL, false)) {
+            screen.intent.removeExtra(EXTRA_INSTALL)
+            installNow(screen)
+        } else if (state.stage != Stage.FAILED || state.version == 0) {
+            check(screen)
+        }
+    }
+
+    /** What the Install button does: open Android's confirmation if one is waiting, else get the newest version and install it. */
+    fun installNow(screen: Activity) {
+        val confirm = confirmIntent
+        when {
+            !screen.packageManager.canRequestPackageInstalls() ->
+                SetupLinks.open(screen, SetupLinks.allowUpdates(screen))
+            confirm != null -> openConfirmation(screen, confirm)
+            else -> check(screen) { ready -> if (ready) install(screen) }
+        }
+    }
+
+    private fun openConfirmation(screen: Activity, confirm: Intent) {
+        try {
+            screen.startActivity(confirm)
+        } catch (e: Exception) {
+            confirmIntent = null
+            set(screen, State(Stage.FAILED, state.version, message = "Your phone wouldn't open the installer. Tap to try again."))
+        }
+    }
+
+    /** Hands the downloaded APK to Android. The app closes when the install succeeds. */
     fun install(ctx: Context) {
         val app = ctx.applicationContext
         val apk = readyApk(app) ?: return
+        val version = versionOf(apk)
         if (!app.packageManager.canRequestPackageInstalls()) {
-            setStatus("Allow installs from this app to finish updating")
+            set(app, State(Stage.FAILED, version, message = "Your phone needs you to allow updates from this app. Tap to allow."))
             return
         }
+        set(app, State(Stage.INSTALLING, version))
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (state == State(Stage.INSTALLING, version)) {
+                set(app, State(Stage.FAILED, version, message = "Your phone hasn't answered about the update. Tap to try again."))
+            }
+        }, INSTALL_TIMEOUT_MS)
         thread(name = "update-install") {
             try {
                 val installer = app.packageManager.packageInstaller
+                sessionId = -1
                 installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 params.setAppPackageName(app.packageName)
@@ -158,6 +266,7 @@ object Updater {
                     params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 }
                 val id = installer.createSession(params)
+                sessionId = id
                 installer.openSession(id).use { session ->
                     session.openWrite("app.apk", 0, apk.length()).use { out ->
                         apk.inputStream().use { it.copyTo(out) }
@@ -170,29 +279,83 @@ object Updater {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Install failed", e)
-                setStatus("Update failed: ${e.message}")
+                set(app, State(Stage.FAILED, version, message = "The update didn't install: ${e.message ?: e.javaClass.simpleName}"))
             }
         }
     }
 
-    internal fun setStatus(text: String) {
-        status = text
-        onStatus?.invoke()
+    /** Android's answer about an install that [install] started. */
+    internal fun onInstallResult(ctx: Context, intent: Intent) {
+        val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        if (id != sessionId) return
+        val version = state.version
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+            confirmIntent = confirm
+            set(ctx, State(Stage.CONFIRM, version))
+            val screen = visibleScreen
+            if (screen != null) openConfirmation(screen, confirm) else notifyReady(ctx)
+            return
+        }
+        confirmIntent = null
+        if (status == PackageInstaller.STATUS_SUCCESS) set(ctx, State(Stage.CURRENT))
+        else set(ctx, State(Stage.FAILED, version,
+            message = installProblem(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))))
+    }
+
+    internal fun installProblem(status: Int, detail: String?): String = when (status) {
+        PackageInstaller.STATUS_FAILURE_ABORTED -> "The update was cancelled. Tap Install to try again."
+        PackageInstaller.STATUS_FAILURE_BLOCKED ->
+            "Your phone blocked the update. Samsung's Auto Blocker can do this. It's in Settings, under Security and privacy."
+        PackageInstaller.STATUS_FAILURE_STORAGE -> "Your phone doesn't have enough free space for the update."
+        PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
+        PackageInstaller.STATUS_FAILURE_INVALID -> "Your phone refused the update: ${detail ?: "no reason given"}"
+        else -> "The update didn't install: ${detail ?: "no reason given"}"
+    }
+
+    private fun versionOf(apk: File) = apk.name.removePrefix("update-").removeSuffix(".apk").toInt()
+
+    /** Tells the person an update is waiting, unless they are already looking at the app. */
+    private fun notifyReady(ctx: Context) {
+        if (visibleScreen != null) return
+        // Once for each version and stage, so hourly checks don't nag.
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val news = "${state.stage} ${state.version}"
+        if (prefs.getString(KEY_NOTIFIED, null) == news) return
+        prefs.edit().putString(KEY_NOTIFIED, news).apply()
+        notify(ctx, "Update available", "Version ${state.versionName} is ready. Tap to install.", install = true)
+    }
+
+    internal fun notifyUpdated(ctx: Context) =
+        notify(ctx, "Hold to Talk is updated", "You now have version ${BuildConfig.VERSION_NAME}.", install = false)
+
+    private fun notify(ctx: Context, title: String, text: String, install: Boolean) {
+        val manager = ctx.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_HIGH))
+        val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(EXTRA_INSTALL, install)
+        val tap = PendingIntent.getActivity(ctx, if (install) 1 else 0, open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // Android drops this quietly when notifications aren't allowed. The bubble and the app still show it.
+        manager.notify(NOTIFICATION, Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_mic)
+            .setContentTitle(title).setContentText(text).setContentIntent(tap).setAutoCancel(true).build())
+    }
+
+    fun clearNotification(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+
+    internal fun set(ctx: Context, new: State, log: Boolean = true) {
+        state = new
+        if (log) Diag.log(ctx, "update: ${new.text}")
+        onChange?.invoke()
     }
 }
 
+/** Hears Android's install results, and hears when this app has just been replaced by a newer version. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                @Suppress("DEPRECATION")
-                Updater.confirmIntent = intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                Updater.setStatus("Tap to install the update")
-            }
-            PackageInstaller.STATUS_SUCCESS -> Updater.setStatus("Updated")
-            else -> Updater.setStatus(
-                "Update failed: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown error"}"
-            )
-        }
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Updater.notifyUpdated(ctx)
+        else Updater.onInstallResult(ctx.applicationContext, intent)
     }
 }

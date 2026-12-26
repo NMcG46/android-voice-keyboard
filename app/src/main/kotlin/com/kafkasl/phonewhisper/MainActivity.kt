@@ -11,6 +11,7 @@ import android.content.res.ColorStateList
 import android.net.Uri
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputFilter
@@ -55,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var limitSub: TextView
     private lateinit var blockedSub: TextView
     private lateinit var updateSub: TextView
+    private lateinit var updateBanner: UpdateBanner
 
     private val modelRows = mutableMapOf<String, ModelRowViews>()
 
@@ -68,7 +70,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!SetupActivity.isDone(this)) {
-            startActivity(Intent(this, SetupActivity::class.java))
+            startActivity(Intent(this, SetupActivity::class.java)
+                .putExtra(Updater.EXTRA_INSTALL, intent.getBooleanExtra(Updater.EXTRA_INSTALL, false)))
             finish()
             return
         }
@@ -82,6 +85,10 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(24), dp(56), dp(24), dp(20))
         }
         root.addView(header)
+        updateBanner = UpdateBanner(this)
+        root.addView(updateBanner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LP_WRAP).apply {
+            setMargins(dp(16), 0, dp(16), dp(12))
+        })
 
         // Status row
         val statusRow = settingsRow("Status", "Checking...") { missingStep()?.let(::openSetup) }
@@ -288,12 +295,15 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (isFinishing) return
-        Updater.onStatus = { runOnUiThread { refreshUpdateRow() } }
         refresh()
+        Updater.onChange = { runOnUiThread { refreshUpdateRow() } }
+        Updater.onScreenShown(this)
+        askForNotifications()
     }
 
     override fun onPause() {
-        Updater.onStatus = null
+        Updater.onChange = null
+        Updater.visibleScreen = null
         super.onPause()
     }
 
@@ -380,27 +390,25 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun onUpdateRow() {
-        val confirm = Updater.confirmIntent
-        when {
-            !packageManager.canRequestPackageInstalls() -> startActivity(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
-            )
-            confirm != null -> {
-                Updater.confirmIntent = null
-                startActivity(confirm)
-            }
-            Updater.hasDownloaded(this) -> Updater.install(this)
-            else -> Updater.check(this) { ready -> if (ready) Updater.install(this) }
-        }
-    }
+    private fun onUpdateRow() = Updater.installNow(this)
 
     private fun refreshUpdateRow() {
-        updateSub.text = when {
-            !packageManager.canRequestPackageInstalls() -> "Tap to allow this app to update itself"
-            Updater.status.isNotBlank() -> Updater.status
-            else -> "Updates install by themselves. Tap to check now."
-        }
+        updateBanner.refresh()
+        updateSub.text = if (!packageManager.canRequestPackageInstalls()) "Tap to allow this app to update itself"
+            else Updater.state.text
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    /** Asks once, so an update can announce itself while the app is closed. */
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || hasPerm(Manifest.permission.POST_NOTIFICATIONS)) return
+        if (prefs().getBoolean("asked_notifications", false)) return
+        prefs().edit().putBoolean("asked_notifications", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
     }
 
     private fun openSetup(step: SetupActivity.Step) =

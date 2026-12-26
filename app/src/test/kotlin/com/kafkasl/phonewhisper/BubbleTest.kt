@@ -36,6 +36,7 @@ class BubbleTest {
     private val service = Robolectric.buildService(WhisperAccessibilityService::class.java).create().get()
 
     init {
+        Updater.updateUrl = "http://127.0.0.1:1/none"
         WhisperAccessibilityService::class.java.getDeclaredMethod("showOverlays").apply { isAccessible = true }.invoke(service)
         idle()
     }

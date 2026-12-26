@@ -1,0 +1,179 @@
+package com.kafkasl.phonewhisper
+
+import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h780dp-xxhdpi")
+class UpdaterTest {
+    private val ctx: Context = ApplicationProvider.getApplicationContext()
+    private val server = MockWebServer()
+    @Volatile private var newest = 9
+
+    private fun texts(v: View): List<TextView> = when {
+        v.visibility != View.VISIBLE -> emptyList()
+        v is TextView -> listOf(v)
+        v is ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun waitFor(stage: Updater.Stage) {
+        val end = System.nanoTime() + 5_000_000_000
+        while (Updater.state.stage != stage) {
+            check(System.nanoTime() < end) { "Wanted $stage but got ${Updater.state}" }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun main(): MainActivity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+
+    private fun MainActivity.shows(text: String) = texts(window.decorView).any { text in it.text }
+
+    private fun MainActivity.shoot(name: String) {
+        val dir = System.getenv("SCREENSHOT_DIR") ?: return
+        val root = window.decorView
+        root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, 1080, 2340)
+        val bmp = Bitmap.createBitmap(1080, 1000, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bmp))
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Android's answer about the install that is running. */
+    private fun answer(status: Int, extra: Intent.() -> Unit = {}) {
+        val id = Updater.javaClass.getDeclaredField("sessionId").apply { isAccessible = true }.getInt(Updater)
+        Updater.onInstallResult(ctx, Intent().putExtra(PackageInstaller.EXTRA_SESSION_ID, id)
+            .putExtra(PackageInstaller.EXTRA_STATUS, status).apply(extra))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Before fun setUp() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = when (request.path) {
+                "/latest.json" -> MockResponse().setBody("""{"versionCode":$newest,"apkUrl":"https://unused.invalid/a.apk","sha256":"x"}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        Updater.updateUrl = server.url("/latest.json").toString()
+        Updater.confirmIntent = null
+        Updater.visibleScreen = null
+        Updater.set(ctx, Updater.State(Updater.Stage.IDLE))
+        ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(SetupActivity.KEY_DONE, true).putBoolean("asked_notifications", true).commit()
+        shadowOf(ctx.packageManager).setCanRequestPackageInstalls(true)
+        // Already downloaded, so these tests never need a real app file from the network.
+        File(ctx.cacheDir, "update-9.apk").writeText("app")
+    }
+
+    @After fun tearDown() {
+        server.shutdown()
+        ctx.cacheDir.listFiles()?.forEach { it.delete() }
+    }
+
+    @Test fun `opening the app offers the update`() {
+        val a = main()
+        waitFor(Updater.Stage.READY)
+        assertTrue(a.shows("Update available"))
+        assertTrue(a.shows("Version 1.9 is ready to install"))
+        a.shoot("11-update-ready")
+    }
+
+    @Test fun `one tap opens Android's own confirmation`() {
+        val a = main()
+        waitFor(Updater.Stage.READY)
+        texts(a.window.decorView).first { it.text.toString() == "Install" }.performClick()
+        waitFor(Updater.Stage.INSTALLING)
+        assertTrue(a.shows("Installing update"))
+        a.shoot("12-installing")
+        Thread.sleep(300)
+        answer(PackageInstaller.STATUS_PENDING_USER_ACTION) { putExtra(Intent.EXTRA_INTENT, Intent("confirm.install")) }
+        assertEquals("confirm.install", shadowOf(a).nextStartedActivity.action)
+    }
+
+    @Test fun `a blocked update says why and offers another try`() {
+        val a = main()
+        waitFor(Updater.Stage.READY)
+        Updater.installNow(a)
+        waitFor(Updater.Stage.INSTALLING)
+        Thread.sleep(300)
+        answer(PackageInstaller.STATUS_FAILURE_BLOCKED)
+        assertTrue(a.shows("Auto Blocker"))
+        assertTrue(a.shows("Try again"))
+        a.shoot("13-blocked")
+    }
+
+    @Test fun `with the app closed a notification appears once`() {
+        val shown = { shadowOf(ctx.getSystemService(NotificationManager::class.java)).allNotifications.size }
+        fun checkAndWait() {
+            val done = java.util.concurrent.CountDownLatch(1)
+            Updater.check(ctx) { done.countDown() }
+            done.await()
+        }
+        checkAndWait()
+        assertEquals(1, shown())
+        Updater.clearNotification(ctx)
+        checkAndWait()
+        assertEquals(0, shown())
+    }
+
+    @Test fun `without permission the card leads to the right switch`() {
+        shadowOf(ctx.packageManager).setCanRequestPackageInstalls(false)
+        val a = main()
+        waitFor(Updater.Stage.READY)
+        texts(a.window.decorView).first { it.text.toString() == "Allow updates" }.performClick()
+        assertEquals(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(a).nextStartedActivity.action)
+    }
+
+    @Test fun `news about an older attempt is ignored`() {
+        Updater.set(ctx, Updater.State(Updater.Stage.READY, 9))
+        Updater.onInstallResult(ctx, Intent().putExtra(PackageInstaller.EXTRA_SESSION_ID, 12345)
+            .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_ABORTED))
+        assertEquals(Updater.Stage.READY, Updater.state.stage)
+    }
+
+    @Test fun `the newest version shows no card`() {
+        newest = 1
+        val a = main()
+        waitFor(Updater.Stage.CURRENT)
+        assertTrue(!a.shows("Update available"))
+        assertTrue(a.shows("You have the newest version"))
+    }
+
+    @Test fun `setup shows the update too`() {
+        val a = Robolectric.buildActivity(SetupActivity::class.java).setup().get()
+        waitFor(Updater.Stage.READY)
+        assertNotNull(texts(a.window.decorView).firstOrNull { it.text.toString() == "Update available" })
+        assertNull(Updater.confirmIntent)
+    }
+}

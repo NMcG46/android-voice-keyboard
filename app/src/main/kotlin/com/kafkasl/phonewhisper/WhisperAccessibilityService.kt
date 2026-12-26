@@ -152,7 +152,6 @@ class WhisperAccessibilityService : AccessibilityService() {
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (state == State.IDLE && Updater.confirmIntent == null &&
-                SetupActivity.isDone(this@WhisperAccessibilityService) &&
                 Updater.hasDownloaded(this@WhisperAccessibilityService)) {
                 Updater.install(this@WhisperAccessibilityService)
             }
@@ -230,11 +229,9 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
         if (ime != null && Updater.confirmIntent != null && !updateOffered) {
             updateOffered = true
-            showFeedback("A new version is ready", actionLabel = "Install", durationMs = 8000L) {
-                Updater.confirmIntent?.let {
-                    Updater.confirmIntent = null
-                    startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
+            showFeedback("Version ${Updater.state.versionName} is ready", actionLabel = "Install", durationMs = 8000L) {
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(Updater.EXTRA_INSTALL, true))
             }
         }
     }
