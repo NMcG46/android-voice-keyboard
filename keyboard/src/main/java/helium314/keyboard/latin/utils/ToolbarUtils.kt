@@ -383,7 +383,7 @@ private val excludedKeys by lazy {
 }
 
 val defaultToolbarPref by lazy {
-    val default = listOf(GIF, TEXT_EDIT, CLIPBOARD, UNDO) - excludedKeys.toSet()
+    val default = listOf(GIF, CLIPBOARD, TEXT_EDIT, UNDO, SETTINGS) - excludedKeys.toSet()
     val others = entries.filterNot { it in default || it in excludedKeys }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }

@@ -1,3 +1,10 @@
+1.29
+- Your tools are always one tap away. GIFs, clipboard, text editing, undo and settings now sit in the row above the keys whenever you're not typing. While you type, suggested words take over, and the arrow on the left brings the tools back.
+- Lost a message? If a text box gets cleared, tap "Bring back" above the keys and your words return.
+- The keyboard's menu has a new spot called "Last typed", with your last 5 texts to put back or copy. They stay out of your clipboard and on your phone. Passwords, private boxes and blocked apps are never kept.
+- Don't want that? Turn off "Remember what I typed last" under Suggestions in the keyboard's settings, and what was kept is deleted.
+- Suggested words still show up when your phone is busy. Before, slow ones were skipped.
+
 1.28
 Size: 22.8 MB
 - Resize the keyboard by dragging its top edge. The keys follow your finger, and there are no percentages to think about. Tap Reset if you want the usual size back.

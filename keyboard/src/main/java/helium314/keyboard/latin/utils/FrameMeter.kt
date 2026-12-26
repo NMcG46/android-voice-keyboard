@@ -34,13 +34,28 @@ class FrameMeter {
         }
     }
 
+    private var waits = 0
+    private var waited = 0L
+    private var longestWait = 0L
+
+    /** The keys had to wait this long, in nanoseconds, for the words above them. */
+    @Synchronized
+    fun waited(time: Long) {
+        waits++
+        waited += time
+        longestWait = maxOf(longestWait, time)
+    }
+
+    private fun waitSummary() =
+        if (waits == 0) "" else ". Waited for words $waits times, ${"%.1f".format(java.util.Locale.US, waited / waits / 1e6)} ms each, longest ${longestWait / 1_000_000} ms"
+
     @Synchronized
     fun summary(): String {
         if (frames == 0) return "nothing drawn yet"
         val moving = rates.values.sum()
         val speeds = rates.entries.sortedByDescending { it.key }.filter { it.value * 100 >= moving }
             .joinToString { "${it.key} a second ${(100f * it.value / moving).roundToInt()}%" }.ifEmpty { "no movement yet" }
-        return "$frames frames, $late late, slowest ${slowest / 1_000_000} ms. $speeds"
+        return "$frames frames, $late late, slowest ${slowest / 1_000_000} ms. $speeds${waitSummary()}"
     }
 
     companion object {

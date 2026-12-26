@@ -168,6 +168,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private var toolbarRow: LinearLayout? = null
     private var missingDictPromptView: TextView? = null
     private val menuIcon = ContextCompat.getDrawable(context, R.drawable.ic_keyboard_menu)
+    private val showToolsIcon = ContextCompat.getDrawable(context, R.drawable.ic_keyboard_show_tools)
     private val menuCloseIcon = ContextCompat.getDrawable(context, R.drawable.ic_close_rounded)
     private val defaultToolbarBackground: Drawable = toolbarExpandKey.background
     private val enabledToolKeyBackground = GradientDrawable()
@@ -175,6 +176,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     // Track whether the user manually toggles the toolbar open/close
     var isToolbarManuallyOpen: Boolean = false
+
+    /** The word being typed when the user asked for the tools with the arrow. They stay until something else is typed. */
+    private var toolsAskedAt: String? = null
+    private var expandKeyShowsMenu = true
 
     val isToolbarShowing: Boolean
         get() = toolbarContainer.visibility == VISIBLE
@@ -412,7 +417,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     // Overload for Java compatibility (default saveState = false)
     @JvmOverloads
-    fun setToolbarVisibility(toolbarVisible: Boolean, saveState: Boolean = false) {
+    fun setToolbarVisibility(wanted: Boolean, saveState: Boolean = false) {
+        val toolbarVisible = wanted || toolsAskedAt != null
         // avoid showing toolbar keys when locked
         val locked = isDeviceLocked(context)
         val split = Settings.getValues().mSplitToolbar
@@ -432,7 +438,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             val mode = Settings.getValues().mToolbarMode
             val isPassword = Settings.getValues().mInputAttributes.mIsPasswordField
             // the voice status must stay visible even when the toolbar was opened manually (typing a recognized piece updates the strip)
-            val suppressToolbarForAutofill = isExternalSuggestionVisible && (isPassword || !isToolbarManuallyOpen || isVoiceActive)
+            val suppressToolbarForAutofill = isExternalSuggestionVisible && (isPassword || !isToolbarManuallyOpen && toolsAskedAt == null || isVoiceActive)
             val forceToolbar = mode == ToolbarMode.TOOLBAR_KEYS && !suppressToolbarForAutofill
             val effectiveToolbarVisible = !suppressToolbarForAutofill && (forceToolbar || toolbarVisible)
             val micStays = effectiveToolbarVisible && mode == ToolbarMode.EXPANDABLE && ToolbarKey.VOICE in getPinnedToolbarKeys(context.prefs())
@@ -507,6 +513,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             }
         }
 
+        if (expandKeyShowsMenu == showsWords()) setMenuOpen(KeyboardSwitcher.getInstance().isMenuShowing)
+
         if (DEBUG_SUGGESTIONS) {
             for (view in debugInfoViews) {
                 view.visibility = suggestionsStrip.visibility
@@ -542,6 +550,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     /** Collapse the toolbar and show suggestions instead. Called from LatinIME.onStartInputView() or for auto-hide. */
     fun foldToolbar(saveState: Boolean = false) {
         isToolbarManuallyOpen = false
+        toolsAskedAt = null
         setToolbarVisibility(false, saveState = saveState)
     }
 
@@ -549,6 +558,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     fun onStartInputView() {
         val settingsValues = Settings.getValues()
         if (!isVoiceActive) isExternalSuggestionVisible = false // the ones of the previous text field
+        toolsAskedAt = null
         rebuildToolbarKeys()
         updateKeys()
         // the scroll offset is toolbar state too: without "remember toolbar state" it starts at the first key
@@ -584,6 +594,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             isShowingEmojiSuggestions = false
         }
         if (isShowingEmojiSuggestions) return
+        // typing brings the words back
+        if (toolsAskedAt != null && toolsAskedAt != suggestions.typedWord()) toolsAskedAt = null
         if (isExternalSuggestionVisible && (suggestions.isEmpty || suggestions.isPunctuationSuggestions || suggestions.isPrediction || suggestions.mInputStyle == SuggestedWords.INPUT_STYLE_RECORRECTION || suggestions.mInputStyle == SuggestedWords.INPUT_STYLE_NONE)) {
             // Keep external suggestion (clipboard/screenshot/calculator) if new suggestions are empty, punctuation, or passive predictions/recorrections
             return
@@ -649,6 +661,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
         if (isShowingEmojiSuggestions) return
         clear()
+        toolsAskedAt = null
         isExternalSuggestionVisible = true
         // a scrolling row holds the clip's useful pieces before the chip with all of it
         val chip = if (view is HorizontalScrollView) view.findViewById<View>(R.id.clipboard_suggestion_close)?.parent as? View else view
@@ -1209,7 +1222,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             }
         }
         if (view === toolbarExpandKey) {
-            KeyboardSwitcher.getInstance().toggleMenu()
+            if (showsWords() && !KeyboardSwitcher.getInstance().isMenuShowing) {
+                toolsAskedAt = suggestedWords.typedWord()
+                setToolbarVisibility(true)
+            } else KeyboardSwitcher.getInstance().toggleMenu()
             return
         }
 
@@ -1538,8 +1554,11 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     /** The grid button becomes a close button while the menu is open. */
     fun setMenuOpen(open: Boolean) {
         val colors = Settings.getValues().mColors
-        toolbarExpandKey.setImageDrawable(if (open) menuCloseIcon else menuIcon)
-        toolbarExpandKey.contentDescription = context.getString(if (open) R.string.menu_close else R.string.menu_open)
+        val words = showsWords()
+        expandKeyShowsMenu = !words
+        toolbarExpandKey.setImageDrawable(if (open) menuCloseIcon else if (words) showToolsIcon else menuIcon)
+        toolbarExpandKey.contentDescription =
+            context.getString(if (open) R.string.menu_close else if (words) R.string.toolbar_show_tools else R.string.menu_open)
         toolbarExpandKey.background = if (!open) toolbarKeyRipple() else GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(colors.get(ColorType.ACTION_KEY_BACKGROUND))
@@ -1547,6 +1566,11 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         if (open) toolbarExpandKey.setColorFilter(colors.get(ColorType.ACTION_KEY_ICON))
         else colors.setColor(toolbarExpandKey, ColorType.TOOL_BAR_EXPAND_KEY)
     }
+
+    /** Whether words have taken the place of the tools. Then the key on the left brings the tools back. */
+    private fun showsWords() = !toolbarContainer.isVisible && Settings.getValues().mToolbarMode == ToolbarMode.EXPANDABLE
+
+    private fun SuggestedWords.typedWord() = mTypedWordInfo?.mWord.orEmpty()
 
     /** Toolbar icons stand free, only a touch shows their shape. */
     private fun toolbarKeyRipple() = RippleDrawable(

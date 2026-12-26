@@ -595,6 +595,7 @@
     <string name="menu_size_reset">Reset</string>
     <string name="keep_last_typed">Remember what I typed last</string>
     <string name="keep_last_typed_summary">Keeps your last 5 texts, so you can bring one back if a box gets cleared. They are not in your clipboard and stay on your phone. Passwords and private boxes are never kept. Turning this off deletes them.</string>
+    <string name="toolbar_show_tools">Show the tools</string>
     <string name="menu_last_typed">Last typed</string>
     <string name="last_typed_hint">Tap a text to put it back</string>
     <string name="last_typed_empty">Nothing here yet. What you type or dictate next will show up here, apart from your clipboard.</string>

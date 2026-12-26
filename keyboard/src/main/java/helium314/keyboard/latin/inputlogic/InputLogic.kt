@@ -58,6 +58,8 @@ import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.settings.SpacingAndPunctuations
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
 import helium314.keyboard.latin.utils.AsyncResultHolder
+import helium314.keyboard.latin.utils.FrameMeter
+import java.util.concurrent.atomic.AtomicBoolean
 import helium314.keyboard.latin.utils.DictionaryInfoUtils
 import helium314.keyboard.latin.utils.InputTypeUtils
 import helium314.keyboard.latin.utils.IntentUtils
@@ -2615,6 +2617,9 @@ class InputLogic(
         }
 
         val holder = AsyncResultHolder<SuggestedWords>("Suggest")
+        val request = ++mStripRequest
+        val waitingSince = System.nanoTime()
+        val gaveUp = AtomicBoolean()
         mInputLogicHandler.getSuggestedWords {
             getSuggestedWords(
                 inputStyle, SuggestedWords.NOT_A_SEQUENCE_NUMBER
@@ -2630,23 +2635,21 @@ class InputLogic(
                 } else {
                     holder.set(retrieveOlderSuggestions(typedWordInfo, mSuggestedWords))
                 }
+                // a busy phone may need longer than the keyboard waits: show the words late instead of never
+                if (gaveUp.get()) mLatinIME.mHandler.post {
+                    if (request == mStripRequest && typedWordString == mWordComposer.getTypedWord()) {
+                        holder.get(null, 0)?.let { showInStrip(it, settingsValues) }
+                    }
+                }
             }
         }
-        val suggestedWords = holder.get(null, Constants.GET_SUGGESTED_WORDS_TIMEOUT.toLong())
-        if (suggestedWords != null) {
-            val isExternalVisible = mSuggestionStripViewAccessor.isExternalSuggestionVisible
-            if (isExternalVisible && !mWordComposer.isComposingWord()) {
-                return
-            }
-            if (!(suggestedWords.isPrediction && mLatinIME.tryShowExternalSuggestion())) {
-                mSuggestionStripViewAccessor.setSuggestions(suggestedWords)
-            }
-            if (!suggestedWords.isEmpty && settingsValues.isSuggestionsEnabledPerUserSettings()
-                && isInlineEmojiSearchAction()
-            ) {
-                mSuggestionStripViewAccessor.showSuggestionStrip()
-            }
+        var suggestedWords = holder.get(null, Constants.GET_SUGGESTED_WORDS_TIMEOUT.toLong())
+        if (suggestedWords == null) {
+            gaveUp.set(true)
+            suggestedWords = holder.get(null, 0) // they may have come in just before
         }
+        FrameMeter.keyboard.waited(System.nanoTime() - waitingSince)
+        suggestedWords?.let { showInStrip(it, settingsValues) }
         if (DebugFlags.DEBUG_ENABLED && suggestedWords != null) {
             Log.i("SuggestTrace", "updateStrip: composing=${mWordComposer.isComposingWord()}"
                 + " typedLen=${mWordComposer.getTypedWord().length}"
@@ -2654,6 +2657,19 @@ class InputLogic(
                 + " punctuation=${suggestedWords.isPunctuationSuggestions}")
             val runTimeMillis = System.currentTimeMillis() - startTimeMillis
             Log.d(TAG, "performUpdateSuggestionStripSync() : $runTimeMillis ms to finish")
+        }
+    }
+
+    /** Counts the requests for the strip, so that late words of an older one are dropped. Main thread. */
+    private var mStripRequest = 0
+
+    private fun showInStrip(suggestedWords: SuggestedWords, settingsValues: SettingsValues) {
+        if (mSuggestionStripViewAccessor.isExternalSuggestionVisible && !mWordComposer.isComposingWord()) return
+        if (!(suggestedWords.isPrediction && mLatinIME.tryShowExternalSuggestion())) {
+            mSuggestionStripViewAccessor.setSuggestions(suggestedWords)
+        }
+        if (!suggestedWords.isEmpty && settingsValues.isSuggestionsEnabledPerUserSettings() && isInlineEmojiSearchAction()) {
+            mSuggestionStripViewAccessor.showSuggestionStrip()
         }
     }
 
