@@ -30,11 +30,13 @@ object AppPrefs {
     const val KEY_SHORTCUT_PRESETS = "shortcut_presets_v1"
     const val KEY_OVERLAY_EDGE_LEFT = "overlay_edge_left"
     const val KEY_OVERLAY_Y = "overlay_y"
+    const val KEY_OVERLAY_KEYBOARD_OFFSET = "overlay_keyboard_offset"
 
     const val DEFAULT_ELEVENLABS_STREAM_MODEL = ElevenLabsLiveClient.DEFAULT_STREAM_MODEL
     const val DEFAULT_ELEVENLABS_RETRY_MODEL = ElevenLabsLiveClient.DEFAULT_RETRY_MODEL
-    const val DEFAULT_STREAMING_MODEL = "gemini-3.5-transcribe-live"
-    const val DEFAULT_RETRY_MODEL = "gemini-3.5-transcribe"
+    const val DEFAULT_STREAMING_MODEL = "gemini-transcribe-live-1"
+    // The dedicated transcribe models only take uploaded files, so saved audio goes to a general model.
+    const val DEFAULT_RETRY_MODEL = "gemini-3.5-flash-lite"
     const val DEFAULT_CLEANUP_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
     const val DEFAULT_CLEANUP_MODEL = "gemini-3.5-flash-lite"
 

@@ -11,7 +11,23 @@ object DictationPrefs {
     const val KEY_STYLE = "style_note"
     const val KEY_BLOCKED_APPS = "blocked_apps"
     const val KEY_MAX_SECONDS = "max_seconds"
+    const val KEY_START_TONE = "start_tone"
+    const val KEY_TRIGGER = "bubble_trigger"
+    const val KEY_ALWAYS_SHOW = "bubble_always"
     const val DEFAULT_MAX_SECONDS = 120
+
+    /** How pressing the bubble starts and stops the microphone. */
+    enum class Trigger(val label: String) {
+        BOTH("Hold to talk, or tap on and off"),
+        HOLD("Hold to talk only"),
+        TAP("Tap on, tap off only")
+    }
+
+    fun trigger(prefs: SharedPreferences): Trigger =
+        prefs.getString(KEY_TRIGGER, null).let { saved -> Trigger.entries.firstOrNull { it.name == saved } } ?: Trigger.BOTH
+
+    fun startTone(prefs: SharedPreferences) = prefs.getBoolean(KEY_START_TONE, true)
+    fun alwaysShow(prefs: SharedPreferences) = prefs.getBoolean(KEY_ALWAYS_SHOW, true)
 
     fun words(prefs: SharedPreferences): List<VocabEntry> =
         parseWords(prefs.getString(KEY_WORDS, "").orEmpty())

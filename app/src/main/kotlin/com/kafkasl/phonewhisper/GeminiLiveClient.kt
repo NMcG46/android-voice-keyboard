@@ -14,12 +14,13 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 object GeminiLiveClient {
-    private const val WS_ENDPOINT =
+    /** Replaced in tests. */
+    internal var wsEndpoint =
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     private const val REST_BASE =
         "https://generativelanguage.googleapis.com/v1beta/models"
 
-    private const val MAX_PRE_SETUP_CHUNKS = 150
+    private const val MAX_PRE_SETUP_CHUNKS = 240
     private const val FINISH_TIMEOUT_MS = 2200L
 
     private val wsClient = OkHttpClient.Builder()
@@ -302,7 +303,7 @@ object GeminiLiveClient {
                 finishTimer = null
                 partial = currentFullText()
                 ws = null
-                if (finishRequested) {
+                if (finishRequested && (partial.isNotEmpty() || code == 1000)) {
                     finishText = partial
                 } else {
                     errorMsg = reason.ifBlank { "Connection closed ($code)" }
@@ -335,7 +336,7 @@ object GeminiLiveClient {
     ): LiveSession {
         val session = LiveSession(model, languageBcp47, listener)
         val request = Request.Builder()
-            .url("$WS_ENDPOINT?key=$apiKey")
+            .url("$wsEndpoint?key=$apiKey")
             .build()
         val webSocket = wsClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -351,8 +352,14 @@ object GeminiLiveClient {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                val msg = t.message ?: response?.message ?: "Network error"
+                val msg = response?.let { "HTTP ${it.code} ${it.message}" } ?: t.message ?: "Network error"
                 session.onFailure(msg)
+            }
+
+            // Google reports a bad key or model by closing. onClosed only follows once this side closes too.
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                session.onClosed(code, reason)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {

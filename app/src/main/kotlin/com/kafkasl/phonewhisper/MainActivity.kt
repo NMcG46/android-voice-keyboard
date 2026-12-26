@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var promptRowSub: TextView
 
     private lateinit var wordsSub: TextView
+    private lateinit var triggerSub: TextView
     private lateinit var styleSub: TextView
     private lateinit var limitSub: TextView
     private lateinit var blockedSub: TextView
@@ -90,6 +91,19 @@ class MainActivity : AppCompatActivity() {
         root.addView(sectionHeader("Dictation"))
         shortcutsContainer = vertical(0)
         root.addView(shortcutsContainer)
+        val triggerRow = settingsRow("How the bubble works", "") { promptTrigger() }
+        triggerSub = triggerRow.findViewWithTag("subtitle")
+        root.addView(triggerRow)
+        root.addView(switchRow("Start tone", "A short sound when it's ready for you to talk",
+            DictationPrefs.startTone(prefs())) { on ->
+            prefs().edit().putBoolean(DictationPrefs.KEY_START_TONE, on).apply()
+            if (on) thread { StartTone.playAndWait() }
+        })
+        root.addView(switchRow("Show the bubble everywhere", "Even when no keyboard is open. With no text box, your words are copied.",
+            DictationPrefs.alwaysShow(prefs())) { on ->
+            prefs().edit().putBoolean(DictationPrefs.KEY_ALWAYS_SHOW, on).apply()
+            WhisperAccessibilityService.instance?.refreshBubble()
+        })
         wordsSub = addTextRow(root, "Words to recognize", DictationPrefs.KEY_WORDS,
             "One per line, such as a name or business term.\nAdd mishearings after an equals sign:\nName = misheard one, misheard two")
         styleSub = addTextRow(root, "Writing style", DictationPrefs.KEY_STYLE,
@@ -110,6 +124,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(updateRow)
 
         root.addView(sectionHeader("Help"))
+        root.addView(settingsRow("Not working?", "Find out what's wrong and copy a report to send") { runSelfCheck() })
         root.addView(settingsRow("Setup guide", "Go through each step again, with buttons to the right screens") {
             openSetup(SetupActivity.Step.WELCOME)
         })
@@ -302,6 +317,47 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(row)
         return row.findViewWithTag("subtitle")
+    }
+
+    private fun switchRow(title: String, subtitle: String, on: Boolean, onChange: (Boolean) -> Unit): View {
+        val switch = MaterialSwitch(this).apply { isChecked = on; isClickable = false }
+        return settingsRow(title, subtitle, switch) {
+            switch.isChecked = !switch.isChecked
+            onChange(switch.isChecked)
+        }
+    }
+
+    private fun promptTrigger() {
+        val choices = DictationPrefs.Trigger.entries
+        AlertDialog.Builder(this).setTitle("How the bubble works")
+            .setSingleChoiceItems(choices.map { it.label }.toTypedArray(), DictationPrefs.trigger(prefs()).ordinal) { dialog, i ->
+                prefs().edit().putString(DictationPrefs.KEY_TRIGGER, choices[i].name).apply()
+                dialog.dismiss()
+                refresh()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun runSelfCheck() {
+        val waiting = AlertDialog.Builder(this).setTitle("Checking...")
+            .setMessage("Say something out loud. This takes a few seconds.").show()
+        SelfCheck.run(applicationContext) { lines ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                waiting.dismiss()
+                AlertDialog.Builder(this)
+                    .setTitle(if (lines.all { it.ok }) "Everything checks out" else "Found a problem")
+                    .setMessage(lines.joinToString("\n\n") { "${if (it.ok) "✓" else "✗"} ${it.text}" } +
+                        "\n\nThe report has these results, recent errors and the app you were in. It never includes your key or your words.")
+                    .setPositiveButton("Copy report") { _, _ ->
+                        Diag.copyReport(this, lines)
+                        Toast.makeText(this, "Copied. Paste it to Claude.", Toast.LENGTH_LONG).show()
+                    }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+        }
     }
 
     private fun promptBlockedApps() {
@@ -780,6 +836,7 @@ class MainActivity : AppCompatActivity() {
         val sttKey = AppPrefs.activeSttApiKey(prefs())
         val hasModel = LocalTranscriber.availableModels(this).isNotEmpty()
 
+        triggerSub.text = DictationPrefs.trigger(prefs()).label
         cloudSwitch.isChecked = !useLocal
         cloudSub.text = if (!useLocal) {
             "Shows your words live as you talk"
