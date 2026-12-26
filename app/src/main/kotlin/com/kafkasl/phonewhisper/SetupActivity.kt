@@ -116,7 +116,7 @@ object RestrictedSettings {
 /** Walks a new user through setup, one task per screen. Each task has a button that opens the right place. */
 class SetupActivity : AppCompatActivity() {
 
-    enum class Step { WELCOME, MICROPHONE, BUBBLE, KEY, WORDS, UPDATES, KEYBOARD, TRY }
+    enum class Step { WELCOME, MICROPHONE, BUBBLE, KEY, UPDATES, KEYBOARD, TRY }
 
     companion object {
         const val KEY_DONE = "setup_done"
@@ -149,6 +149,7 @@ class SetupActivity : AppCompatActivity() {
         }
     }
     private var triedAllow = false
+    private var pasteOnFocus = false
     private var banner: UpdateBanner? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -177,12 +178,24 @@ class SetupActivity : AppCompatActivity() {
         Updater.onChange = { runOnUiThread { banner?.refresh() } }
         Updater.onScreenShown(this)
         contentResolver.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, keyboardWatch)
+        Return.stop()
         if (waitingForReturn) {
             waitingForReturn = false
+            if (step == Step.KEY) pasteOnFocus = true
+            // The phone allows it now, so straight on to the switch.
+            if (step == Step.BUBBLE && triedAllow && !isComplete(step) && RestrictedSettings.isBlocked(this) == false) return openSwitch()
             // Just switched on, so the next thing is to pick it.
             if (step == Step.KEYBOARD && Checkup.keyboard(this) == Checkup.Keyboard.ON) window.decorView.postDelayed(::pickKeyboard, 400)
             if (step != Step.KEY && isComplete(step)) next() else render()
         }
+    }
+
+    /** Android only lets the app in front read what was copied, and only once its window has focus. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || !pasteOnFocus) return
+        pasteOnFocus = false
+        if (step == Step.KEY && !checkingKey && !isComplete(step) && GeminiKey.looksCopied(copied())) pasteKey()
     }
 
     override fun onPause() {
@@ -212,7 +225,9 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun next() {
-        if (only) finish() else if (step == Step.TRY) finishSetup() else go(Step.entries[step.ordinal + 1])
+        if (only) finish() else if (step == Step.TRY) finishSetup()
+        // Whatever is already in order needs no screen of its own.
+        else go(Step.entries.drop(step.ordinal + 1).first { it == Step.TRY || !isComplete(it) })
     }
 
     private fun go(to: Step) {
@@ -232,6 +247,48 @@ class SetupActivity : AppCompatActivity() {
     private fun leaveFor(vararg intents: Intent) {
         waitingForReturn = true
         SetupLinks.open(this, *intents)
+        Return.watch(this, step)
+    }
+
+    /**
+     * Brings setup back by itself once the person has flipped the switch they were sent to, so nobody has to find
+     * their way back. Android lets the bubble's service do that, so it works from the moment the bubble is on.
+     */
+    private object Return {
+        private const val LOOK_AGAIN_MS = 400L
+        private const val MOST_LOOKS = 750
+        private val main = Handler(Looper.getMainLooper())
+
+        fun watch(from: SetupActivity, step: Step) {
+            stop()
+            if (step != Step.BUBBLE && step != Step.UPDATES && step != Step.KEYBOARD) return
+            val app = from.applicationContext
+            val only = from.only
+            var looks = 0
+            main.postDelayed(object : Runnable {
+                override fun run() {
+                    val back = WhisperAccessibilityService.instance
+                    if (back == null || !isSet(app, step)) {
+                        if (looks++ < MOST_LOOKS) main.postDelayed(this, LOOK_AGAIN_MS)
+                        return
+                    }
+                    try {
+                        back.startActivity(Intent(app, SetupActivity::class.java).putExtra(EXTRA_STEP, step.name).putExtra(EXTRA_ONLY, only)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                    } catch (_: Exception) {
+                        // The person can still come back by hand.
+                    }
+                }
+            }, LOOK_AGAIN_MS)
+        }
+
+        fun stop() = main.removeCallbacksAndMessages(null)
+
+        private fun isSet(app: Context, step: Step) = when (step) {
+            Step.UPDATES -> app.packageManager.canRequestPackageInstalls()
+            Step.KEYBOARD -> Checkup.keyboard(app) != Checkup.Keyboard.OFF
+            else -> true
+        }
     }
 
     // --- Screens ---
@@ -265,7 +322,6 @@ class SetupActivity : AppCompatActivity() {
             Step.MICROPHONE -> microphone(page, footer)
             Step.BUBBLE -> bubble(page, footer)
             Step.KEY -> key(page, footer)
-            Step.WORDS -> words(page, footer)
             Step.UPDATES -> updates(page, footer)
             Step.KEYBOARD -> keyboard(page, footer)
             Step.TRY -> tryIt(page, footer)
@@ -298,7 +354,7 @@ class SetupActivity : AppCompatActivity() {
         page.addView(numbered(1, "Hold the bubble and talk."))
         page.addView(numbered(2, "Let go."))
         page.addView(numbered(3, "Your message appears in the text box, cleaned up. You press Send."))
-        page.addView(body("Setup takes about 5 minutes. The steps are worded for your ${phone.name}, and each has a button to the right place.", top = 20))
+        page.addView(body("Setup takes about 3 minutes. The steps are worded for your ${phone.name}, and each has a button to the right place.", top = 20))
         footer.addView(primary("Start setup") { next() })
     }
 
@@ -350,8 +406,7 @@ class SetupActivity : AppCompatActivity() {
             RestrictedSettings.Stage.TURN_ON -> {
                 page.addView(numbered(1, "Tap the button below."))
                 page.addView(numbered(2, "Tap \"Hold to Talk\". If you don't see it, tap \"${phone.accessibilityGroup}\" first."))
-                page.addView(numbered(3, "Turn the switch on and tap \"Allow\"."))
-                page.addView(numbered(4, "Come back to this app."))
+                page.addView(numbered(3, "Turn the switch on and tap \"Allow\". This app comes back by itself."))
                 footer.addView(primary("Open accessibility settings") { openSwitch() })
             }
         }
@@ -372,7 +427,7 @@ class SetupActivity : AppCompatActivity() {
                 page.addView(numbered(1, "Tap the button below. It opens your phone's list of keyboards."))
                 page.addView(numbered(2, "Turn on the switch next to \"$name\"."))
                 page.addView(numbered(3, "Tap OK each time your phone asks. Android warns about every new keyboard."))
-                page.addView(numbered(4, "Come back to this app and pick $name."))
+                page.addView(numbered(4, "This app comes back and asks which keyboard to use. Pick $name."))
                 page.addView(body("By hand: ${phone.keyboardPath}.", muted = true, top = 16))
                 footer.addView(primary("Open the keyboard list") { leaveFor(SetupLinks.keyboards()) })
             }
@@ -408,37 +463,23 @@ class SetupActivity : AppCompatActivity() {
         }
         page.addView(numbered(1, "Tap \"Get my free key\" and sign in with Google."))
         page.addView(numbered(2, "Tap \"Create API key\", then copy the key."))
-        page.addView(numbered(3, "Come back here and tap \"Paste my key\"."))
-        page.addView(secondary("Get my free key") {
-            leaveFor(Intent(Intent.ACTION_VIEW, Uri.parse(SetupLinks.GEMINI_KEYS)))
-        })
+        page.addView(numbered(3, "Come back here. The key goes in by itself."))
         if (keyMessage.isNotEmpty()) page.addView(note(keyMessage))
         page.addView(body("Don't turn on billing if you want it to stay free. On the free plan, Google may use what you say to improve its products, so avoid private customer details.", muted = true, top = 16))
-        footer.addView(primary(if (checkingKey) "Checking your key..." else "Paste my key") { pasteKey() }
-            .apply { isEnabled = !checkingKey })
-        footer.addView(quiet("Skip for now") { keyMessage = ""; next() })
-    }
-
-    private fun words(page: LinearLayout, footer: LinearLayout) {
-        page.addView(title("Add names it should know"))
-        page.addView(body("List people, companies and products so they're always spelled right. Put one on each line. You can change this later."))
-        val input = EditText(this).apply {
-            background = Look.card(context)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            setTextColor(Look.INK)
-            setHintTextColor(Look.MUTED)
-            hint = "Maria Gonzalez\nAcme Plumbing"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                InputType.TYPE_TEXT_FLAG_CAP_WORDS
-            minLines = 5
-            gravity = Gravity.TOP or Gravity.START
-            setText(prefs().getString(DictationPrefs.KEY_WORDS, ""))
+        val beenThere = keyMessage.isNotEmpty() || GeminiKey.visited
+        val get = { GeminiKey.visited = true; leaveFor(Intent(Intent.ACTION_VIEW, Uri.parse(SetupLinks.GEMINI_KEYS))) }
+        when {
+            checkingKey -> footer.addView(primary("Checking your key...") {}.apply { isEnabled = false })
+            beenThere -> {
+                footer.addView(primary("Paste my key") { pasteKey() })
+                footer.addView(quiet("Get my free key") { get() })
+            }
+            else -> {
+                footer.addView(primary("Get my free key") { get() })
+                footer.addView(quiet("I already copied one") { pasteKey() })
+            }
         }
-        page.addView(input, spaced(16))
-        footer.addView(primary("Save and continue") {
-            prefs().edit().putString(DictationPrefs.KEY_WORDS, input.text.toString().trim()).apply()
-            next()
-        })
+        footer.addView(quiet("Skip for now") { keyMessage = ""; next() })
     }
 
     private fun updates(page: LinearLayout, footer: LinearLayout) {
@@ -446,8 +487,7 @@ class SetupActivity : AppCompatActivity() {
         page.addView(body("New versions download and install by themselves in the background. You won't need to visit a website again."))
         if (isComplete(Step.UPDATES)) return done(page, footer)
         page.addView(numbered(1, "Tap the button below."))
-        page.addView(numbered(2, "Turn on \"Allow from this source\"."))
-        page.addView(numbered(3, "Come back to this app."))
+        page.addView(numbered(2, "Turn on \"Allow from this source\". This app comes back by itself."))
         page.addView(body("You only hear about an update if your phone insists on a tap.", muted = true, top = 16))
         footer.addView(primary("Allow updates") { leaveFor(SetupLinks.allowUpdates(this)) })
         footer.addView(quiet("Skip for now") { next() })
@@ -496,9 +536,13 @@ class SetupActivity : AppCompatActivity() {
 
     // --- Gemini key ---
 
-    private fun pasteKey() {
+    private fun copied(): String {
         val clip = (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
-        val key = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        return clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+    }
+
+    private fun pasteKey() {
+        val key = copied()
         if (!GeminiKey.looksValid(key)) {
             keyMessage = "That doesn't look like a key. On the Google page, tap the copy button next to your key, then try again."
             render()
@@ -617,7 +661,13 @@ class SetupActivity : AppCompatActivity() {
 object GeminiKey {
     private val client get() = Net.client
 
+    /** The person has been to Google's page, so pasting comes next. */
+    var visited = false
+
     fun looksValid(key: String) = key.length in 20..200 && key.none { it.isWhitespace() } && "://" !in key
+
+    /** Sure enough to check it without being asked: every Google key starts in one of these ways. */
+    fun looksCopied(key: String) = looksValid(key) && (key.startsWith("AIza") || key.startsWith("AQ."))
 
     internal fun problemFor(httpCode: Int): String? = when (httpCode) {
         in 200..299 -> null
