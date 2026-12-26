@@ -58,7 +58,7 @@ fun SecondaryLayoutScreen(
         val numbers = listOf(LayoutType.NUMBER, LayoutType.NUMBER_ROW, LayoutType.NUMPAD,
             LayoutType.NUMPAD_LANDSCAPE, LayoutType.PHONE, LayoutType.PHONE_SYMBOLS)
         // rows before the first title are shown directly, the groups come after them
-        LayoutType.entries.filter { it != LayoutType.MAIN && !it.name.startsWith("CUSTOM") && it !in symbols + numbers }
+        LayoutType.entries.filter { it != LayoutType.MAIN && it != LayoutType.HANDWRITING_BOTTOM && !it.name.startsWith("CUSTOM") && it !in symbols + numbers }
             .forEach { list.add(Settings.PREF_LAYOUT_PREFIX + it.name) }
         // Add configured custom layouts
         for (i in 1..customCount) {
@@ -86,7 +86,7 @@ fun SecondaryLayoutScreen(
 }
 
 fun createLayoutSettings(context: Context): List<Setting> {
-    val list = LayoutType.entries.filter { it != LayoutType.MAIN }.flatMap { layoutType ->
+    val list = LayoutType.entries.filter { it != LayoutType.MAIN && it != LayoutType.HANDWRITING_BOTTOM }.flatMap { layoutType ->
         val mainSetting = Setting(context, Settings.PREF_LAYOUT_PREFIX + layoutType.name, layoutType.displayNameId) { setting ->
             val ctx = LocalContext.current
             val prefs = ctx.prefs()

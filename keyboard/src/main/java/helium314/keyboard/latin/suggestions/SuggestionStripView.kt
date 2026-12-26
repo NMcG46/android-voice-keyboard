@@ -424,7 +424,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             val suppressToolbarForAutofill = isExternalSuggestionVisible && (isPassword || !isToolbarManuallyOpen || isVoiceActive)
             val forceToolbar = mode == ToolbarMode.TOOLBAR_KEYS && !suppressToolbarForAutofill
             val effectiveToolbarVisible = !suppressToolbarForAutofill && (forceToolbar || toolbarVisible)
-            val showPinned = !locked && !effectiveToolbarVisible && mode != ToolbarMode.SUGGESTION_STRIP && !isVoiceActive
+            val micStays = effectiveToolbarVisible && mode == ToolbarMode.EXPANDABLE && ToolbarKey.VOICE in getPinnedToolbarKeys(context.prefs())
+            // the mic key keeps its corner while the toolbar is open, the other pinned keys are in the toolbar
+            pinnedKeys.forEach { if (it.tag != ToolbarKey.VOICE) it.isVisible = !micStays }
+            val showPinned = !locked && (!effectiveToolbarVisible || micStays) && mode != ToolbarMode.SUGGESTION_STRIP && !isVoiceActive
             val duration = Settings.getAnimationDuration(60)
             val prevToolbarVisible = toolbarContainer.isVisible
             val nextToolbarVisible = !locked && effectiveToolbarVisible
@@ -784,6 +787,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            setPaddingRelative(0, 0, 6.dpToPx(resources), 0) // like the pinned keys, so the mic doesn't move
         }
         container.addView(key(ContextCompat.getDrawable(context, R.drawable.ic_close)?.mutate(), context.getString(android.R.string.cancel), onCancel))
         val middle = waves ?: TextView(context).apply {
@@ -1692,7 +1696,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             val keysToRender = if (isSplitToolbar || mToolbarMode == ToolbarMode.TOOLBAR_KEYS || !Settings.getValues().mAutoHidePinnedKeys) {
                 getEnabledToolbarKeys(context.prefs())
             } else {
-                getEnabledToolbarKeys(context.prefs()).filterNot { it in pinnedKeysList }
+                getEnabledToolbarKeys(context.prefs()).filterNot { it == ToolbarKey.VOICE && it in pinnedKeysList }
             }
             for (key in keysToRender) {
                 if (key == ToolbarKey.GIF && isPassword) continue

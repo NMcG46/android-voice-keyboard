@@ -162,31 +162,7 @@ fun StorageScreen(
                 }
             }
 
-            // Section 1: Installed Plugins
-            StorageCategoryCard(
-                title = stringResource(R.string.storage_installed_plugins, data.plugins.size),
-                items = data.plugins,
-                emptyText = stringResource(R.string.storage_no_plugins),
-                onDeleteItem = { itemToDelete = it }
-            )
-
-            // Section 2: Offline Translation Models
-            StorageCategoryCard(
-                title = stringResource(R.string.storage_translation_models, data.translationModels.size),
-                items = data.translationModels,
-                emptyText = stringResource(R.string.storage_no_translation_models),
-                onDeleteItem = { itemToDelete = it }
-            )
-
-            // Section 3: Offline Handwriting Models
-            StorageCategoryCard(
-                title = stringResource(R.string.storage_handwriting_models, data.handwritingModels.size),
-                items = data.handwritingModels,
-                emptyText = stringResource(R.string.storage_no_handwriting_models),
-                onDeleteItem = { itemToDelete = it }
-            )
-
-            // Section 3b: App translations (language packs, only present once one was installed)
+            // App translations (language packs, only present once one was installed)
             if (data.languagePacks.isNotEmpty()) {
                 StorageCategoryCard(
                     title = stringResource(R.string.storage_language_packs, data.languagePacks.size),
