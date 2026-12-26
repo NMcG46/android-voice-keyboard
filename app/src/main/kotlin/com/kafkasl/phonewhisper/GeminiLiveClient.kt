@@ -34,11 +34,9 @@ object GeminiLiveClient {
     /** The finished text is here. Google's "done" message normally follows within a few milliseconds. */
     private const val SETTLE_MS = 250L
     private const val MAX_VOCABULARY = 100
-    private const val HEARD_NOTHING = "no speech heard"
     /** True when Google answered that the recording holds no words. */
-    fun heardNothing(error: String) = HEARD_NOTHING in error
+    fun heardNothing(error: String) = NotSpeech.HEARD_NOTHING in error
 
-    private const val NO_SPEECH = "NO_SPEECH"
 
     /** Set when Google turns down the full setup, so the next dictation uses the plainest one. */
     @Volatile internal var plainSetup = false
@@ -156,11 +154,11 @@ object GeminiLiveClient {
             }
             val sc = obj.optJSONObject("serverContent")
             if (sc != null) {
-                val interim = sc.optJSONObject("interimInputTranscription")?.optString("text")
+                val interim = sc.optJSONObject("interimInputTranscription")?.optString("text")?.let(NotSpeech::strip)
                 if (!interim.isNullOrEmpty()) {
                     events.add(ServerEvent.Interim(interim))
                 }
-                val finalTr = sc.optJSONObject("inputTranscription")?.optString("text")
+                val finalTr = sc.optJSONObject("inputTranscription")?.optString("text")?.let(NotSpeech::strip)
                 if (!finalTr.isNullOrEmpty()) {
                     events.add(ServerEvent.FinalSegment(finalTr))
                 }
@@ -189,8 +187,7 @@ object GeminiLiveClient {
                         }
                     }
                     val text = sb.toString().trim()
-                    if (NO_SPEECH in text) RestResult(null, HEARD_NOTHING)
-                    else if (text.isNotEmpty()) RestResult(text, null)
+                    if (text.isNotEmpty()) RestResult(text, null)
                     else RestResult(null, "Empty transcription response")
                 } else {
                     RestResult(null, "No candidates in response")
@@ -507,7 +504,7 @@ object GeminiLiveClient {
             else -> ""
         }
         val prompt = "Transcribe this audio verbatim$langHint. Write only words you clearly hear from the main speaker, and never guess or add any. " +
-            "Output only the transcript text. If there is no clear speech, output exactly $NO_SPEECH."
+            "Output only the transcript text. If nobody speaks, output exactly ${NotSpeech.MARK} and nothing else."
         val parts = JSONArray().apply {
             put(JSONObject().put("text", prompt))
             put(JSONObject().put("inlineData", JSONObject().apply {
@@ -538,7 +535,7 @@ object GeminiLiveClient {
                     callback(RestResult(null, "HTTP ${response.code}"))
                     return
                 }
-                callback(parseRestResponse(raw))
+                callback(NotSpeech.check(parseRestResponse(raw), wavBytes))
             }
         })
         return call
