@@ -214,10 +214,11 @@ private constructor(val themeId: Int, val mStyleId: Int) {
                 typedWordOverride = typedWord.toColorInt(), suggestionOverride = suggestion?.toColorInt()
             )
             return when (builtInName) {
-                THEME_APP -> KeyboardLook.current.run {
+                THEME_APP -> KeyboardLook.current.at(isNight).run {
                     DefaultColors(
                         themeStyle, hasBorders, accent, keyboard, key, sideKey, key, ink, muted,
-                        keyboardBackground = backgroundImage, autoCorrectOverride = ink, suggestionOverride = ink
+                        keyboardBackground = backgroundImage, autoCorrectOverride = ink, suggestionOverride = ink,
+                        action = action, onAction = onAction
                     )
                 }
                 THEME_DYNAMIC, THEME_DYNAMIC_VIVID, THEME_DYNAMIC_SUBTLE -> {

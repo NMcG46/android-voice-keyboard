@@ -189,7 +189,8 @@ class KeyboardWrapperView @JvmOverloads constructor(
                 it.id != R.id.btn_stop_one_handed_mode &&
                 it.id != R.id.btn_switch_one_handed_mode &&
                 it.id != R.id.btn_resize_one_handed_mode &&
-                it.id != R.id.touchpad_view
+                it.id != R.id.touchpad_view &&
+                it.id != R.id.keyboard_menu_view
             }
             if (activeChild != null) {
                 activeChild.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
@@ -248,6 +249,8 @@ class KeyboardWrapperView @JvmOverloads constructor(
 
         val isLeftGravity = oneHandedGravity == Gravity.LEFT
         val width = right - left
+        // the menu covers the keys and the space beside them
+        findViewById<View>(R.id.keyboard_menu_view)?.let { if (it.visibility != GONE) it.layout(0, 0, width, bottom - top) }
         val keyboardView = KeyboardSwitcher.getInstance().visibleKeyboardView ?: return
         val spareWidth = width - keyboardView.measuredWidth
 

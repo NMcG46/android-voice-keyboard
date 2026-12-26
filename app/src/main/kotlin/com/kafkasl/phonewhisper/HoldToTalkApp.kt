@@ -14,7 +14,14 @@ class HoldToTalkApp : App() {
         KeyboardLook.current = KeyboardLook(
             accent = Look.ACCENT, onAccent = Look.ON_FILL, keyboard = Look.KEYBOARD, key = Look.KEY, sideKey = Look.KEY_SIDE,
             keyCorner = Look.KEY_CORNER, ink = Look.INK, muted = Look.MUTED, screen = Look.BACKGROUND, card = Look.CARD,
-            line = Look.LINE, tint = Look.TINT, font = Look::regular, strongFont = Look::strong, mic = { Look.mic() }, onMic = Look.INK
+            line = Look.LINE, tint = Look.TINT, font = Look::regular, strongFont = Look::strong, mic = { Look.mic() }, onMic = Look.INK,
+            action = Look.KEY_ENTER, onAction = Look.ON_KEY_ENTER,
+            night = KeyboardLook(
+                accent = Look.KEY_ENTER, onAccent = Look.ON_KEY_ENTER, keyboard = Look.NIGHT_KEYBOARD, key = Look.NIGHT_KEY,
+                sideKey = Look.NIGHT_KEY_SIDE, keyCorner = Look.KEY_CORNER, ink = Look.NIGHT_INK, muted = Look.NIGHT_MUTED,
+                action = Look.KEY_ENTER, onAction = Look.ON_KEY_ENTER, dark = true, font = Look::regular, strongFont = Look::strong,
+                mic = { Look.mic(disc = Look.NIGHT_KEY) }, onMic = Look.NIGHT_INK
+            )
         )
         super.onCreate()
         KeyboardDictation.factory = ::MicKeyDictation
@@ -34,7 +41,7 @@ internal class MicKeyDictation(
     override fun start(): Boolean {
         // The key and settings can't be read between a restart and the first unlock.
         if (!context.getSystemService(UserManager::class.java).isUserUnlocked) {
-            listener.onError("Unlock your phone first, then dictate", false, null)
+            listener.onError("Unlock your phone first", false, null)
             return false
         }
         val started = DictationSession(context, this, field.textBefore, field.appPackage)
@@ -57,6 +64,7 @@ internal class MicKeyDictation(
         listener.onWorking()
     }
     override fun onFinal(text: String, raw: String) = listener.onFinal(text)
+    override fun onNothing() = listener.onNothing()
 
     override fun onError(problem: Problem.Explained, canRetry: Boolean) {
         val screen = when (problem.fix) {
@@ -65,7 +73,7 @@ internal class MicKeyDictation(
             Problem.Fix.BACKUP -> Intent(context, MainActivity::class.java).putExtra(PhoneBackup.EXTRA_OFFER, true)
             Problem.Fix.NONE -> null
         }
-        listener.onError(problem.text, canRetry, screen?.let {
+        listener.onError(problem.short, canRetry, screen?.let {
             Runnable { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         })
     }

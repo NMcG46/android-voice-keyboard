@@ -40,6 +40,8 @@ import helium314.keyboard.latin.InputView
 import helium314.keyboard.latin.KeyboardWrapperView
 import helium314.keyboard.latin.LastComposedWord
 import helium314.keyboard.latin.LatinIME
+import helium314.keyboard.latin.common.Constants
+import helium314.keyboard.latin.utils.getCodeForToolbarKey
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.RichInputMethodManager
 import helium314.keyboard.latin.RichInputMethodSubtype
@@ -92,6 +94,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
     private var mOcrCameraView: OcrCameraView? = null
     private var mOcrResultView: OcrResultView? = null
     private var mTouchpadView: TouchpadView? = null
+    private var mMenuView: KeyboardMenuView? = null
     private var mGifPickerView: helium314.keyboard.latin.gif.GifPickerView? = null
     var editorSession: Long = 1L
         private set
@@ -205,6 +208,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
     }
 
     fun onHideWindow() {
+        closeMenu()
         if (PointerTracker.isTouchpadModeActive()) {
             PointerTracker.setTouchpadModeActive(false)
             mKeyboardView?.alpha = 1f
@@ -300,6 +304,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
             PointerTracker.setTouchpadModeActive(false)
         }
         mTouchpadView?.visibility = View.GONE
+        hideMenuView()
         hideGifPicker()
         if (isOcrShowing) {
             hideOcrPanels()
@@ -560,6 +565,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
         } else {
             mTouchpadView?.visibility = View.GONE
         }
+        if (mMenuView?.isResizing == true) showKeysBelowMenu() else hideMenuView()
         // Any return to the main keyboard ends the touchpad, so bring back the one-handed controls it hid
         mKeyboardViewWrapper?.oneHandedControlsHidden = PointerTracker.sPersistentTouchpadModeActive && visibility == View.VISIBLE
     }
@@ -572,6 +578,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
         }
         PointerTracker.sPersistentTouchpadModeActive = false
         mTouchpadView?.visibility = View.GONE
+        hideMenuView()
         KeyboardActionListenerImpl.sPersistentTextEditModeActive = false
         mMainKeyboardFrame?.visibility = View.VISIBLE
         mKeyboardViewWrapper?.visibility = View.VISIBLE
@@ -627,6 +634,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
         }
         PointerTracker.sPersistentTouchpadModeActive = false
         mTouchpadView?.visibility = View.GONE
+        hideMenuView()
         if (KeyboardActionListenerImpl.sPersistentTextEditModeActive) mClipboardReturnsToTextEdit = true
         KeyboardActionListenerImpl.sPersistentTextEditModeActive = false
         mMainKeyboardFrame?.visibility = View.VISIBLE
@@ -687,6 +695,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
         }
         PointerTracker.sPersistentTouchpadModeActive = false
         mTouchpadView?.visibility = View.GONE
+        hideMenuView()
         KeyboardActionListenerImpl.sPersistentTextEditModeActive = false
         mMainKeyboardFrame?.visibility = View.VISIBLE
         mKeyboardViewWrapper?.visibility = View.VISIBLE
@@ -733,6 +742,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
         hideGifPicker()
         PointerTracker.sPersistentTouchpadModeActive = false
         mTouchpadView?.visibility = View.GONE
+        hideMenuView()
         KeyboardActionListenerImpl.sPersistentTextEditModeActive = false
         mMainKeyboardFrame?.visibility = View.VISIBLE
         mKeyboardView?.let {
@@ -772,6 +782,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
         if (DEBUG_ACTION) Log.d(TAG, "showOcrResult")
         PointerTracker.sPersistentTouchpadModeActive = false
         mTouchpadView?.visibility = View.GONE
+        hideMenuView()
         KeyboardActionListenerImpl.sPersistentTextEditModeActive = false
         mMainKeyboardFrame?.visibility = View.VISIBLE
         mKeyboardView?.let {
@@ -1047,6 +1058,47 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
 
     override fun toggleFloatingKeyboard() {
         mLatinIME?.floatingKeyboardManager?.toggle()
+    }
+
+    val isMenuShowing get() = mMenuView?.visibility == View.VISIBLE
+
+    fun toggleMenu() {
+        val menu = mMenuView ?: return
+        if (isMenuShowing) return closeMenu()
+        // from the emoji panel, the clipboard and the like, back to the keys first
+        if (mKeyboardView?.visibility != View.VISIBLE) {
+            resetToMainKeyboard()
+            returnToAlphabetKeyboard()
+        }
+        val keys = mKeyboardView ?: return
+        menu.setPadding(keys.paddingLeft, keys.paddingTop, keys.paddingRight, keys.paddingBottom)
+        menu.open()
+        keys.visibility = View.INVISIBLE
+        mKeyboardViewWrapper?.oneHandedControlsHidden = true
+        mKeyboardViewWrapper?.requestLayout()
+    }
+
+    fun closeMenu() {
+        if (!isMenuShowing) return
+        hideMenuView()
+        setMainKeyboardFrame(Settings.getValues(), KeyboardSwitchState.OTHER)
+    }
+
+    private fun hideMenuView() {
+        if (isMenuShowing) mMenuView?.close()
+    }
+
+    /** While the menu changes the keyboard's size, the keys show through it. */
+    fun showKeysBelowMenu() {
+        val keys = mKeyboardView ?: return
+        keys.visibility = View.VISIBLE
+        keys.alpha = 1f
+        mMenuView?.setPadding(keys.paddingLeft, keys.paddingTop, keys.paddingRight, keys.paddingBottom)
+    }
+
+    fun sendToolbarKey(key: ToolbarKey) {
+        val listener = mLatinIME?.mKeyboardActionListener ?: return
+        listener.onCodeInput(getCodeForToolbarKey(key), Constants.SUGGESTION_STRIP_COORDINATE, Constants.SUGGESTION_STRIP_COORDINATE, false)
     }
 
     private var mWasToolbarVisibleBeforeTouchpad = false
@@ -1467,6 +1519,9 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
 
         val touchpadView = inputView.findViewById<TouchpadView>(R.id.touchpad_view)
         mTouchpadView = touchpadView
+        mMenuView = inputView.findViewById<KeyboardMenuView>(R.id.keyboard_menu_view)?.also {
+            it.onVisibilityChange = { open -> mSuggestionStripView?.setMenuOpen(open) }
+        }
         if (PointerTracker.sPersistentTouchpadModeActive && touchpadView != null) {
             val listener = mLatinIME?.mKeyboardActionListener
             if (listener is KeyboardActionListenerImpl) {

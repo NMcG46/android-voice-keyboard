@@ -89,8 +89,8 @@ class ParserTest {
         assertIsExpected("""[[{ "label": "tab", "type": "navigation" }]]""", Expected(KeyCode.TAB, background = Key.BACKGROUND_TYPE_SPACEBAR))
 
         // default backgrounds (type is null)
-        // emoji -> FUNCTIONAL
-        assertIsExpected("""[[{ "label": "emoji" }]]""", Expected(KeyCode.EMOJI, background = Key.BACKGROUND_TYPE_FUNCTIONAL))
+        // emoji -> NORMAL, it looks like a letter key
+        assertIsExpected("""[[{ "label": "emoji" }]]""", Expected(KeyCode.EMOJI, background = Key.BACKGROUND_TYPE_NORMAL))
         // space -> SPACEBAR
         assertIsExpected("""[[{ "label": "space" }]]""", Expected(32, background = Key.BACKGROUND_TYPE_SPACEBAR))
         // action -> ACTION
@@ -728,7 +728,7 @@ f""", // no newline at the end
         val allKeys = keys.flatten()
 
         val kKey = allKeys.first { it.mLabel == "ক" }
-        assertEquals("খ", kKey.mHintLabel)
+        assertEquals(null, kKey.mHintLabel) // only numbers are shown on the keys
         val kPopupLabels = kKey.mPopupKeys?.mapNotNull { it.mLabel } ?: emptyList()
         assertEquals("খ", kPopupLabels.firstOrNull(), "Layout popup key 'খ' must precede symbols in popup keys")
         // a key with popups of its own gets no symbols by position (#801)
@@ -760,10 +760,10 @@ f""", // no newline at the end
         val oKey = allKeys.first { it.mLabel == "ö" }
         val cKey = allKeys.first { it.mLabel == "ç" }
 
-        assertEquals("[", gKey.mHintLabel)
-        assertEquals("]", uKey.mHintLabel)
-        assertEquals("<", oKey.mHintLabel)
-        assertEquals(">", cKey.mHintLabel)
+        assertEquals(null, gKey.mHintLabel) // only numbers are shown on the keys
+        assertEquals(null, uKey.mHintLabel)
+        assertEquals(null, oKey.mHintLabel)
+        assertEquals(null, cKey.mHintLabel)
 
         assertTrue(gKey.mPopupKeys?.any { it.mLabel == "[" } == true)
         assertTrue(uKey.mPopupKeys?.any { it.mLabel == "]" } == true)

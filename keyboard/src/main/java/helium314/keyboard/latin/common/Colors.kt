@@ -497,6 +497,9 @@ class DefaultColors (
     private val autoCorrectOverride: Int? = null,
     private val typedWordOverride: Int? = null,
     private val suggestionOverride: Int? = null,
+    /** own colors for the enter key and what is on it */
+    private val action: Int = accent,
+    private val onAction: Int? = null,
 ) : Colors {
     override val hasBackgroundImage = keyboardBackground != null
     private val navBar: Int
@@ -566,7 +569,7 @@ class DefaultColors (
                 else pressedStateList(brightenOrDarken(keyBackground, true), keyBackground)
             functionalKeyStateList = pressedStateList(brightenOrDarken(functionalKey, true), functionalKey)
             actionKeyStateList = if (themeStyle == STYLE_HOLO) functionalKeyStateList
-                else pressedStateList(brightenOrDarken(accent, true), accent)
+                else pressedStateList(brightenOrDarken(action, true), action)
             spaceBarStateList = if (themeStyle == STYLE_HOLO) pressedStateList(spaceBar, spaceBar)
                 else pressedStateList(brightenOrDarken(spaceBar, true), spaceBar)
         } else {
@@ -575,13 +578,14 @@ class DefaultColors (
             keyStateList = pressedStateList(keyBackground, Color.TRANSPARENT)
             functionalKeyStateList = keyStateList
             actionKeyStateList = if (themeStyle == STYLE_HOLO) functionalKeyStateList
-                else pressedStateList(brightenOrDarken(accent, true), accent)
+                else pressedStateList(brightenOrDarken(action, true), action)
             val borderlessSpaceBar = androidx.core.graphics.ColorUtils.blendARGB(background, spaceBar, 0.45f)
             spaceBarStateList = pressedStateList(brightenOrDarken(borderlessSpaceBar, true), borderlessSpaceBar)
         }
         keyTextFilter = colorFilter(keyText)
         actionKeyIconColorFilter = when {
             themeStyle == STYLE_HOLO -> keyTextFilter
+            onAction != null -> colorFilter(onAction)
             // the white icon may not have enough contrast, and can't be adjusted by the user
             isLightAccent(accent, background) -> colorFilter(Color.DKGRAY)
             else -> colorFilter(Color.WHITE)
@@ -589,8 +593,9 @@ class DefaultColors (
     }
 
     override fun get(color: ColorType): Int = when (color) {
-        TOOL_BAR_KEY_ENABLED_BACKGROUND, EMOJI_CATEGORY_SELECTED, ACTION_KEY_BACKGROUND,
+        TOOL_BAR_KEY_ENABLED_BACKGROUND, EMOJI_CATEGORY_SELECTED,
             CLIPBOARD_PIN, SHIFT_KEY_ICON -> accent
+        ACTION_KEY_BACKGROUND -> action
         AUTOFILL_BACKGROUND_CHIP -> if (themeStyle == STYLE_MATERIAL && !hasKeyBorders) background else adjustedBackground
         GESTURE_PREVIEW, POPUP_KEYS_BACKGROUND, MORE_SUGGESTIONS_BACKGROUND, KEY_PREVIEW_BACKGROUND -> adjustedBackground
         TOOL_BAR_EXPAND_KEY_BACKGROUND, CLIPBOARD_SUGGESTION_BACKGROUND -> doubleAdjustedBackground
@@ -612,7 +617,7 @@ class DefaultColors (
         SUGGESTION_TYPED_WORD -> typedWordOverride ?: adjustedSuggestionText
         SUGGESTED_WORD, SUGGESTION_VALID_WORD -> suggestionOverride ?: adjustedSuggestionText
         MORE_SUGGESTIONS_HINT -> adjustedSuggestionText
-        ACTION_KEY_ICON -> if (isLightAccent(accent, background)) Color.DKGRAY else Color.WHITE
+        ACTION_KEY_ICON -> onAction ?: if (isLightAccent(accent, background)) Color.DKGRAY else Color.WHITE
         EDIT_MODE_DELETE_BACKGROUND -> androidx.core.graphics.ColorUtils.blendARGB(accent, functionalKey, 0.4f)
         EDIT_MODE_FUNC_BACKGROUND -> androidx.core.graphics.ColorUtils.blendARGB(accent, functionalKey, 0.2f)
         EDIT_MODE_ALPHA_BACKGROUND -> androidx.core.graphics.ColorUtils.blendARGB(accent, functionalKey, 0.6f)

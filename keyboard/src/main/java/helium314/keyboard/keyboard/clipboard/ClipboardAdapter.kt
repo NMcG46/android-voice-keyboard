@@ -21,6 +21,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import androidx.core.graphics.ColorUtils
+import helium314.keyboard.latin.ClipPieces
 import helium314.keyboard.latin.ClipboardHistoryEntry
 import helium314.keyboard.latin.ClipboardHistoryManager
 import helium314.keyboard.latin.R
@@ -68,6 +69,7 @@ class ClipboardAdapter(
     val selectedEntryIds = mutableSetOf<Long>()
 
     var onSelectionChangedListener: ((selectedCount: Int, totalCount: Int) -> Unit)? = null
+    var onPieceClickListener: ((String) -> Unit)? = null
     var onClipLongClickListener: ((ClipboardHistoryEntry, View) -> Boolean)? = null
 
     private var adapterScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -357,6 +359,7 @@ class ClipboardAdapter(
         private val pinnedIconView: ImageView
         private val contentView: TextView
         private val imageContainer: View
+        private val piecesView: ViewGroup = view.findViewById(R.id.clipboard_entry_pieces)
         private val imageView: ImageView
 
         init {
@@ -441,6 +444,40 @@ class ClipboardAdapter(
                 contentView.text = historyEntry?.text?.take(1000) // truncate displayed text for performance reasons
             }
             pinnedIconView.visibility = if (historyEntry?.isPinned == true) View.VISIBLE else View.GONE
+
+            val text = historyEntry?.text?.takeIf { historyEntry.imageUri == null }
+            showPieces(text?.let { ClipPieces.known(it) }.orEmpty())
+            if (text != null && ClipPieces.known(text) == null) adapterScope.launch {
+                val pieces = withContext(Dispatchers.IO) { ClipPieces.find(itemView.context, text) }
+                if (itemView.tag == id) showPieces(pieces)
+            }
+        }
+
+        /** the useful parts of the clip, each pasted on its own by a tap */
+        private fun showPieces(pieces: List<String>) {
+            val row = piecesView.getChildAt(0) as ViewGroup
+            row.removeAllViews()
+            piecesView.visibility = if (pieces.isEmpty()) View.GONE else View.VISIBLE
+            val colors = Settings.getValues().mColors
+            val density = itemView.resources.displayMetrics.density
+            for (piece in pieces) {
+                row.addView(TextView(itemView.context).apply {
+                    this.text = piece
+                    typeface = itemTypeFace
+                    textSize = 14f
+                    maxLines = 1
+                    maxWidth = (150 * density).toInt()
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextColor(colors.get(ColorType.ACTION_KEY_ICON))
+                    background = GradientDrawable().apply {
+                        cornerRadius = 100 * density
+                        setColor(colors.get(ColorType.ACTION_KEY_BACKGROUND))
+                    }
+                    setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
+                    setOnClickListener { if (isSelectionMode) onClick(itemView) else onPieceClickListener?.invoke(piece) }
+                }, ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { marginEnd = (6 * density).toInt() })
+            }
         }
 
         fun bindSelection() {

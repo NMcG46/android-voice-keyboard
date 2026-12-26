@@ -267,7 +267,8 @@ class InputLogicTest {
             val before = latinIME.prefs().all.toMap()
             latinIME.keyboardActionListener.onCodeInput(-10079, 0, 0, false)
             latinIME.keyboardActionListener.onCodeInput(-10080, 0, 0, false)
-            assertEquals(before + mapOf(Settings.PREF_AUTO_CAP to false, Settings.PREF_FORCE_AUTO_CAPS to true), latinIME.prefs().all)
+            assertEquals(before + mapOf(Settings.PREF_AUTO_CAP to false, Settings.PREF_FORCE_AUTO_CAPS to true),
+                latinIME.prefs().all.filterKeys { it in before || !it.startsWith("pref_extracted_asset") }) // written in the background
             assertFalse(settingsValues.mAutoCap)
             assertTrue(settingsValues.mForceAutoCaps)
             assertTrue(settingsValues.mAutoCorrectEnabled)
@@ -337,6 +338,7 @@ class InputLogicTest {
         latinIME.prefs().edit {
             putBoolean(Settings.PREF_AUTO_SHOW_TOOLBAR, true)
             putBoolean(Settings.PREF_AUTO_HIDE_TOOLBAR, autoHide)
+            putBoolean(Settings.PREF_AUTO_SHOW_TOOLBAR_NO_SUGGESTIONS, false)
         }
         latinIME.settings.loadSettings(latinIME, Locale.US, settingsValues.mInputAttributes, ScriptUtils.SCRIPT_LATIN)
         val strip = SuggestionStripView(latinIME, null)
@@ -352,6 +354,7 @@ class InputLogicTest {
             latinIME.prefs().edit {
                 remove(Settings.PREF_AUTO_SHOW_TOOLBAR)
                 remove(Settings.PREF_AUTO_HIDE_TOOLBAR)
+                remove(Settings.PREF_AUTO_SHOW_TOOLBAR_NO_SUGGESTIONS)
             }
             latinIME.settings.loadSettings(latinIME, Locale.US, settingsValues.mInputAttributes, ScriptUtils.SCRIPT_LATIN)
         }
@@ -3224,6 +3227,42 @@ class InputLogicTest {
         assertTrue(dictation.cancelled)
         dictation.listener.onFinal("Never mind.") // too late
         assertEquals("hey ", text)
+    }
+
+    @Test fun `dictated words survive a broken result, silence and closing the keyboard`() {
+        val spoken = "please send the report to everyone before lunch today " + "and ask them to read it before the call at noon ".repeat(2).trim()
+        reset()
+        chainInput("hey ")
+        startDictation().second.let {
+            it.listener.onPartial(spoken)
+            it.stop()
+            it.listener.onPartial("please send")
+            assertEquals("hey $spoken", text)
+            it.listener.onFinal("please send")
+        }
+        assertEquals("hey $spoken ", text)
+
+        reset()
+        chainInput("hey ")
+        startDictation().second.let { it.listener.onPartial(spoken); it.listener.onNothing() }
+        assertEquals("hey $spoken", text)
+
+        reset()
+        chainInput("hey ")
+        startDictation().let { (voice, dictation) -> dictation.listener.onPartial(spoken); voice.release() }
+        assertEquals("hey $spoken", text)
+    }
+
+    @Test fun `tidying up may still shorten what was said`() {
+        reset()
+        chainInput("hey ")
+        startDictation().second.let { it.listener.onPartial("um so please uh send the report"); it.listener.onFinal("Please send the report.") }
+        assertEquals("hey Please send the report. ", text)
+
+        reset()
+        chainInput("hey ")
+        startDictation().second.let { it.listener.onPartial("see you at noon scratch that call me"); it.listener.onFinal("Call me.") }
+        assertEquals("hey Call me. ", text)
     }
 
     @Test fun `dictation without any words ends quietly and types nothing`() {

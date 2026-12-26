@@ -244,6 +244,7 @@ fun setToolbarButtonActivatedState(button: ImageButton) {
     val colors = Settings.getValues().mColors
     val hasActiveBackground = isLiveStyle || (activated && button.tag in listOf(INCOGNITO, ONE_HANDED, SPLIT, AUTOCORRECT, AUTO_CAP, FORCE_AUTO_CAPS, SELECT_MODE))
     if (hasActiveBackground) {
+        (button.background as? android.graphics.drawable.RippleDrawable)?.getDrawable(0)?.alpha = 255
         val enabledBgColor = colors.get(ColorType.TOOL_BAR_KEY_ENABLED_BACKGROUND)
         button.background?.let { DrawableCompat.setTint(it, enabledBgColor) }
         colors.setColor(button.background, ColorType.TOOL_BAR_KEY_ENABLED_BACKGROUND)
@@ -263,7 +264,8 @@ fun setToolbarButtonActivatedState(button: ImageButton) {
             DrawableCompat.setTintList(it, null)
             it.clearColorFilter()
         }
-        colors.setColor(button.background, ColorType.TOOL_BAR_EXPAND_KEY_BACKGROUND)
+        // icons stand free, only a touch shows their shape
+        (button.background as? android.graphics.drawable.RippleDrawable)?.getDrawable(0)?.alpha = 0
         if (button.drawable != null) {
             button.clearColorFilter()
             button.drawable.clearColorFilter()
@@ -379,14 +381,14 @@ private val excludedKeys by lazy {
 }
 
 val defaultToolbarPref by lazy {
-    val default = listOf(EMOJI, CLIPBOARD, NUMPAD, TEXT_EDIT, ONE_HANDED, UNDO, REDO, SETTINGS)
+    val default = listOf(TEXT_EDIT, CLIPBOARD, UNDO)
     val others = entries.filterNot { it in default || it in excludedKeys }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
 }
 
 val defaultPinnedToolbarPref by lazy {
-    val pinnedDefault = listOf(CLIPBOARD, VOICE) // the mic stays in the corner, easy to reach
+    val pinnedDefault = listOf(VOICE) // the mic stays in the corner, easy to reach
 
     (pinnedDefault + entries.filterNot { it in excludedKeys || it in pinnedDefault }).joinToString(Separators.ENTRY) {
         it.name + Separators.KV + (it in pinnedDefault)

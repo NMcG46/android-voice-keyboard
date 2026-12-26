@@ -246,6 +246,9 @@ class LatinIME : InputMethodService(),
         window?.window?.let { win ->
             win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             win.setWindowAnimations(0)
+            // the phone's full refresh rate, for smooth glides and waves
+            val rate = win.windowManager?.defaultDisplay?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 0f
+            if (rate > 60f && win.attributes.preferredRefreshRate != rate) win.attributes = win.attributes.apply { preferredRefreshRate = rate }
         }
 
         loadSettings()
@@ -1095,7 +1098,7 @@ class LatinIME : InputMethodService(),
             }
             optionsDialog = null
         }
-        voiceInputManager?.cancelVoice()
+        voiceInputManager?.release()
         updateVoiceKeepScreenOn(VoiceInputManager.VoiceState.IDLE)
         keyboardSwitcher.hideGifPicker()
         keyboardSwitcher.hideOcrPanels()
@@ -1135,7 +1138,7 @@ class LatinIME : InputMethodService(),
             keyboardSwitcher.hideOcrPanels()
         }
         ProofreadHelper.cancelCurrentJob()
-        voiceInputManager?.cancelVoice()
+        voiceInputManager?.release()
         updateVoiceKeepScreenOn(VoiceInputManager.VoiceState.IDLE)
         clipboardHistoryManager.onFinishInputView()
         AudioAndHapticFeedbackManager.getInstance().onFinishInputView()
@@ -2035,7 +2038,6 @@ class LatinIME : InputMethodService(),
                                 val shouldShow = when {
                                     currentSettings.mToolbarMode == ToolbarMode.TOOLBAR_KEYS -> true
                                     strip.isToolbarManuallyOpen -> true
-                                    currentSettings.mAutoShowToolbarNoSuggestions -> true
                                     currentSettings.mAutoHideToolbar -> false
                                     else -> false
                                 }
@@ -2205,11 +2207,23 @@ class LatinIME : InputMethodService(),
             keyboardSwitcher.hideGifPicker()
             return true
         }
+        if (keyCode == KeyEvent.KEYCODE_BACK && keyboardSwitcher.isMenuShowing) {
+            keyboardSwitcher.closeMenu()
+            backClosedMenu = true
+            return true
+        }
         if (keyboardActionListener.onKeyDown(keyCode, keyEvent)) return true
         return super.onKeyDown(keyCode, keyEvent)
     }
 
+    /** the press that closed the menu must not also hide the keyboard when it is released */
+    private var backClosedMenu = false
+
     override fun onKeyUp(keyCode: Int, keyEvent: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && backClosedMenu) {
+            backClosedMenu = false
+            return true
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK && isShowingOptionDialog()) {
             return true
         }
@@ -2240,13 +2254,13 @@ class LatinIME : InputMethodService(),
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (Intent.ACTION_SCREEN_OFF == intent.action) {
-                voiceInputManager?.cancelVoice()
+                voiceInputManager?.release()
                 updateVoiceKeepScreenOn(VoiceInputManager.VoiceState.IDLE)
             }
         }
     }
 
-    fun launchSettings() {
+    fun launchSettings(screen: String? = null) {
         inputLogic.commitTyped(settings.current, LastComposedWord.NOT_A_SEPARATOR)
         requestHideSelf(0)
         keyboardSwitcher.mainKeyboardView?.closing()
@@ -2254,6 +2268,7 @@ class LatinIME : InputMethodService(),
         val intent = Intent(this, SettingsActivity2::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("from_ime", true)
+            if (screen != null) putExtra("screen", screen)
         }
         startActivity(intent)
     }
@@ -2368,7 +2383,7 @@ class LatinIME : InputMethodService(),
         helium314.keyboard.latin.ocr.OcrPluginLoader.release()
         helium314.keyboard.latin.translation.TranslationLoader.unloadPlugin()
         helium314.keyboard.latin.gif.GifImageLoader.clearMemory()
-        voiceInputManager?.cancelVoice()
+        voiceInputManager?.release()
         if (forceUnbindVoice) {
         } else {
         }
