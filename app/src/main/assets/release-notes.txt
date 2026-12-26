@@ -1,4 +1,5 @@
 1.28
+Size: 22.8 MB
 - Resize the keyboard by dragging its top edge. The keys follow your finger, and there are no percentages to think about. Tap Reset if you want the usual size back.
 - Pressing a key is lighter work now. The keyboard used to redraw every key on each touch. Now it redraws only what changed.
 - The letter that popped up above each key is off now, for a calmer feel. The key itself lights up more clearly instead. Want it back? Turn on "Popup on keypress" in the keyboard's settings. Holding a key for accents and symbols works as before.
