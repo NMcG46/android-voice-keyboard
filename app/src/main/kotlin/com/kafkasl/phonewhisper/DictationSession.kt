@@ -61,6 +61,11 @@ class DictationSession internal constructor(
         fun onNothing() {}
         /** Where there is little room, show [Problem.Explained.short]. */
         fun onError(problem: Problem.Explained, canRetry: Boolean)
+        /**
+         * Comes seconds or minutes after onFinal, even after cancel(), when that text was missing words and the whole of it is known after
+         * all. Put it in place of the first one if that is still in the box, and never while the person is typing.
+         */
+        fun onBetter(text: String) {}
     }
 
     private enum class State { NEW, RECORDING, WORKING, FAILED, OVER }
@@ -88,6 +93,11 @@ class DictationSession internal constructor(
     val meter = SoundMeter()
     private var liveText: String? = null
     private var liveFailed = false
+    /** Tries since the last words came in. */
+    @Volatile private var reconnects = 0
+    /** What was heard before the live connection dropped and came back. */
+    @Volatile private var beforeDrop = ""
+    private var repair: Repair? = null
     private var captureEnded = false
     private var call: Call? = null
     private val timeLimit = Runnable { stop() }
@@ -133,6 +143,8 @@ class DictationSession internal constructor(
         if ((state == State.RECORDING || state == State.WORKING) && (heard.isNotBlank() || voice.voicedMs > 1000)) {
             save(heard, heard.ifBlank { null }, RecordingStore.STATUS_COMPLETED)
         }
+        // After onFinal, a repair goes on, because its words belong to a message that is already in the box.
+        if (state != State.OVER) repair?.stop()
         state = State.OVER
         capturing = false
         main.removeCallbacksAndMessages(null)
@@ -144,6 +156,7 @@ class DictationSession internal constructor(
 
     fun retry() {
         if (state != State.FAILED) return
+        repair?.stop()
         state = State.WORKING
         listener.onWorking()
         if (onPhone) transcribeOnPhone() else sendRecording()
@@ -187,14 +200,15 @@ class DictationSession internal constructor(
             override fun onReady() = timings.mark(Timings.Step.READY)
 
             override fun onTranscriptUpdate(committed: String, interim: String) {
-                val text = listOf(committed.trim(), interim.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+                val text = listOf(beforeDrop, committed.trim(), interim.trim()).filter { it.isNotEmpty() }.joinToString(" ")
                 timings.words()
+                reconnects = 0
                 if (text.isNotEmpty()) heard = Heard.whole(text, heard)
                 main.post { if (state == State.RECORDING && text.isNotEmpty()) listener.onPartial(text) }
             }
 
             override fun onFinalized(fullText: String) = onMain {
-                liveText = fullText.trim()
+                liveText = "$beforeDrop $fullText".trim()
                 if (state == State.WORKING && captureEnded) useLiveText()
             }
 
@@ -202,7 +216,12 @@ class DictationSession internal constructor(
                 Diag.log(app, "session live error: $message")
                 live = null
                 liveFailed = true
-                if (state == State.WORKING && captureEnded) sendRecording()
+                beforeDrop = heard
+                val hopeless = Problem.explain(message).fix == Problem.Fix.KEY || Problem.isLimit(message)
+                if (state == State.RECORDING && !hopeless && reconnects++ < 4) {
+                    main.postDelayed({ if (state == State.RECORDING && live == null) live = connect() }, 400L * reconnects)
+                }
+                if (state == State.WORKING && captureEnded) { if (heard.isNotBlank()) clean(heard, sure = false) else sendRecording() }
             }
         }
         return if (elevenLabs) {
@@ -222,15 +241,16 @@ class DictationSession internal constructor(
             peak != 0 && voice.voicedMs < VoiceFocus.MIN_SPEECH_MS && Heard.wordsOf(heard).size <= 3 -> { heard = ""; nothing() }
             peak == 0 -> fail(Problem.Explained("Your phone sent only silence. Another app may be using the microphone.", short = "Mic is busy"), canRetry = false)
             onPhone -> transcribeOnPhone()
-            liveFailed -> sendRecording()
+            live == null -> if (heard.isNotBlank()) clean(heard, sure = false) else sendRecording()
             else -> live?.finish()
         }
     }
 
     private fun useLiveText() {
+        val complete = (live as? GeminiLiveClient.LiveSession)?.isComplete ?: true
         live = null
         val text = liveText.orEmpty()
-        if (text.isEmpty()) sendRecording() else clean(text)
+        if (text.isEmpty()) sendRecording() else clean(text, sure = complete && !liveFailed && !Repair.looksShort(text, voice.voicedMs))
     }
 
     /** Sends the whole recording at once. Used when the live connection dropped or heard nothing. */
@@ -259,8 +279,11 @@ class DictationSession internal constructor(
             Diag.log(app, "session using the phone instead: $error")
             onPhone = true
             transcribeOnPhone()
+        } else if (heard.isNotBlank()) {
+            clean(heard, sure = false)
         } else {
             fail(problem, canRetry = true)
+            if (problem.fix != Problem.Fix.KEY) tryAgainLater()
         }
     }
 
@@ -282,8 +305,13 @@ class DictationSession internal constructor(
         }
     }
 
-    private fun clean(result: String) {
+    private fun clean(result: String, sure: Boolean = true) {
         val raw = Heard.whole(result, heard)
+        if (!sure) {
+            finish(Cleanup.offline(raw, DictationPrefs.words(prefs)), raw)
+            fillIn(raw)
+            return
+        }
         timings.mark(Timings.Step.WORDS)
         if (!preset.postProcess) return finish(raw, raw)
         val words = DictationPrefs.words(prefs)
@@ -356,6 +384,27 @@ class DictationSession internal constructor(
         save(heard, null, RecordingStore.STATUS_FAILED)
         Diag.log(app, "session failed: ${problem.text}")
         listener.onError(problem, canRetry)
+    }
+
+    /** Keeps sending a recording that gave no words at all, so the text comes even if nobody taps to retry. */
+    private fun tryAgainLater() {
+        val wav = wav(recording())
+        repair = Repair(app, preset, "", { wav }) { text ->
+            if (state == State.FAILED) {
+                state = State.WORKING
+                clean(text)
+            }
+        }.also { it.start() }
+    }
+
+    private fun fillIn(raw: String) {
+        val wav = wav(recording())
+        repair = Repair(app, preset, raw, { wav }) { whole ->
+            val words = DictationPrefs.words(prefs)
+            val quick = Cleanup.offline(whole, words)
+            save(whole, quick, RecordingStore.STATUS_COMPLETED)
+            listener.onBetter(quick)
+        }.also { it.start() }
     }
 
     /** Runs [block] on the main thread unless the session has ended by then. */

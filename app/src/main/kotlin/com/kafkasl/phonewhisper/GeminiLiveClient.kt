@@ -230,6 +230,10 @@ object GeminiLiveClient {
         private var finishTimer: ScheduledFuture<*>? = null
         private var endSentAt = 0L
 
+        /** False when the text had to be pieced together, because Google never sent a finished version of all of it. */
+        @get:Synchronized val isComplete: Boolean
+            get() = committedSegments.isNotEmpty() && wordsOf(currentCommittedText()).size + 2 > wordsOf(fullest).size
+
         internal fun attach(webSocket: WebSocket) {
             val over = synchronized(this) { if (!terminated.get()) ws = webSocket; terminated.get() }
             if (over) webSocket.cancel()
@@ -362,8 +366,7 @@ object GeminiLiveClient {
                             if (streamEndSent) {
                                 finalAfterStop = manual
                                 // A long message comes in several pieces, so wait on while words are still missing.
-                                val complete = wordsOf(currentCommittedText()).size + 2 > wordsOf(fullest).size
-                                scheduleFinishTimeout(if (manual && complete) SETTLE_MS else FINISH_TIMEOUT_MS)
+                                scheduleFinishTimeout(if (manual && isComplete) SETTLE_MS else FINISH_TIMEOUT_MS)
                             }
                         }
                         is ServerEvent.GenerationComplete -> {
