@@ -51,6 +51,8 @@ import helium314.keyboard.latin.handwriting.HandwritingLoader
 import helium314.keyboard.latin.handwriting.HandwritingView
 import helium314.keyboard.latin.ocr.OcrCameraView
 import helium314.keyboard.latin.ocr.OcrResultView
+import helium314.keyboard.latin.gif.GifPickerView
+import helium314.keyboard.latin.gif.Klipy
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.cjk.CjkCandidateStripView
 import helium314.keyboard.latin.cjk.CjkInputManager
@@ -95,7 +97,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
     private var mOcrResultView: OcrResultView? = null
     private var mTouchpadView: TouchpadView? = null
     private var mMenuView: KeyboardMenuView? = null
-    private var mGifPickerView: helium314.keyboard.latin.gif.GifPickerView? = null
+    private var mGifPickerView: GifPickerView? = null
     var editorSession: Long = 1L
         private set
     private var mFakeToastView: TextView? = null
@@ -342,9 +344,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
 
     fun hideGifPicker() {
         mGifPickerView?.let {
-            if (it.isShown || it.visibility == View.VISIBLE) {
-                it.close()
-            }
+            it.close()
             it.visibility = View.GONE
         }
         val stripVisibility = if (Settings.getValues().mToolbarMode == ToolbarMode.HIDDEN) View.GONE else View.VISIBLE
@@ -353,11 +353,19 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
 
     fun setGifPickerKeyboard() {
         val latinIme = mLatinIME ?: return
-        if (InputTypeUtils.isAnyPasswordInputType(latinIme.currentInputEditorInfo?.inputType ?: 0)) return
+        if (!Klipy.isAvailable || InputTypeUtils.isAnyPasswordInputType(latinIme.currentInputEditorInfo?.inputType ?: 0)) return
         latinIme.inputLogic.commitTyped(Settings.getValues(), LastComposedWord.NOT_A_SEPARATOR)
         setKeyboard(KeyboardId.ELEMENT_ALPHABET, KeyboardSwitchState.OTHER)
-        mStripContainer?.visibility = View.GONE
+        val strip = mStripContainer
+        val fullHeight = (strip?.takeIf { it.visibility == View.VISIBLE }?.height ?: 0) +
+            (mKeyboardViewWrapper?.height ?: 0) - (mKeyboardView?.paddingBottom ?: 0)
+        strip?.visibility = View.GONE
         mGifPickerView?.let { v ->
+            v.fullHeight = fullHeight
+            v.onKeysWanted = { wanted ->
+                mKeyboardViewWrapper?.visibility = if (wanted) View.VISIBLE else View.GONE
+                mCurrentInputView?.updateBottomPadding() // the panel itself is above the navigation bar without the keys
+            }
             v.targetProvider = { latinIme.currentInputConnection to latinIme.currentInputEditorInfo }
             v.sessionProvider = { editorSession }
             v.onCloseRequested = {
@@ -375,7 +383,7 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
             return picker.isShown || picker.visibility == View.VISIBLE
         }
 
-    val gifPickerView: helium314.keyboard.latin.gif.GifPickerView? get() = mGifPickerView
+    val gifPickerView: GifPickerView? get() = mGifPickerView
     val clipboardHistoryView: ClipboardHistoryView? get() = mClipboardHistoryView
 
     fun onGifSearchKey(code: Int): Boolean = isGifPickerShowing && mGifPickerView?.onHostKey(code) == true

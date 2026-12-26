@@ -36,6 +36,7 @@ import helium314.keyboard.latin.AudioAndHapticFeedbackManager
 import helium314.keyboard.latin.FloatingKeyboardManager
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.ColorType
+import helium314.keyboard.latin.gif.Klipy
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.ToolbarKey
@@ -46,8 +47,11 @@ import helium314.keyboard.latin.utils.prefs
 enum class MenuTile(val key: ToolbarKey?, @StringRes val label: Int, @DrawableRes val icon: Int = 0) {
     SETTINGS(ToolbarKey.SETTINGS, R.string.settings),
     CLIPBOARD(ToolbarKey.CLIPBOARD, R.string.clipboard),
+    GIF(ToolbarKey.GIF, R.string.menu_gif),
     SIZE(null, R.string.menu_size, R.drawable.ic_keyboard_size),
     COLORS(null, R.string.menu_colors, R.drawable.ic_keyboard_colors),
+    SOUND(null, R.string.menu_sound, R.drawable.ic_keyboard_sound),
+    VIBRATION(null, R.string.menu_vibration, R.drawable.ic_keyboard_vibration),
     NUMBER_ROW(null, R.string.menu_number_row, R.drawable.ic_keyboard_number_row),
     ONE_HANDED(ToolbarKey.ONE_HANDED, R.string.menu_one_handed),
     FLOATING(ToolbarKey.FLOATING, R.string.menu_floating),
@@ -61,14 +65,15 @@ enum class MenuTile(val key: ToolbarKey?, @StringRes val label: Int, @DrawableRe
     REDO(ToolbarKey.REDO, R.string.redo);
 
     /** these only switch something, so the menu stays open and shows the new state */
-    val staysOpen get() = this == AUTOCORRECT || this == INCOGNITO
+    val staysOpen get() = this == AUTOCORRECT || this == INCOGNITO || this == SOUND || this == VIBRATION
 
     companion object {
-        private val shownByDefault = entries - setOf(TOUCHPAD, SPLIT, REDO)
+        val available get() = if (Klipy.isAvailable) entries.toList() else entries - GIF
+        private val shownByDefault get() = available - setOf(TOUCHPAD, SPLIT, REDO)
 
         fun shown(prefs: SharedPreferences): List<MenuTile> =
             prefs.getString(Settings.PREF_MENU_TILES, null)
-                ?.split(",")?.mapNotNull { name -> entries.firstOrNull { it.name == name } }?.distinct()
+                ?.split(",")?.mapNotNull { name -> available.firstOrNull { it.name == name } }?.distinct()
                 ?.takeIf { it.isNotEmpty() }
                 ?: shownByDefault
 
@@ -216,6 +221,8 @@ class KeyboardMenuView @JvmOverloads constructor(
     private fun isOn(tile: MenuTile): Boolean {
         val values = Settings.getValues()
         return when (tile) {
+            MenuTile.SOUND -> prefs.getBoolean(Settings.PREF_SOUND_ON, Defaults.PREF_SOUND_ON)
+            MenuTile.VIBRATION -> prefs.getBoolean(Settings.PREF_VIBRATE_ON, Defaults.PREF_VIBRATE_ON)
             MenuTile.NUMBER_ROW -> values.mShowsNumberRow
             MenuTile.ONE_HANDED -> values.mOneHandedModeEnabled
             MenuTile.FLOATING -> FloatingKeyboardManager.isFloatingMode(context)
@@ -234,6 +241,8 @@ class KeyboardMenuView @JvmOverloads constructor(
                 switcher.closeMenu()
                 switcher.latinIME?.launchSettings("appearance_theme")
             }
+            MenuTile.SOUND -> flip(Settings.PREF_SOUND_ON, Defaults.PREF_SOUND_ON)
+            MenuTile.VIBRATION -> flip(Settings.PREF_VIBRATE_ON, Defaults.PREF_VIBRATE_ON)
             MenuTile.NUMBER_ROW -> {
                 prefs.edit { putBoolean(Settings.PREF_SHOW_NUMBER_ROW, !Settings.getValues().mShowsNumberRow) }
                 switcher.closeMenu()
@@ -245,6 +254,13 @@ class KeyboardMenuView @JvmOverloads constructor(
                 if (tile.staysOpen) showTiles()
             }
         }
+    }
+
+    /** Turns key sounds or vibration on or off, and lets the person hear and feel the result. */
+    private fun flip(key: String, default: Boolean) {
+        prefs.edit { putBoolean(key, !prefs.getBoolean(key, default)) }
+        showTiles()
+        AudioAndHapticFeedbackManager.getInstance().tryOut(this)
     }
 
     // ---- rearranging ----
@@ -259,8 +275,8 @@ class KeyboardMenuView @JvmOverloads constructor(
         val list = RecyclerView(context)
         lateinit var helper: ItemTouchHelper
         val adapter = object : RecyclerView.Adapter<Holder>() {
-            private fun hidden() = MenuTile.entries - shown.toSet()
-            override fun getItemCount() = MenuTile.entries.size
+            private fun hidden() = MenuTile.available - shown.toSet()
+            override fun getItemCount() = MenuTile.available.size
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(FrameLayout(context).apply {
                 layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, 54.dp)
             })
@@ -438,7 +454,7 @@ class KeyboardMenuView @JvmOverloads constructor(
         const val ROWS = 3
         const val TILES_PER_PAGE = COLUMNS * ROWS
         const val STEP = 0.04f
-        val SWITCHES = setOf(MenuTile.NUMBER_ROW, MenuTile.ONE_HANDED, MenuTile.FLOATING, MenuTile.AUTOCORRECT, MenuTile.INCOGNITO, MenuTile.SPLIT)
+        val SWITCHES = setOf(MenuTile.SOUND, MenuTile.VIBRATION, MenuTile.NUMBER_ROW, MenuTile.ONE_HANDED, MenuTile.FLOATING, MenuTile.AUTOCORRECT, MenuTile.INCOGNITO, MenuTile.SPLIT)
         val EASE = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
     }
 }

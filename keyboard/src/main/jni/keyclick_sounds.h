@@ -1,0 +1,104 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * The sounds of the keys: recordings of real things, and a few made here. All of them start with their very first
+ * sample, so nothing of the clip itself can make a key sound late.
+ */
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+#include "keyclick_recordings.h"
+
+namespace keyclick {
+
+enum Kind { LETTER, SPACE, DELETE, ENTER, KINDS };
+constexpr int VARIANTS = 4; // the same sound over and over gets tiring
+constexpr int RATE = 48000; // of all sounds, Android converts it where a phone wants another one
+constexpr int MAX_LENGTH = RATE / 4;
+
+struct Sound {
+    int16_t samples[MAX_LENGTH];
+    int length = 0;
+};
+
+struct Recording {
+    const int16_t *samples;
+    int length;
+};
+
+#define RECORDING(name) {name, static_cast<int>(sizeof(name) / sizeof(name[0]))}
+constexpr Recording RECORDINGS[] = {RECORDING(WOOD), RECORDING(BLOCK), RECORDING(KEY), RECORDING(MARIMBA), RECORDING(DROP)};
+#undef RECORDING
+constexpr int RECORDING_COUNT = sizeof(RECORDINGS) / sizeof(RECORDINGS[0]);
+
+struct Style {
+    float popHigh, popLow; // the pop slides from the first pitch to the second, in Hz
+    float popMs;           // how fast it fades
+    float click;           // how much of the short, bright click at the start
+    float clickMs;
+    float body, bodyHz, bodyMs; // the low thump underneath
+};
+
+// the styles after the recordings
+constexpr Style STYLES[] = {
+    {1900, 620, 13, 0.55f, 1.6f, 0.45f, 210, 20}, // click and pop
+    {1100, 420, 11, 0.12f, 1.2f, 0.40f, 170, 16}, // soft
+    {900, 260, 20, 0.35f, 2.2f, 0.80f, 120, 30},  // deep
+};
+constexpr int STYLE_COUNT = sizeof(STYLES) / sizeof(STYLES[0]);
+
+/** Bigger keys sound lower: space and enter. Delete is a little lighter. */
+inline float pitchOf(int kind, int variant) {
+    constexpr float SIZE[KINDS] = {1.0f, 0.8f, 1.13f, 0.87f};
+    return SIZE[kind] * (1.0f + (variant - (VARIANTS - 1) / 2.0f) * 0.03f);
+}
+
+inline void play(const Recording &recording, float pitch, Sound &out) {
+    out.length = std::min(MAX_LENGTH, static_cast<int>((recording.length - 1) / pitch));
+    for (int i = 0; i < out.length; i++) {
+        const float at = i * pitch;
+        const int before = static_cast<int>(at);
+        const float part = at - before;
+        const float sample = recording.samples[before] * (1 - part) + recording.samples[before + 1] * part;
+        out.samples[i] = static_cast<int16_t>(sample * 0.8f);
+    }
+}
+
+inline float madeSample(const Style &s, float pitch, float stretch, float t, float &popPhase, float &bodyPhase, float bright) {
+    constexpr float TWO_PI = 6.2831853f;
+    popPhase += TWO_PI * (s.popLow + (s.popHigh - s.popLow) * std::exp(-t / 4.0f)) * pitch / RATE;
+    bodyPhase += TWO_PI * s.bodyHz * pitch / RATE;
+    return std::sin(popPhase) * std::exp(-t / (s.popMs * stretch * 0.5f))
+        + s.click * bright * std::exp(-t / s.clickMs)
+        + s.body * std::sin(bodyPhase) * std::exp(-t / (s.bodyMs * stretch * 0.5f));
+}
+
+inline void make(const Style &style, int kind, int variant, Sound &out) {
+    constexpr float LENGTH[KINDS] = {1.0f, 1.35f, 0.85f, 1.25f};
+    constexpr float MS = RATE / 1000.0f;
+    out.length = static_cast<int>(90 * MS);
+    float peak = 1;
+    for (int pass = 0; pass < 2; pass++) { // the first only finds how loud it gets
+        uint32_t noise = 0x9E3779B9u * (variant + 1) + kind;
+        float popPhase = 0, bodyPhase = 0, lastNoise = 0, highest = 0;
+        for (int i = 0; i < out.length; i++) {
+            noise ^= noise << 13; noise ^= noise >> 17; noise ^= noise << 5;
+            const float white = static_cast<float>(noise) / 2147483648.0f - 1.0f;
+            const float sample = madeSample(style, pitchOf(kind, variant), LENGTH[kind], i / MS, popPhase, bodyPhase, white - lastNoise)
+                * std::min(1.0f, (out.length - i) / (10 * MS));
+            lastNoise = white;
+            highest = std::max(highest, std::fabs(sample));
+            if (pass == 1) out.samples[i] = static_cast<int16_t>(sample * 0.8f / peak * 32000);
+        }
+        peak = highest;
+    }
+}
+
+inline void render(int style, int kind, int variant, Sound &out) {
+    if (style < RECORDING_COUNT) play(RECORDINGS[std::max(style, 0)], pitchOf(kind, variant), out);
+    else make(STYLES[std::min(style - RECORDING_COUNT, STYLE_COUNT - 1)], kind, variant, out);
+}
+
+} // namespace keyclick

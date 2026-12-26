@@ -66,6 +66,7 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
         </service>
 
         <activity android:name="helium314.keyboard.settings.SettingsActivity"
+                android:enableOnBackInvokedCallback="true"
                 android:label="@string/ime_settings"
                 android:theme="@style/platformActivityTheme"
                 android:windowSoftInputMode="adjustResize"
@@ -77,6 +78,7 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
 
         <!-- used from the keyboard itself, so its settings open next to those opened from the app -->
         <activity android:name="helium314.keyboard.settings.SettingsActivity2"
+            android:enableOnBackInvokedCallback="true"
             android:label="@string/ime_settings"
             android:theme="@style/platformActivityTheme"
             android:windowSoftInputMode="adjustResize"

@@ -25,6 +25,11 @@ val LocalSettingsNavController = staticCompositionLocalOf<NavController?> { null
 /** Opens [destination] and asks it to show the setting [key] */
 fun jumpToSetting(navController: NavController, destination: String, key: String) {
     navController.navigate(destination)
+    showSetting(navController, key)
+}
+
+/** Asks the screen that is open to show the setting [key] */
+fun showSetting(navController: NavController, key: String) {
     navController.currentBackStackEntry?.savedStateHandle?.set(JUMP_TO, key)
 }
 

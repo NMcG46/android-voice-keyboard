@@ -52,6 +52,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import helium314.keyboard.settings.Card
 import androidx.compose.material3.CardDefaults
+import helium314.keyboard.settings.ClosingLine
 import helium314.keyboard.settings.NextScreenIcon
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.preferences.Preference
@@ -153,6 +154,7 @@ fun LanguageScreen(
                     LanguagePackPreference()
                 }
             }
+            ClosingLine()
         }
     }
 }

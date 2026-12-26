@@ -7,210 +7,82 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.core.content.FileProvider
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
-import com.leanbitlab.leantype.gif.Contract
+import helium314.keyboard.latin.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.util.UUID
 
 object GifInserter {
-    private const val MAX_INSERT_BYTES = 15L * 1024 * 1024 // 15 MB
+    private const val WHATSAPP_STICKER = "image/webp.wasticker"
     private const val MAX_CACHE_BYTES = 20L * 1024 * 1024  // 20 MB
     private const val MAX_AGE_MS = 24L * 60 * 60 * 1000L    // 24 hours
     private const val GRACE_PERIOD_MS = 5L * 60 * 1000L    // 5 minutes immunity
     private val cleanupMutex = Mutex()
 
-    /**
-     * Takes ownership of [pfd] (always closed). Must be initiated from coroutine on Main thread.
-     */
-    suspend fun commit(
-        context: Context,
-        pfd: ParcelFileDescriptor,
-        declaredMime: String,
-        ic: InputConnection?,
-        editorInfo: EditorInfo?,
-        kind: Int = 0
-    ): Boolean {
-        try {
-            if (ic == null || editorInfo == null) {
-                return false
-            }
-
-            val acceptedMimes = EditorInfoCompat.getContentMimeTypes(editorInfo)
-            if (acceptedMimes.isEmpty()) {
-                val copyResult = withContext(Dispatchers.IO) {
-                    copyAndValidate(context, pfd, false, false, kind)
-                }
-                if (copyResult != null) {
-                    val (outFile, actualMime) = copyResult
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-                    runCatching {
-                        context.grantUriPermission(editorInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    val label = if (actualMime.contains("sticker") || actualMime == "image/webp") "Sticker" else "GIF"
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    clipboard?.setPrimaryClip(android.content.ClipData.newUri(context.contentResolver, label, uri))
-                    withContext(Dispatchers.Main) {
-                        toast(context, "App does not support direct insertion: copied to clipboard")
-                    }
-                    return true
-                }
-                toast(context, "App does not support GIF insertion")
-                return false
-            }
-
-            val supportsWaSticker = acceptedMimes.any { it.equals("image/webp.wasticker", ignoreCase = true) }
-            val supportsWebp = acceptedMimes.any { ClipDescription.compareMimeTypes("image/webp", it) }
-
-            val copyResult = withContext(Dispatchers.IO) {
-                copyAndValidate(context, pfd, supportsWaSticker, supportsWebp, kind)
-            } ?: return false
-
-            val (outFile, actualMime) = copyResult
-
-            val isAccepted = acceptedMimes.any { ClipDescription.compareMimeTypes(actualMime, it) }
-            if (!isAccepted) {
-                outFile.delete()
-                toast(context, "App does not accept this media format")
-                return false
-            }
-
-            return withContext(Dispatchers.Main) {
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-                runCatching {
-                    context.grantUriPermission(editorInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                val flags = if (Build.VERSION.SDK_INT >= 25) {
-                    InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
-                } else {
-                    0
-                }
-                val label = if (actualMime.contains("sticker") || actualMime == "image/webp") "Sticker" else "GIF"
-                val info = InputContentInfoCompat(uri, ClipDescription(label, arrayOf(actualMime)), null)
-                val ok = runCatching {
-                    InputConnectionCompat.commitContent(ic, editorInfo, info, flags, null)
-                }.getOrDefault(false)
-
-                if (!ok) {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    if (clipboard != null) {
-                        clipboard.setPrimaryClip(android.content.ClipData.newUri(context.contentResolver, label, uri))
-                        toast(context, "App does not support direct insertion: copied to clipboard")
-                    } else {
-                        outFile.delete()
-                        toast(context, "App does not support GIF insertion")
-                    }
-                }
-                ok
-            }
-        } finally {
-            closeQuietly(pfd)
+    /** What [editor] takes, best first. An app that takes nothing gets it by way of the clipboard. */
+    fun formats(editor: EditorInfo, kind: GifKind): List<String> {
+        val accepted = EditorInfoCompat.getContentMimeTypes(editor)
+        fun takes(mime: String) = accepted.any { ClipDescription.compareMimeTypes(mime, it) }
+        val order = when (kind) {
+            GifKind.GIF -> listOf("gif", "webp")
+            GifKind.STICKER -> listOf("webp", "gif", "png")
+            GifKind.MEME -> listOf("png", "webp")
+            GifKind.EMOJI -> listOf("webp", "png")
         }
+        return order.sortedByDescending { takes("image/$it") || it == "webp" && kind != GifKind.GIF && takes(WHATSAPP_STICKER) }
     }
 
-    private suspend fun copyAndValidate(
-        context: Context,
-        pfd: ParcelFileDescriptor,
-        supportsWaSticker: Boolean,
-        supportsWebp: Boolean,
-        kind: Int
-    ): Pair<File, String>? {
-        val dir = File(context.cacheDir, "gif_cache").apply { mkdirs() }
-        cleanup(dir)
-
-        val tempFile = File(dir, "temp_${UUID.randomUUID()}.tmp")
-        val header = ByteArray(32)
-        var headerRead = 0
-        var totalBytes = 0L
-
-        try {
-            ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
-                FileOutputStream(tempFile).use { output ->
-                    val buffer = ByteArray(8192)
-                    var bytesRead: Int
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        totalBytes += bytesRead
-                        if (totalBytes > MAX_INSERT_BYTES) {
-                            tempFile.delete()
-                            withContext(Dispatchers.Main) {
-                                toast(context, "File exceeds size limit (15 MB)")
-                            }
-                            return null
-                        }
-                        if (headerRead < 32) {
-                            val toCopy = (32 - headerRead).coerceAtMost(bytesRead)
-                            System.arraycopy(buffer, 0, header, headerRead, toCopy)
-                            headerRead += toCopy
-                        }
-                        output.write(buffer, 0, bytesRead)
-                    }
-                    output.flush()
-                }
-            }
-
-            val sniffedMime = sniffMime(header)
-            if (sniffedMime == null) {
-                tempFile.delete()
-                withContext(Dispatchers.Main) {
-                    toast(context, "Invalid media format")
-                }
-                return null
-            }
-
-            // WhatsApp sticker insertion
-            if (supportsWaSticker && sniffedMime != "image/gif") {
-                val waFile = File(dir, "sticker_${UUID.randomUUID()}.wasticker")
-                val isAnim = isAnimatedWebp(header)
-                val success = if (isAnim) {
-                    tempFile.renameTo(waFile)
-                } else {
-                    normalizeToWebpSticker(tempFile, waFile).also { tempFile.delete() }
-                }
-                if (success && waFile.exists() && waFile.length() > 0) {
-                    return waFile to "image/webp.wasticker"
-                }
-                tempFile.delete()
-                waFile.delete()
-                return null
-            }
-
-            // Telegram or other sticker-capable apps: normalize sticker images (JPEG/PNG) to WebP
-            if (supportsWebp && (kind == Contract.KIND_STICKER || sniffedMime == "image/webp") && sniffedMime in listOf("image/png", "image/jpeg")) {
-                val webpFile = File(dir, "sticker_${UUID.randomUUID()}.webp")
-                if (normalizeToWebpSticker(tempFile, webpFile)) {
-                    tempFile.delete()
-                    return webpFile to "image/webp"
-                }
-            }
-
-            val ext = when (sniffedMime) {
-                "image/webp" -> "webp"
-                "image/png" -> "png"
-                "image/jpeg" -> "jpg"
-                else -> "gif"
-            }
-            val targetFile = File(dir, "gif_${UUID.randomUUID()}.$ext")
-            if (!tempFile.renameTo(targetFile)) {
-                tempFile.delete()
-                return null
-            }
-            return targetFile to sniffedMime
-        } catch (_: Exception) {
-            tempFile.delete()
-            return null
+    /** Hands a copy of [source] to the app. Must be called on the main thread. */
+    suspend fun commit(context: Context, source: File, connection: InputConnection, editor: EditorInfo, kind: GifKind): Boolean {
+        val accepted = EditorInfoCompat.getContentMimeTypes(editor)
+        val asSticker = kind != GifKind.GIF && accepted.any { it.equals(WHATSAPP_STICKER, ignoreCase = true) }
+        val (file, mime) = withContext(Dispatchers.IO) { prepare(context, source, asSticker) } ?: run {
+            toast(context, R.string.gif_error_send)
+            return false
         }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        runCatching { context.grantUriPermission(editor.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val label = if (kind == GifKind.STICKER) "Sticker" else "GIF"
+        if (accepted.any { ClipDescription.compareMimeTypes(mime, it) }) {
+            val info = InputContentInfoCompat(uri, ClipDescription(label, arrayOf(mime)), null)
+            val done = runCatching {
+                InputConnectionCompat.commitContent(connection, editor, info, InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
+            }.getOrDefault(false)
+            if (done) return true
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return false
+        clipboard.setPrimaryClip(android.content.ClipData.newUri(context.contentResolver, label, uri))
+        toast(context, R.string.gif_copied)
+        return true
+    }
+
+    private suspend fun prepare(context: Context, source: File, asSticker: Boolean): Pair<File, String>? {
+        val folder = File(context.cacheDir, "gif_cache").apply { mkdirs() }
+        cleanup(folder)
+        val header = ByteArray(32)
+        source.inputStream().use { it.read(header) }
+        val mime = sniffMime(header) ?: return null
+        if (asSticker && mime != "image/gif") {
+            val sticker = File(folder, "sticker_${UUID.randomUUID()}.wasticker")
+            if (isAnimatedWebp(header)) source.copyTo(sticker)
+            else if (!normalizeToWebpSticker(source, sticker)) return null
+            return sticker to WHATSAPP_STICKER
+        }
+        val copy = File(folder, "gif_${UUID.randomUUID()}.${mime.substringAfter('/')}")
+        source.copyTo(copy)
+        return copy to mime
     }
 
     private fun isAnimatedWebp(header: ByteArray): Boolean {
@@ -359,11 +231,5 @@ object GifInserter {
         }
     }
 
-    private fun closeQuietly(pfd: ParcelFileDescriptor) {
-        try { pfd.close() } catch (_: Exception) {}
-    }
-
-    private fun toast(context: Context, msg: String) {
-        Toast.makeText(context.applicationContext, msg, Toast.LENGTH_SHORT).show()
-    }
+    fun toast(context: Context, @StringRes text: Int) = Toast.makeText(context.applicationContext, text, Toast.LENGTH_SHORT).show()
 }

@@ -386,17 +386,6 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         const val PREF_ENABLE_SPELL_CHECKER_SERVICE = "enable_spell_checker_service"
         const val PREF_ENABLE_CLIPBOARD_LISTENER = "enable_clipboard_listener"
         const val PREF_ENABLE_APP_SYNC_LISTENER = "enable_app_sync_listener"
-        const val PREF_GIF_PROVIDER = "pref_gif_provider"
-        const val PREF_GIF_PROVIDER_ENABLED_PREFIX = "pref_gif_provider_enabled_"
-        const val PREF_GIF_AUTOPLAY = "pref_gif_autoplay"
-
-        fun isGifProviderEnabled(prefs: SharedPreferences, providerId: String): Boolean {
-            return prefs.getBoolean("${PREF_GIF_PROVIDER_ENABLED_PREFIX}$providerId", true)
-        }
-
-        fun setGifProviderEnabled(prefs: SharedPreferences, providerId: String, enabled: Boolean) {
-            prefs.edit().putBoolean("${PREF_GIF_PROVIDER_ENABLED_PREFIX}$providerId", enabled).apply()
-        }
         const val PREF_FOLDABLE_MODE = "pref_foldable_mode"
         const val PREF_ENABLE_SPLIT_KEYBOARD_UNFOLDED = "enable_split_keyboard_large"
         const val PREF_ENABLE_SPLIT_KEYBOARD = "split_keyboard"
@@ -411,6 +400,7 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         const val PREF_UNFOLDED_SIDE_PADDING_SCALE_PREFIX = "side_padding_scale_large"
         const val PREF_FONT_SCALE = "font_scale"
         const val PREF_SECONDARY_FONT_SCALE = "secondary_font_scale"
+        const val PREF_SUGGESTION_FONT_SCALE = "suggestion_font_scale"
         const val PREF_EMOJI_FONT_SCALE = "emoji_font_scale"
         const val PREF_USE_SYSTEM_EMOJI = "use_system_emoji"
         const val PREF_EMOJI_KEY_FIT = "emoji_key_fit"
@@ -452,22 +442,15 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         const val PREF_VIBRATION_DURATION_SETTINGS = "vibration_duration_settings"
         const val PREF_VIBRATION_AMPLITUDE_SETTINGS = "vibration_amplitude_settings"
         const val PREF_HAPTIC_ENGINE = "haptic_engine"
+        const val HAPTIC_ENGINE_POP = "pop"
         const val HAPTIC_ENGINE_SYSTEM = "system"
         const val HAPTIC_ENGINE_PRIMITIVES = "primitives"
         const val HAPTIC_ENGINE_ONESHOT = "oneshot"
         const val PREF_KEYPRESS_SOUND_VOLUME = "keypress_sound_volume"
         const val PREF_KEYPRESS_SOUND_STYLE = "keypress_sound_style"
-        const val PREF_SOUND_PITCH_SCALE = "sound_pitch_scale"
-        const val PREF_SOUND_RANDOM_PITCH = "sound_random_pitch"
-        const val PREF_SOUND_STEREO_PAN = "sound_stereo_pan"
-        const val PREF_SOUND_DYNAMIC_VELOCITY = "sound_dynamic_velocity"
         const val PREF_SOUND_MUTE_IN_SILENT = "sound_mute_in_silent"
         const val PREF_SOUND_MUTE_IN_DND = "sound_mute_in_dnd"
         const val PREF_SOUND_PLAY_OVER_BLUETOOTH = "sound_play_over_bluetooth"
-        const val PREF_SOUND_VOL_SPACE = "sound_vol_space"
-        const val PREF_SOUND_VOL_DELETE = "sound_vol_delete"
-        const val PREF_SOUND_VOL_ENTER = "sound_vol_enter"
-        const val PREF_SOUND_VOL_MODIFIERS = "sound_vol_modifiers"
         const val PREF_KEY_LONGPRESS_TIMEOUT = "key_longpress_timeout"
         const val PREF_ENABLE_EMOJI_ALT_PHYSICAL_KEY = "enable_emoji_alt_physical_key"
         const val PREF_GESTURE_PREVIEW_TRAIL = "gesture_preview_trail"
