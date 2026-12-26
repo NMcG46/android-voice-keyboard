@@ -1,4 +1,5 @@
 1.30
+Size: 22.8 MB
 - Key sounds come much closer to your touch. Looking up suggested words no longer holds up your keys, the sound stays awake while the keyboard is open, and it asks your phone for its fastest way to the speaker.
 - "Copy report" now shows how long your phone really takes from touch to sound. You'll find it under "Not working?".
 - "Bring back" no longer offers a message you already sent.
