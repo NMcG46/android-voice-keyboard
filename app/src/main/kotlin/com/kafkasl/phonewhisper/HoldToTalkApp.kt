@@ -17,6 +17,7 @@ class HoldToTalkApp : App() {
 /** Runs a [DictationSession] for the keyboard. */
 internal class MicKeyDictation(
     private val context: Context,
+    private val field: KeyboardDictation.Field,
     private val listener: KeyboardDictation.Listener
 ) : KeyboardDictation, DictationSession.Listener {
 
@@ -28,7 +29,7 @@ internal class MicKeyDictation(
             listener.onError("Unlock your phone first, then dictate", false, null)
             return false
         }
-        val started = DictationSession(context, this)
+        val started = DictationSession(context, this, field.textBefore, field.appPackage)
         session = started
         return started.start()
     }

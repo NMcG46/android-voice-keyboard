@@ -3192,7 +3192,7 @@ class InputLogicTest {
 
     private fun startDictation(): Pair<VoiceInputManager, FakeDictation> {
         lateinit var dictation: FakeDictation
-        KeyboardDictation.factory = { _, listener -> FakeDictation(listener).also { dictation = it } }
+        KeyboardDictation.factory = { _, _, listener -> FakeDictation(listener).also { dictation = it } }
         val voice = VoiceInputManager(latinIME)
         voice.startVoice()
         return voice to dictation

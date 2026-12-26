@@ -60,11 +60,18 @@ class VoiceInputManager(private val ims: LatinIME) {
         sessionEditor = editorKey(editor)
         sessionEmittedText = ""
         val callbacks = Callbacks()
-        val created = factory(ims, callbacks)
+        val created = factory(ims, describe(editor), callbacks)
         callbacks.owner = created
         session = created
         updateState(VoiceState.STARTING_SESSION)
         if (!created.start() && session === created) session = null
+    }
+
+    /** Helps with unclear words, so it stays empty where the keyboard must not learn. */
+    private fun describe(editor: EditorInfo?): KeyboardDictation.Field {
+        if (editor == null || ims.mSettings.current.mIncognitoModeEnabled) return KeyboardDictation.Field()
+        val before = ims.currentInputConnection?.getTextBeforeCursor(MAX_CONTEXT, 0)?.toString().orEmpty()
+        return KeyboardDictation.Field(before, editor.packageName.orEmpty())
     }
 
     fun stopVoice() {
@@ -297,6 +304,7 @@ class VoiceInputManager(private val ims: LatinIME) {
         }
 
         private const val MAX_CHECKED_TEXT = 200
+        private const val MAX_CONTEXT = 500
 
         private const val PUNCTUATION_BEFORE_SPACE = ".!?,;:)…،؛؟।"
         private val scriptsWithoutSpaces =

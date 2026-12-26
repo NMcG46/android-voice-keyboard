@@ -2,7 +2,6 @@
 package helium314.keyboard.latin.gesture
 
 import android.content.Context
-import android.os.Build
 import android.os.Process
 import androidx.core.os.UserManagerCompat
 import helium314.keyboard.keyboard.Keyboard
@@ -26,17 +25,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-/**
- * Swipe typing (arm64), used when the user has not supplied a gesture library. The engine and its model come
- * from the swipe plugin APK, which the user downloads or imports.
- */
+/** Swipe typing. The engine and its model are part of the app. */
 object SwipeDecoder {
     private const val TAG = "SwipeDecoder"
-    const val PLUGIN_URL = "https://github.com/LeanBitLab/LeanType-Swipe-Plugin/releases/latest/download/swipe_plugin-arm64-v8a.apk"
 
-    /** The device can run the plugin: 64-bit arm. */
-    val available: Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Process.is64Bit() && Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a")
+    /** The engine is built for 64-bit only. */
+    val available: Boolean = Process.is64Bit()
 
     /** The plugin's engine and its model file, or null if no plugin is installed or it does not load. */
     private fun backend(context: Context): Pair<ISwipeEngine, String>? {

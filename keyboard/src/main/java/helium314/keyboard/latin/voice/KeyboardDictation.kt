@@ -23,8 +23,11 @@ interface KeyboardDictation {
     fun cancel()
     fun retry()
 
+    /** What the message box holds before the cursor and the app it is in. Both are empty for private boxes. */
+    class Field(val textBefore: String = "", val appPackage: String = "")
+
     companion object {
         @Volatile
-        var factory: ((Context, Listener) -> KeyboardDictation)? = null
+        var factory: ((Context, Field, Listener) -> KeyboardDictation)? = null
     }
 }
