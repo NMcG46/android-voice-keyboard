@@ -21,7 +21,10 @@ object GeminiLiveClient {
     internal var restBase =
         "https://generativelanguage.googleapis.com/v1beta/models"
 
-    private const val MAX_PRE_SETUP_CHUNKS = 480
+    /** About 15 seconds, for a slow connection. */
+    private const val MAX_PRE_SETUP_CHUNKS = 240
+    /** 64 ms of sound. Every message carries about 200 bytes of wrapping, so fewer of them saves data and battery. */
+    private const val SEND_BYTES = 2048
     /** How long to wait after the last sign of life from Google once the person has stopped. */
     private const val FINISH_TIMEOUT_MS = 2200L
     /** The same wait when live words have already arrived, so only the last few can be missing. */
@@ -40,17 +43,17 @@ object GeminiLiveClient {
     /** Set when Google turns down the full setup, so the next dictation uses the plainest one. */
     @Volatile internal var plainSetup = false
 
-    private val wsClient = OkHttpClient.Builder()
+    private val wsClient by lazy { Net.client.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
-        .build()
+        .build() }
 
-    private val restClient = OkHttpClient.Builder()
+    private val restClient by lazy { Net.client.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
-        .build()
+        .build() }
 
     private val scheduler = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "gemini-live-timer").apply { isDaemon = true }
@@ -102,15 +105,12 @@ object GeminiLiveClient {
 
     fun buildAudioChunkJson(pcm: ByteArray, length: Int = pcm.size): String {
         val slice = if (length == pcm.size) pcm else pcm.copyOf(length)
-        val encoded = Base64.getEncoder().encodeToString(slice)
-        val audio = JSONObject().apply {
-            put("mimeType", "audio/pcm;rate=16000")
-            put("data", encoded)
-        }
-        return JSONObject()
-            .put("realtimeInput", JSONObject().put("audio", audio))
-            .toString()
+        // Written by hand because this runs all through a dictation, and JSONObject escapes every slash in the sound.
+        return AUDIO_START + Base64.getEncoder().encodeToString(slice) + AUDIO_END
     }
+
+    private const val AUDIO_START = "{\"realtimeInput\":{\"audio\":{\"mimeType\":\"audio/pcm;rate=16000\",\"data\":\""
+    private const val AUDIO_END = "\"}}}"
 
     fun buildAudioStreamEndJson(): String =
         JSONObject()
@@ -122,7 +122,7 @@ object GeminiLiveClient {
             .put("realtimeInput", JSONObject().put(if (start) "activityStart" else "activityEnd", JSONObject()))
             .toString()
 
-    private fun wordsOf(text: String) = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    private fun wordsOf(text: String) = Heard.wordsOf(text)
     private fun plain(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
     private fun startsWith(words: List<String>, start: List<String>) =
         words.size >= start.size && start.indices.all { plain(words[it]) == plain(start[it]) }
@@ -211,6 +211,8 @@ object GeminiLiveClient {
     ) : LiveStreamSession {
         private var ws: WebSocket? = null
         private val pendingChunks = ArrayDeque<String>()
+        private val gathering = ByteArray(SEND_BYTES)
+        private var gathered = 0
         private val committedSegments = mutableListOf<String>()
         private var interimText: String = ""
         /** The last guess, kept after the finished text arrives in case that text stops short. */
@@ -229,7 +231,8 @@ object GeminiLiveClient {
         private var endSentAt = 0L
 
         internal fun attach(webSocket: WebSocket) {
-            synchronized(this) { ws = webSocket }
+            val over = synchronized(this) { if (!terminated.get()) ws = webSocket; terminated.get() }
+            if (over) webSocket.cancel()
         }
 
         internal fun onOpen(webSocket: WebSocket) {
@@ -237,6 +240,7 @@ object GeminiLiveClient {
                 webSocket.close(1000, "cancelled")
                 return
             }
+            synchronized(this) { ws = webSocket }
             webSocket.send(
                 if (manual) buildSetupJson(model, languageBcp47, vocabulary, manual = true)
                 else buildSetupJson(model, languageBcp47)
@@ -246,7 +250,20 @@ object GeminiLiveClient {
         @Synchronized
         override fun sendPcm(pcm: ByteArray, length: Int) {
             if (terminated.get() || finishRequested || length <= 0) return
-            val frame = buildAudioChunkJson(pcm, length)
+            var from = 0
+            while (from < length) {
+                val n = minOf(length - from, SEND_BYTES - gathered)
+                System.arraycopy(pcm, from, gathering, gathered, n)
+                gathered += n
+                from += n
+                if (gathered == SEND_BYTES) sendGathered()
+            }
+        }
+
+        private fun sendGathered() {
+            if (gathered == 0) return
+            val frame = buildAudioChunkJson(gathering, gathered)
+            gathered = 0
             if (setupComplete) {
                 ws?.send(frame)
             } else {
@@ -258,6 +275,7 @@ object GeminiLiveClient {
         @Synchronized
         override fun finish() {
             if (terminated.get() || finishRequested) return
+            sendGathered()
             finishRequested = true
             if (setupComplete) sendEnd()
             scheduleFinishTimeout()
@@ -440,7 +458,8 @@ object GeminiLiveClient {
         val request = Request.Builder()
             .url("$wsEndpoint?key=$apiKey")
             .build()
-        val webSocket = wsClient.newWebSocket(request, object : WebSocketListener() {
+        // Not on the main thread, where it would hold up the live mic.
+        Net.later { session.attach(wsClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 session.onOpen(webSocket)
             }
@@ -467,8 +486,7 @@ object GeminiLiveClient {
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 session.onClosed(code, reason)
             }
-        })
-        session.attach(webSocket)
+        })) }
         return session
     }
 

@@ -14,6 +14,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.abs
@@ -68,6 +69,8 @@ object Diag {
     private const val FILE = "diagnostics.txt"
     private val lines = ArrayDeque<String>()
     private var loaded = false
+    private var saving = false
+    private val writer = Executors.newSingleThreadScheduledExecutor { Thread(it, "diagnostics").apply { isDaemon = true } }
     private val keyLike = Regex("(AIza[\\w-]{10,}|AQ\\.[\\w-]{10,}|sk_[\\w-]{10,}|(?<=key=)[^&\\s]+)")
 
     fun redact(text: String): String = keyLike.replace(text, "[key removed]")
@@ -78,7 +81,17 @@ object Diag {
         val stamp = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date())
         lines.addLast("$stamp ${redact(event).replace('\n', ' ').take(240)}")
         while (lines.size > MAX_LINES) lines.removeFirst()
-        try { ctx.filesDir.resolve(FILE).writeText(lines.joinToString("\n")) } catch (_: Exception) {}
+        save(ctx.applicationContext ?: ctx)
+    }
+
+    /** Writes a moment later on its own thread, so several events cost one write and never hold up the screen. */
+    private fun save(ctx: Context) {
+        if (saving) return
+        saving = true
+        writer.schedule({
+            val text = synchronized(this) { saving = false; lines.joinToString("\n") }
+            try { ctx.filesDir.resolve(FILE).writeText(text) } catch (_: Exception) {}
+        }, 300, TimeUnit.MILLISECONDS)
     }
 
     @Synchronized

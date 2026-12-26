@@ -4,6 +4,7 @@ build/
 local.properties
 .env
 *.apk
+*.dm
 app/src/main/jniLibs/
 local-docs/
 Real-Time Dictation and Subtitles Stack.txt

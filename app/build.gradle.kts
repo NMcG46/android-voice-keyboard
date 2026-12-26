@@ -6,6 +6,8 @@ plugins {
 android {
     namespace = "com.kafkasl.phonewhisper"
     compileSdk = 36
+    // The same as in :keyboard. Without it the build can't remove debug data, and the app grows by 13 MB on the phone.
+    ndkVersion = "28.0.13004108"
 
     defaultConfig {
         applicationId = "app.holdtotalk"
@@ -24,7 +26,12 @@ android {
     }
 
     // Compressed engine files keep the install and every update small.
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+        // Leftovers of libraries that nothing reads on a phone.
+        resources.excludes += setOf("org/apache/commons/codec/language/**", "META-INF/androidx/**", "META-INF/*.version",
+            "kotlin/**.kotlin_builtins", "DebugProbesKt.bin")
+    }
 
     buildFeatures { buildConfig = true }
 

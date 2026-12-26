@@ -20,13 +20,13 @@ object EntityNormalizer {
      * letters ("plan B", "grade A") are never touched.
      */
     fun joinSpelledLetters(text: String): String {
-        val regex = Regex(
+        val regex = rx(
             "\\b(spelled|spelt|spell it|spell that)\\s+((?:[a-zA-Z]\\s+){1,}[a-zA-Z])\\b",
             RegexOption.IGNORE_CASE,
         )
         return regex.replace(text) { m ->
             val cue = m.groupValues[1]
-            val letters = m.groupValues[2].split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val letters = m.groupValues[2].split(rx("\\s+")).filter { it.isNotEmpty() }
             // A name (>=3 letters) is Title-cased; a short run (likely an acronym) is upper-cased.
             val joined = letters.joinToString("") { it.lowercase() }
             val word = if (letters.size >= 3) joined.replaceFirstChar { it.uppercase() }

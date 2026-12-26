@@ -29,12 +29,20 @@ object PhoneBackup {
     fun shouldUseNow(ctx: Context) = SystemClock.elapsedRealtime() < restUntil && isReady(ctx)
 
     /** Loads the chosen model, or the first one there is. Slow, so never on the main thread. */
-    fun load(ctx: Context): LocalTranscriber? {
+    @Synchronized fun load(ctx: Context): LocalTranscriber? {
         val prefs = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
         val installed = LocalTranscriber.availableModels(ctx)
         val chosen = prefs.getString(AppPrefs.KEY_LOCAL_MODEL, "").orEmpty().takeIf { it in installed } ?: installed.firstOrNull()
-        return chosen?.let { LocalTranscriber.create(ctx, it) }
+        if (chosen != null && chosen == currentName) return current?.also { it.prepare() }
+        current?.release()
+        current = chosen?.let { LocalTranscriber.create(ctx, it) }
+        currentName = chosen.takeIf { current != null }
+        return current
     }
+
+    /** One model for the bubble and the keyboard together. */
+    private var current: LocalTranscriber? = null
+    private var currentName: String? = null
 
     fun download(ctx: Context) {
         if (downloading) return

@@ -18,7 +18,11 @@ enum class StartSound(val label: String) {
     RISE("Gentle rise"),
     OFF("No sound");
 
-    internal fun samples(): ShortArray = when (this) {
+    /** Made once, because it would otherwise hold up every start. */
+    private val made by lazy { make() }
+    internal fun samples(): ShortArray = made
+
+    private fun make(): ShortArray = when (this) {
         PAIR -> mix(190, Note(392.0, 392.0, 0, 120, 0.11), Note(523.25, 523.25, 75, 115, 0.11))
         NOTE -> mix(150, Note(440.0, 440.0, 0, 150, 0.13))
         RISE -> mix(150, Note(330.0, 494.0, 0, 150, 0.12))
@@ -83,7 +87,7 @@ object StartTone {
             track.write(pcm, 0, pcm.size)
             track.play()
             val giveUp = SystemClock.elapsedRealtime() + pcm.size * 1000L / RATE + 350
-            while (track.playbackHeadPosition < pcm.size && SystemClock.elapsedRealtime() < giveUp) Thread.sleep(10)
+            while (track.playbackHeadPosition < pcm.size && SystemClock.elapsedRealtime() < giveUp) Thread.sleep(4)
             Thread.sleep(30)
         } catch (_: Exception) {
         } finally {

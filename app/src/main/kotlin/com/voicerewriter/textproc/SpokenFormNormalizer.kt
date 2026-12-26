@@ -20,14 +20,14 @@ object SpokenFormNormalizer {
         r = normalizeEllipsis(r)                             // "dot dot dot" -> "..."
         // "dash dash force" -> "--force" is unambiguous, so it runs even in code/
         // terminal fields (where you most want CLI flags). Single-dash stays gated.
-        r = Regex("\\bdash\\s+dash\\s+(\\w+)\\b", RegexOption.IGNORE_CASE).replace(r, "--$1")
+        r = rx("\\bdash\\s+dash\\s+(\\w+)\\b", RegexOption.IGNORE_CASE).replace(r, "--$1")
         if (!unambiguousOnly) {
             r = normalizeLabelColons(r)                      // "re colon ..." -> "Re: ..."
             r = normalizeSpokenPunctuation(r)                // "hello comma world" -> "hello, world"
             r = normalizeCommandPatterns(r)                  // single-dash flags
         }
         r = cleanupSymbolSpacing(r)
-        r = r.replace(Regex("[ \\t]{2,}"), " ").trim()       // collapse spaces, preserve newlines
+        r = r.replace(rx("[ \\t]{2,}"), " ").trim()       // collapse spaces, preserve newlines
         return r
     }
 
@@ -46,7 +46,7 @@ object SpokenFormNormalizer {
      * Skipped when the preceding word marks the noun sense ("a comma", "the period").
      */
     private fun normalizeSpokenPunctuation(text: String): String {
-        val re = Regex("\\b(\\w+)\\s+(full stop|period|comma|semicolon|colon)\\b", RegexOption.IGNORE_CASE)
+        val re = rx("\\b(\\w+)\\s+(full stop|period|comma|semicolon|colon)\\b", RegexOption.IGNORE_CASE)
         return re.replace(text) { m ->
             val prev = m.groupValues[1]
             if (prev.lowercase() in determinerBeforeMark) return@replace m.value
@@ -65,9 +65,9 @@ object SpokenFormNormalizer {
 
     private fun cleanupSymbolSpacing(text: String): String {
         var r = text
-        r = r.replace(Regex("\\s+([.,?!);:\\]%])"), "$1")    // no space before trailing punctuation
-        r = r.replace(Regex("([(@\\[#$])\\s+"), "$1")         // no space after opening punctuation
-        r = r.replace(Regex("\\s*_\\s*"), "_")                // join around underscore
+        r = r.replace(rx("\\s+([.,?!);:\\]%])"), "$1")    // no space before trailing punctuation
+        r = r.replace(rx("([(@\\[#$])\\s+"), "$1")         // no space after opening punctuation
+        r = r.replace(rx("\\s*_\\s*"), "_")                // join around underscore
         return r
     }
 
@@ -100,7 +100,8 @@ object SpokenFormNormalizer {
     private fun normalizeUnambiguous(text: String): String {
         var r = text
         for ((spoken, written) in unambiguousPatterns) {
-            val regex = Regex("\\b${Regex.escape(spoken)}\\b", RegexOption.IGNORE_CASE)
+            if (!r.contains(spoken, ignoreCase = true)) continue
+            val regex = rx("\\b${Regex.escape(spoken)}\\b", RegexOption.IGNORE_CASE)
             // Literal replacement (written can be "$", "\", "^") — use the lambda form.
             r = regex.replace(r) { written }
         }
@@ -121,13 +122,13 @@ object SpokenFormNormalizer {
 
     /** Bare domain+path (no protocol): "github dot com slash a slash b" -> "github.com/a/b". */
     private fun normalizeBareUrlPath(text: String): String {
-        val regex = Regex(
+        val regex = rx(
             "\\b(\\w+(?:\\s+dot\\s+\\w+)+)\\s+slash\\s+(\\w+(?:\\s+slash\\s+\\w+)*)\\b",
             RegexOption.IGNORE_CASE,
         )
         return regex.replace(text) { m ->
-            val domain = m.groupValues[1].replace(Regex("\\s+dot\\s+"), ".")
-            val path = m.groupValues[2].replace(Regex("\\s+slash\\s+"), "/")
+            val domain = m.groupValues[1].replace(rx("\\s+dot\\s+"), ".")
+            val path = m.groupValues[2].replace(rx("\\s+slash\\s+"), "/")
             "$domain/$path"
         }
     }
@@ -144,43 +145,43 @@ object SpokenFormNormalizer {
 
     /** "https colon slash slash github dot com slash x" -> "https://github.com/x" */
     private fun normalizeURLs(text: String): String {
-        val regex = Regex(
+        val regex = rx(
             "\\b(https?|ftp|ssh|git)\\s+colon\\s+slash\\s+slash\\s+(\\S+(?:\\s+dot\\s+\\S+)+(?:\\s+slash\\s+\\S+)*)\\b",
             RegexOption.IGNORE_CASE,
         )
         return regex.replace(text) { m ->
             val proto = m.groupValues[1]
             var rest = m.groupValues[2]
-            rest = rest.replace(Regex("\\s+dot\\s+"), ".").replace(Regex("\\s+slash\\s+"), "/")
+            rest = rest.replace(rx("\\s+dot\\s+"), ".").replace(rx("\\s+slash\\s+"), "/")
             "$proto://$rest"
         }
     }
 
     /** "john dot smith at example dot com" -> "john.smith@example.com" */
     private fun normalizeEmails(text: String): String {
-        val regex = Regex(
+        val regex = rx(
             "\\b((?:\\w+\\s+dot\\s+)*\\w+)\\s+at\\s+(\\w+(?:\\s+dot\\s+\\w+)+)\\b",
             RegexOption.IGNORE_CASE,
         )
         return regex.replace(text) { m ->
             val localRaw = m.groupValues[1]
             // Skip if the local-part is a common word ("is at X" is not an email).
-            if (localRaw.split(Regex("\\s+")).last().lowercase() in emailLocalStop) return@replace m.value
-            val local = localRaw.replace(Regex("\\s+dot\\s+"), ".")
-            val domain = m.groupValues[2].replace(Regex("\\s+dot\\s+"), ".")
+            if (localRaw.split(rx("\\s+")).last().lowercase() in emailLocalStop) return@replace m.value
+            val local = localRaw.replace(rx("\\s+dot\\s+"), ".")
+            val domain = m.groupValues[2].replace(rx("\\s+dot\\s+"), ".")
             "$local@$domain"
         }
     }
 
     /** "slash api slash v2 slash users" -> "/api/v2/users" (needs >=2 segments). */
     private fun normalizePaths(text: String): String {
-        val regex = Regex(
+        val regex = rx(
             "\\bslash\\s+(\\w+(?:\\s+dot\\s+\\w+)?(?:\\s+slash\\s+\\w+(?:\\s+dot\\s+\\w+)?)+)\\b",
             RegexOption.IGNORE_CASE,
         )
         return regex.replace(text) { m ->
             val content = m.groupValues[1]
-                .replace(Regex("\\s+slash\\s+"), "/").replace(Regex("\\s+dot\\s+"), ".")
+                .replace(rx("\\s+slash\\s+"), "/").replace(rx("\\s+dot\\s+"), ".")
             "/$content"
         }
     }
@@ -198,7 +199,7 @@ object SpokenFormNormalizer {
 
     /** "next dot js" -> "next.js" only when the word after "dot" is a known ext/TLD. */
     private fun normalizeDottedNames(text: String): String {
-        val regex = Regex("\\b(\\w+)\\s+dot\\s+(\\w+)\\b", RegexOption.IGNORE_CASE)
+        val regex = rx("\\b(\\w+)\\s+dot\\s+(\\w+)\\b", RegexOption.IGNORE_CASE)
         return regex.replace(text) { m ->
             val name = m.groupValues[1]
             val ext = m.groupValues[2]
@@ -224,7 +225,7 @@ object SpokenFormNormalizer {
     )
 
     private fun normalizeLabelColons(text: String): String {
-        val regex = Regex("\\b(\\w+(?:\\s+\\w+)?)\\s+colon(?:\\s+(\\S+))?", RegexOption.IGNORE_CASE)
+        val regex = rx("\\b(\\w+(?:\\s+\\w+)?)\\s+colon(?:\\s+(\\S+))?", RegexOption.IGNORE_CASE)
         return regex.replace(text) { m ->
             val label = m.groupValues[1]
             if (!labelWords.contains(label.lowercase())) return@replace m.value
@@ -248,10 +249,10 @@ object SpokenFormNormalizer {
     private fun normalizeCommandPatterns(text: String): String =
         // Double-dash is handled earlier (always-safe). Single-dash before one char
         // is gated to non-code prose contexts only.
-        Regex("\\bdash\\s+([a-zA-Z])\\b", RegexOption.IGNORE_CASE).replace(text, "-$1")
+        rx("\\bdash\\s+([a-zA-Z])\\b", RegexOption.IGNORE_CASE).replace(text, "-$1")
 
     // ---- ellipsis ----
 
     private fun normalizeEllipsis(text: String): String =
-        Regex("\\bdot\\s+dot\\s+dot\\b", RegexOption.IGNORE_CASE).replace(text, "...")
+        rx("\\bdot\\s+dot\\s+dot\\b", RegexOption.IGNORE_CASE).replace(text, "...")
 }

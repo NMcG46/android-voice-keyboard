@@ -8,6 +8,7 @@ import android.media.MediaRecorder
 import android.media.MicrophoneDirection
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import okhttp3.Call
 import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
@@ -108,6 +109,9 @@ class DictationSession internal constructor(
         if (!onPhone) {
             live = connect()
             if (preset.postProcess) PostProcessor.warmUp(AppPrefs.cleanupBaseUrl(prefs))
+        } else {
+            // Loads while the person talks, so nothing has to stay in memory between dictations.
+            thread(name = "dictation-model") { PhoneBackup.load(app) }
         }
         main.postDelayed(timeLimit, DictationPrefs.maxSeconds(prefs) * 1000L)
         thread(name = "dictation-capture") { capture(mic) }
@@ -147,6 +151,7 @@ class DictationSession internal constructor(
 
     private fun capture(mic: AudioSource) {
         try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             StartTone.playAndWait(app)
             if (capturing) main.post { if (state == State.RECORDING) listener.onListening() }
             val focus = voice
