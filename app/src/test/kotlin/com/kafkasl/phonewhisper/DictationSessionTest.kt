@@ -42,6 +42,7 @@ class DictationSessionTest {
         override fun onLevel(level: Float) { if (level > 0.5f && "loud" !in log) log += "loud" }
         override fun onWorking() { log += "working" }
         override fun onFinal(text: String, raw: String) { log += "final $text / $raw" }
+        override fun onBetter(text: String) { log += "better $text" }
         override fun onNothing() { log += "nothing" }
         override fun onError(problem: Problem.Explained, canRetry: Boolean) { log += "error ${problem.text} $canRetry" }
     }
@@ -177,5 +178,92 @@ class DictationSessionTest {
         prefs.edit().remove(AppPrefs.KEY_GEMINI_API_KEY).commit()
         assertFalse(session().start())
         assertEquals(listOf("error Your speech key isn't saved yet false"), log.toList())
+    }
+
+    /**
+     * A stand-in for Google that hears one word in every [chunks] pieces of sound, and can drop the line, start its
+     * guess over after a pause, or finish with only part of the text. The recording always holds all the words.
+     */
+    private inner class Speaker(val chunks: Int, val dropAt: Set<Int> = emptySet(), val pauseAt: Set<Int> = emptySet(), val finalWords: Int? = null) : Dispatcher() {
+        private val pieces = java.util.concurrent.atomic.AtomicInteger()
+        val said get() = pieces.get() / chunks
+        private val dropped = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
+        fun words(from: Int, to: Int) = (from + 1..to).joinToString(" ") { "word$it" }
+        override fun dispatch(request: RecordedRequest): MockResponse = when {
+            request.path!!.startsWith("/live") -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                val connectedAt = said
+                var guessFrom = said
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    when {
+                        "\"setup\"" in text -> webSocket.send("""{"setupComplete":{}}""")
+                        "activityEnd" in text -> {
+                            val to = finalWords?.coerceAtMost(said) ?: said
+                            webSocket.send("""{"serverContent":{"inputTranscription":{"text":"${words(connectedAt, to)}"},"generationComplete":true}}""")
+                        }
+                        "\"audio\"" in text -> {
+                            if (pieces.incrementAndGet() % chunks != 0) return
+                            val n = said
+                            if (n in dropAt && dropped.add(n)) { webSocket.close(1011, "Internal error"); return }
+                            if (n in pauseAt) guessFrom = n - 1
+                            webSocket.send("""{"serverContent":{"interimInputTranscription":{"text":"${words(guessFrom, n)}"}}}""")
+                        }
+                    }
+                }
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+            })
+            request.method == "HEAD" -> MockResponse()
+            "chat/completions" in request.path!! -> MockResponse().setResponseCode(500)
+            // Everything that was said is in the recording, also what never reached the live service.
+            else -> MockResponse().setBody("""{"candidates":[{"content":{"parts":[{"text":"${words(0, said)}"}]}}]}""")
+        }
+    }
+
+    /** Talks until [count] words were said, stops, and gives back the text that ends up in the box. */
+    private fun talk(speaker: Speaker, count: Int): String {
+        server.dispatcher = speaker
+        val s = session()
+        assertTrue(s.start())
+        val end = System.nanoTime() + 60_000_000_000
+        while (speaker.said < count && System.nanoTime() < end) {
+            shadowOf(Looper.getMainLooper()).idleFor(5, java.util.concurrent.TimeUnit.MILLISECONDS)
+            Thread.sleep(5)
+        }
+        assertTrue("only ${speaker.said} words", speaker.said >= count)
+        s.stop()
+        waitFor("final") { it.startsWith("final ") }
+        val whole = speaker.words(0, count)
+        fun box() = log.toList().last { it.startsWith("final ") || it.startsWith("better ") }.substringAfter(' ').substringBefore(" / ")
+        val until = System.nanoTime() + 5_000_000_000
+        while (!box().contains(whole, ignoreCase = true) && System.nanoTime() < until) {
+            shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10)
+        }
+        return box()
+    }
+
+    private fun allWordsLand(speaker: Speaker, count: Int) {
+        val box = talk(speaker, count)
+        val missing = (1..count).filter { n -> !Regex("\\bword$n\\b", RegexOption.IGNORE_CASE).containsMatchIn(box) }
+        assertTrue("missing $missing in: $box", missing.isEmpty())
+        assertEquals("said twice in: $box", box.split(" ").size, box.lowercase().split(" ").toSet().size)
+    }
+
+    @Test fun `a long message lands whole`() = allWordsLand(Speaker(chunks = 6), 300)
+    @Test fun `fast talking lands whole`() = allWordsLand(Speaker(chunks = 2), 300)
+    @Test fun `talking with pauses lands whole`() = allWordsLand(Speaker(chunks = 5, pauseAt = setOf(30, 60, 95)), 120)
+    @Test fun `a dropped connection lands whole`() = allWordsLand(Speaker(chunks = 6, dropAt = setOf(40)), 150)
+    @Test fun `a connection that keeps dropping lands whole`() = allWordsLand(Speaker(chunks = 6, dropAt = setOf(5, 40, 90, 140, 149)), 150)
+    @Test fun `a final text that stops early lands whole`() = allWordsLand(Speaker(chunks = 5, finalWords = 8), 120)
+
+    @Test fun `words come by themselves once Google answers again`() {
+        val real = Repair.waits
+        Repair.waits = List(5) { 0L }
+        try {
+            liveRejects = true
+            restBody = """{"error":{"message":"The service is currently unavailable."}}"""
+            session().apply { start(); waitFor("sound") { it == "loud" }; Thread.sleep(100); stop() }
+            waitFor("error") { it.startsWith("error") }
+            restBody = """{"candidates":[{"content":{"parts":[{"text":"back again"}]}}]}"""
+            waitFor("final") { it.endsWith("/ back again") }
+        } finally { Repair.waits = real }
     }
 }

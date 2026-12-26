@@ -430,6 +430,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Back to the top right of the keyboard. */
+    private fun resetBubblePlace() {
+        WhisperAccessibilityService.instance?.resetSpot() ?: prefs().edit().remove(AppPrefs.KEY_OVERLAY_EDGE_LEFT)
+            .remove(AppPrefs.KEY_OVERLAY_Y).remove(AppPrefs.KEY_OVERLAY_KEYBOARD_OFFSET).apply()
+    }
+
     private fun promptTrigger() {
         val choices = DictationPrefs.Trigger.entries
         AlertDialog.Builder(this).setTitle("How the bubble works")
@@ -438,6 +444,7 @@ class MainActivity : AppCompatActivity() {
                 dialog.dismiss()
                 refresh()
             }
+            .setNeutralButton("Reset its place") { _, _ -> resetBubblePlace() }
             .setNegativeButton("Cancel", null)
             .show()
     }

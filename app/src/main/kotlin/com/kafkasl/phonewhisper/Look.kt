@@ -46,6 +46,8 @@ object Look {
 
     /** The ring around the mic. It ends where it starts, so it has no seam. */
     val RING get() = intArrayOf(0xFF1769FF.toInt(), 0xFF19C3D0.toInt(), 0xFF7D5CFF.toInt(), 0xFF1769FF.toInt())
+    /** The same ring while the words are being finished, clearly another color. */
+    val RING_FINISHING get() = intArrayOf(0xFFFF5FA2.toInt(), 0xFFFFA24C.toInt(), 0xFFC04DFF.toInt(), 0xFFFF5FA2.toInt())
     /** Buttons and switches: deep enough for white text on top. */
     val FILL get() = intArrayOf(0xFF1459E0.toInt(), 0xFF0B8794.toInt())
     /** Live bars, from left to right. */
@@ -157,6 +159,7 @@ object Look {
         MIC("M12,3a3,3 0 0 1 3,3v5a3,3 0 0 1 -6,0v-5a3,3 0 0 1 3,-3zM5.5,11.500a6.500,6.500 0 0 0 13,0M12,18v3"),
         KEY("M4,15a4,4 0 1 0 8,0a4,4 0 1 0 -8,0M11,12l8,-8M16,7l3,3"),
         DONE("M5,12.500l4.500,4.500l9.500,-10"),
+        CLOSE("M6.500,6.500l11,11M17.500,6.500l-11,11"),
         CHAT("M4,5h16v11h-10l-4,4v-4h-2z"),
         BOOK("M5,4h11a3,3 0 0 1 3,3v13h-11a3,3 0 0 1 -3,-3zM9,9h6"),
         PEN("M4,20l1,-5l11,-11l4,4l-11,11z"),
@@ -208,6 +211,8 @@ object Look {
         private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val seam = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = ring[0] }
         private var radius = 0f
+        /** Leaves out the disc, to lay one ring over another. */
+        var ringOnly = false
         /** How far the ring's colors have turned, in degrees. */
         var turn = 0f
 
@@ -224,7 +229,7 @@ object Look {
         override fun draw(canvas: Canvas) {
             canvas.save()
             canvas.translate(bounds.exactCenterX(), bounds.exactCenterY())
-            canvas.drawCircle(0f, 0f, radius, disc)
+            if (!ringOnly) canvas.drawCircle(0f, 0f, radius, disc)
             canvas.rotate(turn)
             val line = radius - edge.strokeWidth / 2
             canvas.drawCircle(0f, 0f, line, edge)

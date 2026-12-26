@@ -16,6 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -126,9 +127,18 @@ class BubbleTest {
         touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP); idle(200)
         assertEquals(Diag.recent(ctx), "RECORDING", state())
         assertTrue(field<OrbStage>("stage").isOut)
-        // One button: the bubble is gone, and a tap on the corner mic finishes.
-        assertEquals(0f, field<ViewGroup>("dockView").getChildAt(0).alpha)
-        assertTrue(field<android.view.WindowManager.LayoutParams>("dockParams").flags and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        // A red cross stays where the bubble was, and takes taps.
+        assertEquals("Stop and keep the words", field<View>("micButton").contentDescription)
+        assertEquals(1f, field<ViewGroup>("dockView").getChildAt(0).alpha)
+        assertTrue(field<android.view.WindowManager.LayoutParams>("dockParams").flags and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0)
+        System.getenv("SCREENSHOT_DIR")?.let { dir ->
+            idle(400)
+            val v = field<View>("dockView")
+            v.measure(0, 0); v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+            val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF202124.toInt()) }
+            v.draw(Canvas(bmp))
+            File(dir, "17-cross.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 
     @Test fun `waves follow loudness`() {
@@ -267,23 +277,39 @@ class BubbleTest {
         stage.remove()
     }
 
-    @Test fun `the pill wraps a camera in the middle and copes without one`() {
-        val dp = 3f
-        val strip = android.graphics.Rect(500, 0, 580, 118)
-        val round = android.graphics.Rect(505, 30, 575, 100)
-        for (hole in listOf(strip, round)) {
-            assertEquals(hole, Island.centreHole(hole, 1080, dp))
-            val isle = Island(1080, hole, dp)
-            assertTrue(isle.pill.top >= 0 && isle.pill.contains(isle.seed) && isle.pill.height() >= 48 * dp - 1)
+    @Test fun `the pill hugs the camera on any phone`() {
+        fun R(l: Int, t: Int, r: Int, b: Int) = android.graphics.Rect(l, t, r, b)
+        fun check(width: Int, dp: Float, hole: android.graphics.Rect, size: Island.Size): Island {
+            val isle = Island(width, hole, dp, size)
+            val about = "$width $hole $size ${isle.pill}"
+            assertTrue(about, isle.pill.left >= 0 && isle.pill.right <= width && isle.pill.top >= 0 && isle.pill.contains(isle.seed))
+            // Only slightly thicker than the hole.
+            assertTrue(about, isle.pill.height() <= maxOf(isle.seed.height() + 7 * dp, 31 * dp))
             // Nothing is drawn where the camera is.
-            assertTrue(isle.micX + 18 * dp < hole.left && isle.bars.left > hole.right && isle.bars.right < isle.pill.right)
+            val mic = android.graphics.RectF(isle.micX - isle.micSize / 2, isle.pill.top, isle.micX + isle.micSize / 2, isle.pill.bottom)
+            for (part in listOf(mic, isle.bars, isle.firstWords, isle.lastWords)) {
+                assertFalse(about, android.graphics.RectF.intersects(part, isle.seed))
+                assertTrue(about, part.width() > 0 && part.left >= isle.pill.left && part.right <= isle.pill.right)
+            }
+            assertTrue(about, mic.right < isle.bars.left && isle.firstWords.right <= isle.lastWords.left)
+            return isle
         }
-        assertEquals(null, Island.centreHole(null, 1080, dp))
-        assertEquals(null, Island.centreHole(android.graphics.Rect(40, 0, 120, 100), 1080, dp))
-        assertEquals(null, Island.centreHole(android.graphics.Rect(340, 0, 740, 100), 1080, dp))
-        val none = Island(2340, null, dp)
+        for (size in Island.Size.entries) {
+            // A middle hole, reported as the hole alone or as the strip above it, at S23+ and Ultra sizes.
+            for ((width, dp, hole) in listOf(
+                Triple(1080, 2.8125f, R(505, 30, 575, 100)), Triple(1080, 2.8125f, R(500, 0, 580, 118)),
+                Triple(1440, 3.5f, R(681, 40, 759, 118)), Triple(1080, 2.8125f, R(510, 32, 569, 91)), Triple(1080, 2.8125f, R(499, 0, 581, 110)))) {
+                assertEquals(hole.exactCenterX(), check(width, dp, hole, size).pill.centerX(), 1f)
+            }
+            // Holes in either corner.
+            assertTrue(check(1080, 2.625f, R(40, 30, 120, 110), size).micX > 120)
+            assertTrue(check(1080, 2.625f, R(960, 30, 1040, 110), size).bars.right < 960)
+        }
+        val none = Island(2340, null, 3f)
         assertEquals(1170f, none.pill.centerX(), 1f)
-        assertTrue(none.pill.top >= 0 && none.micX + 18 * dp < none.bars.left)
+        assertTrue(none.pill.top >= 0 && none.micX + none.micSize / 2 < none.bars.left)
+        // Below a wide notch, not behind it.
+        assertTrue(Island(1080, R(340, 0, 740, 100), 3f).pill.top > 100)
     }
 
     /** A meter that has just heard a voice-like sound: a low note and quieter ones above it. */
@@ -331,6 +357,15 @@ class BubbleTest {
             repeat(if (frame > 3) 12 else 1) { bmp.eraseColor(0xFFF2F2F2.toInt()); layer.draw(Canvas(bmp)); idle(8) }
             File(dir, "15-pill-$frame.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
             idle(110)
+        }
+        // The tap on stop: the ring changes color, the bars sink and the pill closes in.
+        for (frame in 0..9) {
+            if (frame == 0) stage.think()
+            if (frame == 6) stage.goBack(980, 700, 129) {}
+            lay()
+            val bmp = Bitmap.createBitmap(1080, 800, Bitmap.Config.ARGB_8888)
+            repeat(5) { bmp.eraseColor(0xFFF2F2F2.toInt()); layer.draw(Canvas(bmp)); idle(8) }
+            File(dir, "18-stop-$frame.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         for ((n, words) in listOf("Limit reached" to "Tap to retry", "Mic is off" to "Tap to fix").withIndex()) {
             stage.hint(words.first, words.second); idle(1200); lay()
@@ -406,6 +441,38 @@ class BubbleTest {
         assertEquals("Hi Sam. See you.", boxText)
     }
 
+    @Test fun `the red cross stops and keeps the words`() {
+        ready()
+        touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP); idle(500)
+        boxText = ""
+        val box = object : TextBox {
+            override fun read() = TextBox.Content(boxText, boxText.length, boxText.length)
+            override fun write(text: String, cursor: Int): Boolean { boxText = text; return true }
+        }
+        val typer = LiveTyper(box).also { it.update("See you at six") }
+        WhisperAccessibilityService::class.java.getDeclaredField("liveTyper").apply { isAccessible = true }.set(service, typer)
+        WhisperAccessibilityService::class.java.getDeclaredField("lastLiveDraftText").apply { isAccessible = true }.set(service, "See you at six")
+        WhisperAccessibilityService::class.java.getDeclaredField("audioPeak").apply { isAccessible = true }.set(service, 900)
+        touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP)
+        assertFalse(field<java.util.concurrent.atomic.AtomicBoolean>("recordingActive").get())
+        assertEquals("See you at six", boxText)
+    }
+
+    @Test fun `the bubble finds the strip above the keys on any keyboard`() {
+        fun keys(top: Int, count: Int) = List(count) { android.graphics.Rect(it * 100, top, it * 100 + 90, top + 130) }
+        val dp = 2.8125f
+        // Gboard: a toolbar with a few buttons, then rows of ten.
+        assertEquals(1500, KeyboardSpot.firstRow(keys(1500, 10) + keys(1364, 6) + keys(1650, 9), dp))
+        assertNull(KeyboardSpot.firstRow(keys(1364, 6), dp))
+        val size = (50 * dp).toInt()
+        assertTrue(KeyboardSpot.offset(1364, 1504, null, size, dp) in -4..2)
+        // No strip: above the keys, and above the message box and its send button.
+        val box = android.graphics.Rect(40, 1200, 900, 1340)
+        assertTrue(1364 + KeyboardSpot.offset(1364, 1370, box, size, dp) + size < 1200)
+        assertTrue(1364 + KeyboardSpot.offset(1364, 1370, null, size, dp) + size < 1364)
+        assertEquals(2, KeyboardSpot.offset(1364, null, box, size, dp))
+    }
+
     /** Ends a dictation whose live words are in the box, with a cleanup service that answers after [delayMs]. */
     private fun finishWith(answer: String, delayMs: Long, during: () -> Unit = {}) {
         val server = okhttp3.mockwebserver.MockWebServer()
@@ -429,7 +496,7 @@ class BubbleTest {
         val done = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "onStage1Complete" }
         done.isAccessible = true
         done.invoke(service, field<java.util.concurrent.atomic.AtomicLong>("sessionGen").get(), "um see you at five no six",
-            ShortcutStore.defaults().first(), null)
+            ShortcutStore.defaults().first(), null, true)
         assertEquals("IDLE", state())
         assertFalse(boxText, boxText.contains("um", ignoreCase = true))
         during()
@@ -493,7 +560,7 @@ class BubbleTest {
         val preset = ShortcutStore.defaults().first()
         val gen = { field<java.util.concurrent.atomic.AtomicLong>("sessionGen").get() }
         val ways = mapOf<String, ((String, Array<Any?>) -> Unit) -> Unit>(
-            "short result" to { call -> call("onStage1Complete", arrayOf(gen(), "word1 were2", preset, null)) },
+            "short result" to { call -> call("onStage1Complete", arrayOf(gen(), "word1 were2", preset, null, true)) },
             "empty result" to { call -> call("resetToIdle", arrayOf("I didn't hear any words.")) },
             "nothing heard" to { call -> call("enterOfflineRetryState", arrayOf("/tmp/none.wav", preset, "", "no speech heard")) },
             "offline" to { call -> call("enterOfflineRetryState", arrayOf("/tmp/none.wav", preset, "", "Unable to resolve host")) },
@@ -503,6 +570,65 @@ class BubbleTest {
             assertTrue("$way: $boxText", boxText.startsWith("Hi Sam.") && boxText.contains("word1 ", ignoreCase = true) && "word90" in boxText)
             assertEquals(way, "IDLE", state())
         }
+    }
+
+    /** A dictation cut off after [heard], with a speech service that fails at first and then knows all of it. */
+    private fun cutOff(heard: String, all: String, meanwhile: () -> Unit = {}) {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        val realRest = GeminiLiveClient.restBase
+        val realWaits = Repair.waits
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            var asked = 0
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = when {
+                "chat/completions" in request.path!! -> okhttp3.mockwebserver.MockResponse().setResponseCode(500)
+                asked++ < 2 -> okhttp3.mockwebserver.MockResponse().setResponseCode(503)
+                else -> okhttp3.mockwebserver.MockResponse().setBody("""{"candidates":[{"content":{"parts":[{"text":"$all"}]}}]}""")
+            }
+        }
+        try {
+            GeminiLiveClient.restBase = server.url("/models").toString()
+            Repair.waits = List(5) { 50L }
+            prefs.edit().putString(AppPrefs.KEY_GEMINI_API_KEY, "k").putString(AppPrefs.KEY_CLEANUP_BASE_URL, server.url("/c").toString()).commit()
+            afterLongTalk(heard) { call ->
+                WhisperAccessibilityService::class.java.getDeclaredField("onPhone").apply { isAccessible = true }.set(service, false)
+                // The test microphone hears nobody, but this is about someone who did speak.
+                WhisperAccessibilityService::class.java.getDeclaredField("voiceFocus").apply { isAccessible = true }.set(service, null)
+                val wav = File(ctx.cacheDir, "cut.wav").apply { writeBytes(ByteArray(44 + 32000)) }
+                call("enterOfflineRetryState", arrayOf(wav.path, ShortcutStore.defaults().first(), "", "Unable to resolve host"))
+            }
+            meanwhile()
+            repeat(60) { Thread.sleep(50); idle(100) }
+        } finally {
+            GeminiLiveClient.restBase = realRest
+            Repair.waits = realWaits
+            server.shutdown()
+        }
+    }
+
+    private val start = "I will bring the big ladder over"
+    private val all = "$start on Thursday morning before nine so leave the gate open"
+
+    @Test fun `missing words are filled in by themselves`() {
+        cutOff(start, all) { assertTrue(boxText, start in boxText) }
+        assertTrue(boxText, boxText.startsWith("Hi Sam. $all"))
+        assertTrue(hint().isEmpty())
+        assertEquals("IDLE", state())
+    }
+
+    @Test fun `missing words are filled in around what was typed since`() {
+        cutOff(start, all) { boxText += " Thanks!" }
+        assertTrue(boxText, boxText.startsWith("Hi Sam. $all") && boxText.endsWith(" Thanks!"))
+    }
+
+    @Test fun `a sent message is not filled in`() {
+        cutOff(start, all) { boxText = "" }
+        assertEquals("", boxText)
+    }
+
+    @Test fun `words come by themselves when nothing was heard live`() {
+        cutOff("", all)
+        assertTrue(boxText, boxText.startsWith("Hi Sam. $all"))
+        assertEquals("IDLE", state())
     }
 
     @Test fun `stopping in the middle of a word keeps everything`() {

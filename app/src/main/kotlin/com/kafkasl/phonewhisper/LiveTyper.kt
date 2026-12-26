@@ -93,6 +93,25 @@ class LiveTyper(private val box: TextBox, private val clock: () -> Long = System
         return piece == typed || same(box.read()?.text ?: return false, expected) && put(piece)
     }
 
+    fun now(): String? = box.read()?.text
+
+    /**
+     * Puts in the whole text once it is known after all, which can be minutes later. The box must still read [seen],
+     * so nobody is typing in it right now. Text around the dictation stays, and so does the cursor.
+     */
+    @Synchronized fun restore(text: String, seen: String): Boolean {
+        val now = box.read() ?: return false
+        if (now.text != seen) return false
+        if (same(now.text, expected)) return put(Cleanup.withLeadingSpace(before, before.length, text.trim()))
+        // A few words could turn up in some other message by chance.
+        val at = if (Heard.wordsOf(typed).size < 5) -1 else now.text.indexOf(typed)
+        if (at < 0 || at != now.text.lastIndexOf(typed)) return false
+        val end = at + typed.length
+        val piece = Cleanup.withLeadingSpace(now.text.substring(0, at), at, text.trim())
+        val cursor = if (now.selectionEnd >= end) now.selectionEnd + piece.length - typed.length else minOf(now.selectionEnd, at + piece.length)
+        return box.write(now.text.replaceRange(at, end, piece), cursor).also { if (it) typed = piece }
+    }
+
     /** Puts the box back as it was. */
     @Synchronized fun cancel() {
         if (typed.isNotEmpty()) swap("")
