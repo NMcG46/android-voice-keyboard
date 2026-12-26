@@ -2,7 +2,6 @@
 package helium314.keyboard.settings.screens
 
 import android.content.Context
-import android.media.AudioManager
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -11,8 +10,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import helium314.keyboard.keyboard.KeyboardLayoutSet
 import helium314.keyboard.keyboard.KeyboardSwitcher
-import helium314.keyboard.latin.AudioAndHapticFeedbackManager
-import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.database.ClipboardDao
 import helium314.keyboard.latin.settings.Defaults
@@ -62,16 +59,12 @@ import kotlin.math.roundToInt
 @Composable
 fun PreferencesScreen(
     onClickBack: () -> Unit,
-    start: Int? = null,
 ) {
     val ctx = LocalContext.current
     val prefs = ctx.prefs()
     val activity = ctx.getActivity() as? SettingsActivity
     val prefChanged = (activity?.prefChanged ?: MutableStateFlow(0)).collectAsState()
 
-    val hasVibrator = AudioAndHapticFeedbackManager.getInstance().hasVibrator()
-    val vibrateOn = hasVibrator && prefs.getBoolean(Settings.PREF_VIBRATE_ON, Defaults.PREF_VIBRATE_ON)
-    val hasAmplitude = AudioAndHapticFeedbackManager.getInstance().hasAmplitudeControl()
     val showNumberRow = prefs.getBoolean(Settings.PREF_SHOW_NUMBER_ROW, Defaults.PREF_SHOW_NUMBER_ROW)
     val showNumberRowInSymbols = prefs.getBoolean(Settings.PREF_SHOW_NUMBER_ROW_IN_SYMBOLS, Defaults.PREF_SHOW_NUMBER_ROW_IN_SYMBOLS)
     val showHints = prefs.getBoolean(Settings.PREF_SHOW_HINTS, Defaults.PREF_SHOW_HINTS)
@@ -79,24 +72,16 @@ fun PreferencesScreen(
 
 
     val items = remember(
-        hasVibrator, vibrateOn, hasAmplitude, showNumberRow, showNumberRowInSymbols, showHints, clipboardHistoryEnabled,
+        showNumberRow, showNumberRowInSymbols, showHints, clipboardHistoryEnabled,
         prefChanged.value
     ) {
         listOf(
             // Input & Haptics
-            R.string.settings_category_input_sound_vibration,
+            R.string.settings_category_input,
             Settings.PREF_KEY_LONGPRESS_TIMEOUT,
             Settings.PREF_BACKSPACE_REPEAT_DELETES_WORDS,
             Settings.PREF_EMOJI_SKIN_TONE,
             Settings.PREF_SHOW_EMOJI_KEY,
-            Settings.PREF_SOUND_ON,
-            if (prefs.getBoolean(Settings.PREF_SOUND_ON, Defaults.PREF_SOUND_ON)) Settings.PREF_KEYPRESS_SOUND_VOLUME else null,
-            if (hasVibrator) Settings.PREF_VIBRATE_ON else null,
-            if (vibrateOn) Settings.PREF_VIBRATION_DURATION_SETTINGS else null,
-            if (vibrateOn) Settings.PREF_HAPTIC_ENGINE else null,
-            if (vibrateOn && hasAmplitude)
-                Settings.PREF_VIBRATION_AMPLITUDE_SETTINGS else null,
-            if (vibrateOn) Settings.PREF_VIBRATE_IN_DND_MODE else null,
 
             // Additional keys
             R.string.settings_category_additional_keys,
@@ -143,8 +128,7 @@ fun PreferencesScreen(
     CategorizedSettingsScreen(
         onClickBack = onClickBack,
         title = stringResource(R.string.settings_screen_preferences),
-        settings = items,
-        start = start,
+        settings = items
     )
 }
 
@@ -202,27 +186,6 @@ fun createPreferencesSettings(context: Context) = listOf(
             "\uD83C\uDFFF" to "\uD83C\uDFFF"
         )
         ListPreference(setting, items, Defaults.PREF_EMOJI_SKIN_TONE) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
-    Setting(context, Settings.PREF_SOUND_ON, R.string.sound_on_keypress) {
-        SwitchPreference(it, Defaults.PREF_SOUND_ON)
-    },
-    Setting(context, Settings.PREF_KEYPRESS_SOUND_VOLUME, R.string.prefs_keypress_sound_volume_settings) { setting ->
-        SliderPreference(
-            name = setting.title,
-            key = setting.key,
-            default = Defaults.PREF_KEYPRESS_SOUND_VOLUME,
-            description = {
-                if (it < 0) stringResource(R.string.settings_system_default)
-                else "${(it * 100).toInt()}%"
-            },
-            range = -0.01f..1f,
-        )
-    },
-    Setting(context, Settings.PREF_VIBRATE_ON, R.string.vibrate_on_keypress) {
-        SwitchPreference(it, Defaults.PREF_VIBRATE_ON)
-    },
-    Setting(context, Settings.PREF_VIBRATE_IN_DND_MODE, R.string.vibrate_in_dnd_mode) {
-        SwitchPreference(it, Defaults.PREF_VIBRATE_IN_DND_MODE)
     },
     Setting(context, Settings.PREF_SHOW_NUMBER_ROW, R.string.number_row, R.string.number_row_summary) {
         SwitchPreference(it, Defaults.PREF_SHOW_NUMBER_ROW) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
@@ -350,46 +313,6 @@ fun createPreferencesSettings(context: Context) = listOf(
             description = { "${(100 * it).roundToInt()}%" }
         )
     },
-    Setting(context, Settings.PREF_HAPTIC_ENGINE, R.string.prefs_haptic_engine) { setting ->
-        val items = listOf(
-            stringResource(R.string.haptic_engine_system) to Settings.HAPTIC_ENGINE_SYSTEM,
-            stringResource(R.string.haptic_engine_primitives) to Settings.HAPTIC_ENGINE_PRIMITIVES,
-            stringResource(R.string.haptic_engine_oneshot) to Settings.HAPTIC_ENGINE_ONESHOT,
-        )
-        ListPreference(setting, items, Defaults.PREF_HAPTIC_ENGINE) {
-            AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(null, HapticEvent.KEY_PRESS)
-        }
-    },
-    Setting(context, Settings.PREF_VIBRATION_DURATION_SETTINGS, R.string.prefs_keypress_vibration_duration_settings) { setting ->
-        SliderPreference(
-            name = setting.title,
-            key = setting.key,
-            default = Defaults.PREF_VIBRATION_DURATION_SETTINGS,
-            description = {
-                if (it < 0) stringResource(R.string.settings_system_default)
-                else stringResource(R.string.abbreviation_unit_milliseconds, it.toString())
-            },
-            range = -1f..100f,
-            onValueChanged = { it?.let { AudioAndHapticFeedbackManager.getInstance().vibrate(it.toLong()) } }
-        )
-    },
-    Setting(context, Settings.PREF_VIBRATION_AMPLITUDE_SETTINGS, R.string.prefs_keypress_vibration_amplitude_settings) { setting ->
-        SliderPreference(
-            name = setting.title,
-            key = setting.key,
-            default = Defaults.PREF_VIBRATION_AMPLITUDE_SETTINGS,
-            description = {
-                if (it < 0) stringResource(R.string.settings_system_default)
-                else "${it.toInt()}%"
-            },
-            range = -1f..100f,
-            onValueChanged = { it?.let {
-                val duration = context.prefs().getInt(Settings.PREF_VIBRATION_DURATION_SETTINGS, Defaults.PREF_VIBRATION_DURATION_SETTINGS)
-                val safeDuration = if (duration >= 0) duration else 15
-                AudioAndHapticFeedbackManager.getInstance().vibrate(safeDuration.toLong(), it.toInt())
-            } }
-        )
-    },
 )
 
 // todo (later): not good to have it hardcoded, but reading a bunch of files may be noticeably slow
@@ -401,7 +324,7 @@ private fun Preview() {
     initPreview(LocalContext.current)
     Theme(previewDark) {
         Surface {
-            PreferencesScreen({ })
+            PreferencesScreen { }
         }
     }
 }

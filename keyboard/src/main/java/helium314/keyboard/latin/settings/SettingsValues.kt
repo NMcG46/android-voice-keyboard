@@ -210,17 +210,9 @@ open class SettingsValues(
     val mHapticEngine: String
     val mKeypressSoundVolume: Float
     val mKeypressSoundStyle: String
-    val mSoundPitchScale: Float
-    val mSoundRandomPitch: Boolean
-    val mSoundStereoPan: Boolean
-    val mSoundDynamicVelocity: Boolean
     val mSoundMuteInSilent: Boolean
     val mSoundMuteInDnd: Boolean
     val mSoundPlayOverBluetooth: Boolean
-    val mSoundVolSpace: Float
-    val mSoundVolDelete: Float
-    val mSoundVolEnter: Float
-    val mSoundVolModifiers: Float
     val mAutoCorrectionEnabledPerUserSettings: Boolean
     val mAutoCorrectTrigger: String
     val mAutoCorrectEnabled: Boolean
@@ -411,17 +403,9 @@ open class SettingsValues(
         mHapticEngine = prefs.getString(Settings.PREF_HAPTIC_ENGINE, Defaults.PREF_HAPTIC_ENGINE) ?: Defaults.PREF_HAPTIC_ENGINE
         mKeypressSoundVolume = prefs.getFloat(Settings.PREF_KEYPRESS_SOUND_VOLUME, Defaults.PREF_KEYPRESS_SOUND_VOLUME)
         mKeypressSoundStyle = prefs.getString(Settings.PREF_KEYPRESS_SOUND_STYLE, Defaults.PREF_KEYPRESS_SOUND_STYLE) ?: Defaults.PREF_KEYPRESS_SOUND_STYLE
-        mSoundPitchScale = prefs.getFloat(Settings.PREF_SOUND_PITCH_SCALE, Defaults.PREF_SOUND_PITCH_SCALE)
-        mSoundRandomPitch = prefs.getBoolean(Settings.PREF_SOUND_RANDOM_PITCH, Defaults.PREF_SOUND_RANDOM_PITCH)
-        mSoundStereoPan = prefs.getBoolean(Settings.PREF_SOUND_STEREO_PAN, Defaults.PREF_SOUND_STEREO_PAN)
-        mSoundDynamicVelocity = prefs.getBoolean(Settings.PREF_SOUND_DYNAMIC_VELOCITY, Defaults.PREF_SOUND_DYNAMIC_VELOCITY)
         mSoundMuteInSilent = prefs.getBoolean(Settings.PREF_SOUND_MUTE_IN_SILENT, Defaults.PREF_SOUND_MUTE_IN_SILENT)
         mSoundMuteInDnd = prefs.getBoolean(Settings.PREF_SOUND_MUTE_IN_DND, Defaults.PREF_SOUND_MUTE_IN_DND)
         mSoundPlayOverBluetooth = prefs.getBoolean(Settings.PREF_SOUND_PLAY_OVER_BLUETOOTH, Defaults.PREF_SOUND_PLAY_OVER_BLUETOOTH)
-        mSoundVolSpace = prefs.getFloat(Settings.PREF_SOUND_VOL_SPACE, Defaults.PREF_SOUND_VOL_SPACE)
-        mSoundVolDelete = prefs.getFloat(Settings.PREF_SOUND_VOL_DELETE, Defaults.PREF_SOUND_VOL_DELETE)
-        mSoundVolEnter = prefs.getFloat(Settings.PREF_SOUND_VOL_ENTER, Defaults.PREF_SOUND_VOL_ENTER)
-        mSoundVolModifiers = prefs.getFloat(Settings.PREF_SOUND_VOL_MODIFIERS, Defaults.PREF_SOUND_VOL_MODIFIERS)
         mEnableEmojiAltPhysicalKey = prefs.getBoolean(Settings.PREF_ENABLE_EMOJI_ALT_PHYSICAL_KEY, Defaults.PREF_ENABLE_EMOJI_ALT_PHYSICAL_KEY)
         mGestureMethod = prefs.getString(Settings.PREF_GESTURE_METHOD, "fallback") ?: "fallback"
         mFullKeyboardSwipe = Settings.readFullKeyboardSwipe(prefs)

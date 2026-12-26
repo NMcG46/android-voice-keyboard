@@ -27,7 +27,7 @@ import helium314.keyboard.settings.preferences.Preference
 import kotlinx.coroutines.delay
 
 private val categoryIcons = mapOf(
-    R.string.settings_category_input_sound_vibration to R.drawable.ic_settings_preferences,
+    R.string.settings_category_input to R.drawable.ic_settings_preferences,
     R.string.settings_category_additional_keys to R.drawable.ic_plus,
     R.string.settings_category_window_modes to R.drawable.ic_floating_resize,
     R.string.settings_category_clipboard_history to R.drawable.sym_keyboard_paste,
@@ -59,30 +59,29 @@ internal fun categories(settings: List<Any?>): List<Pair<Int?, List<String>>> {
 
 /**
  * A settings screen that opens each category of [settings] (the title ids in the list) as its own page.
- * Rows before the first title are shown directly. [start] is the category shown right away, back then leaves the screen.
+ * Rows before the first title are shown directly.
  */
 @Composable
 fun CategorizedSettingsScreen(
     onClickBack: () -> Unit,
     title: String,
     settings: List<Any?>,
-    start: Int? = null,
     headerContent: (@Composable () -> Unit)? = null,
 ) {
     val categories = categories(settings)
-    var opened by rememberSaveable { mutableStateOf(start) }
-    var openedDirectly by rememberSaveable { mutableStateOf(start != null) }
+    var opened by rememberSaveable { mutableStateOf<Int?>(null) }
+    var openedBySearch by rememberSaveable { mutableStateOf(false) }
     // a setting chosen in the search shows its category right away, and back returns to the search
     val target = jumpTarget()
     categories.firstOrNull { it.first != null && target in it.second }?.first?.let {
         if (opened != it) {
             opened = it
-            openedDirectly = true
+            openedBySearch = true
         }
     }
     val page = categories.firstOrNull { it.first != null && it.first == opened }
     if (page != null) {
-        val back = { if (openedDirectly) onClickBack() else opened = null }
+        val back = { if (openedBySearch) onClickBack() else opened = null }
         key(page.first) { // each page has its own scroll position
             SearchSettingsScreen(onClickBack = back, title = stringResource(page.first!!), settings = page.second)
         }
@@ -113,7 +112,7 @@ fun CategorizedSettingsScreen(
                         }
                         else Preference(
                             name = stringResource(header),
-                            onClick = { opened = header; openedDirectly = false },
+                            onClick = { opened = header; openedBySearch = false },
                             // no icons next to rows that have none, as on the Advanced screen
                             icon = if (categories.any { it.first == null }) null else categoryIcons[header]
                         ) { NextScreenIcon() }

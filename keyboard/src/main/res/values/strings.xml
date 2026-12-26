@@ -12,11 +12,11 @@
     <!-- Title for the spell checking service settings screen. The app name should not be translated. -->
     <string name="android_spell_checker_settings">Spell checker settings</string>
     <!-- Option to provide vibrate/haptic feedback on keypress -->
-    <string name="vibrate_on_keypress">Vibrate on keypress</string>
+    <string name="vibrate_on_keypress">Key vibration</string>
     <!-- Option to provide vibrate/haptic feedback on keypress even in do not disturb mode -->
-    <string name="vibrate_in_dnd_mode">Vibrate in do not disturb mode</string>
+    <string name="vibrate_in_dnd_mode">Also in Do Not Disturb</string>
     <!-- Option to play back sound on keypress in soft keyboard -->
-    <string name="sound_on_keypress">Sound on keypress</string>
+    <string name="sound_on_keypress">Key sound</string>
     <!-- Option to suggest emojis -->
     <string name="suggest_emojis">Suggest emojis</string>
     <!-- Description for option to suggest emojis -->
@@ -44,7 +44,7 @@
     <!-- Settings screen title for keyboard theme settings -->
     <string name="settings_screen_theme">Theme</string>
     <!-- Settings category for key press behaviour, keypress sound and vibration -->
-    <string name="settings_category_input_sound_vibration">Input, sound &amp; vibration</string>
+    <string name="settings_category_input">Typing</string>
     <!-- Settings category title for Preference/Additional keys settings -->
     <string name="settings_category_additional_keys">Additional keys</string>
     <!-- Settings category title for Preference/Additional keys settings -->
@@ -1130,41 +1130,26 @@ language, hence "No language". -->
     <!-- Button for selecting night -->
     <string name="day_or_night_night">Night</string>
     <!-- Title of the setting for haptic engine -->
-    <string name="prefs_haptic_engine">Haptic feedback engine</string>
-    <string name="haptic_engine_system">System default (Native view)</string>
-    <string name="haptic_engine_primitives">Modern primitives (Vibration effects)</string>
-    <string name="haptic_engine_oneshot">Legacy one-shot (Pulse vibration)</string>
+    <string name="prefs_haptic_engine">Feel</string>
+    <string name="haptic_engine_pop">Pop</string>
+    <string name="haptic_engine_system">Your phone\'s own</string>
+    <string name="haptic_engine_primitives">Light tick</string>
+    <string name="haptic_engine_oneshot">Buzz</string>
     <!-- Title of the setting for keypress vibration duration -->
-    <string name="prefs_keypress_vibration_duration_settings">Keypress vibration duration</string>
+    <string name="prefs_keypress_vibration_duration_settings">Length</string>
     <!-- Title of the setting for keypress vibration strength -->
-    <string name="prefs_keypress_vibration_amplitude_settings">Keypress vibration strength</string>
+    <string name="prefs_keypress_vibration_amplitude_settings">Strength</string>
     <!-- Title of the setting for keypress sound volume -->
-    <string name="prefs_keypress_sound_volume_settings">Keypress sound volume</string>
+    <string name="prefs_keypress_sound_volume_settings">Volume</string>
     <!-- Title of the setting for keypress sound style -->
-    <string name="prefs_keypress_sound_style_settings">Keypress sound style</string>
-    <string name="prefs_keypress_sound_style_system">System default</string>
-    <string name="prefs_keypress_sound_style_dialog_title">Keypress Sound Style</string>
-    <string name="sound_packs_title">Keypress Audio</string>
-    <string name="prefs_sound_acoustics_category">Acoustics &amp; Playback</string>
-    <string name="prefs_sound_pitch_scale">Pitch Shift</string>
-    <string name="prefs_sound_random_pitch">Random pitch variation</string>
-    <string name="prefs_sound_random_pitch_summary">Subtle micro-pitch variations per keystroke to prevent repetitive audio fatigue</string>
-    <string name="prefs_sound_stereo_pan">Spatial stereo panning</string>
-    <string name="prefs_sound_stereo_pan_summary">Pans audio left or right based on key position across the keyboard</string>
-    <string name="prefs_sound_dynamic_velocity">Dynamic typing velocity</string>
-    <string name="prefs_sound_dynamic_velocity_summary">Subtly accentuates volume during fast typing bursts</string>
-    <string name="prefs_sound_system_category">System &amp; Profiles</string>
+    <string name="prefs_keypress_sound_style_settings">Sound</string>
+    <string name="prefs_keypress_sound_style_system">Your phone\'s own (can be late)</string>
     <string name="prefs_sound_mute_in_silent">Mute in silent/vibrate mode</string>
     <string name="prefs_sound_mute_in_silent_summary">Suppress keypress sound when device ringer is set to silent or vibrate</string>
     <string name="prefs_sound_mute_in_dnd">Mute in Do Not Disturb</string>
     <string name="prefs_sound_mute_in_dnd_summary">Suppress keypress sound when Do Not Disturb is active</string>
-    <string name="prefs_sound_play_over_bluetooth">Play custom sounds over Bluetooth</string>
-    <string name="prefs_sound_play_over_bluetooth_summary">Play custom sound pack audio over Bluetooth devices and earphones. When disabled, silences keyboard sounds while connected to avoid interrupting music or media playback.</string>
-    <string name="prefs_sound_balance_category">Key Sound Balance</string>
-    <string name="prefs_sound_vol_space">Spacebar volume</string>
-    <string name="prefs_sound_vol_delete">Backspace volume</string>
-    <string name="prefs_sound_vol_enter">Enter key volume</string>
-    <string name="prefs_sound_vol_modifiers">Modifiers volume (Shift &amp; Symbols)</string>
+    <string name="prefs_sound_play_over_bluetooth">Also in headphones</string>
+    <string name="prefs_sound_play_over_bluetooth_summary">Off keeps key sounds out of your music and calls</string>
     <!-- Title of the setting for key long press delay -->
     <string name="prefs_key_longpress_timeout_settings">Key long press delay</string>
     <!-- Title of the setting for overriding Android SDK level for showing emojis -->
@@ -2248,19 +2233,6 @@ New dictionary:
     <string name="button_import">Import</string>
 
     <!-- Sound Pack Dialog -->
-    <string name="sound_pack_browser_note">Download in browser, then import .zip</string>
-    <string name="sound_pack_app_note">Download in app or import .zip</string>
-    <string name="search_sound_pack_placeholder">Search sound pack…</string>
-    <string name="sound_pack_default_system_desc">Default system keypress click sound</string>
-    <string name="sound_pack_installed_title">Installed Sound Packs</string>
-    <string name="sound_pack_available_title">Available Sound Packs</string>
-    <string name="sound_pack_imported_success">Sound pack imported successfully</string>
-    <string name="sound_pack_import_failed">Failed to import sound pack (must contain valid audio files or pack.json)</string>
-    <string name="sound_pack_downloaded_activated">Downloaded and activated %s</string>
-    <string name="sound_pack_download_failed">Download failed for %s</string>
-    <string name="sound_pack_deleted_format">Deleted %s</string>
-    <string name="sound_pack_downloading_in_browser_toast">Downloading in browser… import .zip once finished</string>
-    <string name="sound_pack_preview">Preview</string>
 
     <!-- App slogan on About screen -->
     <string name="app_slogan">Open-source keyboard with advanced features.</string>
@@ -2282,8 +2254,6 @@ New dictionary:
     <string name="background_services_summary">Manage active background services, memory locks, and observers</string>
 
     <!-- Sound pack categories and info in Sound settings -->
-    <string name="sound_pack_category_title">Sound Pack</string>
-    <string name="sound_pack_active_info_title">Active Pack Info</string>
 
     <!-- Plugin titles and category headers -->
     <string name="plugin_management_category">Plugin Management</string>
@@ -2501,4 +2471,28 @@ New dictionary:
     <string name="automation_broadcasts_summary">Automation apps (Tasker, MacroDroid, ADB) may switch the language, layout or mode, e.g. to the clipboard. Any installed app can do this when switched on</string>
     <string name="voice_fix_button">Fix</string>
     <string name="voice_blocked_in_password">Dictation is off in password boxes.</string>
+    <string name="settings_screen_sound_vibration">Sound &amp; vibration</string>
+    <string name="menu_sound">Key sound</string>
+    <string name="menu_vibration">Vibration</string>
+    <string name="key_sound_pop">Click and pop</string>
+    <string name="key_sound_soft">Soft tap</string>
+    <string name="key_sound_deep">Deep knock</string>
+    <string name="key_feedback_try">Try it</string>
+    <string name="key_feedback_try_summary">Tap here to hear and feel a key</string>
+    <string name="hint_all_good">Everything on your phone is set for this</string>
+    <string name="hint_all_good_summary">Key sounds use the %1$s volume, now at %2$d%%. Tap to change it.</string>
+    <string name="hint_silent">Your phone is on silent or vibrate</string>
+    <string name="hint_silent_summary">Keys stay quiet until you turn the ringer on. Tap to open your phone\'s sound settings.</string>
+    <string name="hint_dnd">Do Not Disturb is on</string>
+    <string name="hint_dnd_summary">Key sounds wait until it is off. Tap to open it.</string>
+    <string name="hint_volume_zero">The %1$s volume is all the way down</string>
+    <string name="hint_volume_zero_summary">Key sounds follow it. Tap, then slide it up.</string>
+    <string name="hint_headphones">Headphones are connected</string>
+    <string name="hint_headphones_summary">Key sounds stay out of them. Tap to play them there too.</string>
+    <string name="hint_vibration_off">Touch vibration is off on your phone</string>
+    <string name="hint_vibration_off_summary">Tap to open its settings, then turn on touch vibration.</string>
+    <string name="hint_vibration_off_samsung_summary">Tap, then open System vibration. Turn on Touch interactions and slide the strength up.</string>
+    <string name="hint_battery_saver">Power saving is on</string>
+    <string name="hint_battery_saver_summary">Your phone may turn off key vibration to save battery. Tap to open it.</string>
+    <string name="hint_no_vibrator">This device can\'t vibrate</string>
 </resources>

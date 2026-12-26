@@ -47,7 +47,7 @@ import helium314.keyboard.settings.screens.SecondaryLayoutScreen
 import helium314.keyboard.settings.screens.SubtypeScreen
 import helium314.keyboard.settings.screens.SuggestionsScreen
 import helium314.keyboard.settings.screens.TextCorrectionScreen
-import helium314.keyboard.latin.R
+import helium314.keyboard.settings.screens.SoundVibrationScreen
 import helium314.keyboard.settings.screens.ToolbarScreen
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -94,6 +94,7 @@ fun SettingsNavHost(
                 onClickAbout = { navController.navigate(SettingsDestination.About) },
                 onClickTextCorrection = { navController.navigate(SettingsDestination.TextCorrection) },
                 onClickSuggestions = { navController.navigate(SettingsDestination.Suggestions) },
+                onClickSoundVibration = { navController.navigate(SettingsDestination.SoundVibration) },
                 onClickPreferences = { navController.navigate(SettingsDestination.Preferences) },
                 onClickToolbar = { navController.navigate(SettingsDestination.Toolbar) },
                 onClickGestureTyping = { navController.navigate(SettingsDestination.GestureTyping) },
@@ -113,7 +114,7 @@ fun SettingsNavHost(
             SuggestionsScreen(onClickBack = ::goBack)
         }
         composable(SettingsDestination.SoundVibration) {
-            PreferencesScreen(onClickBack = ::goBack, start = R.string.settings_category_input_sound_vibration)
+            SoundVibrationScreen(onClickBack = ::goBack)
         }
         composable(SettingsDestination.Preferences) {
             PreferencesScreen(onClickBack = ::goBack)
@@ -213,7 +214,7 @@ object SettingsDestination {
     const val TextCorrection = "text_correction"
     const val Suggestions = "suggestions"
     const val Preferences = "preferences"
-    /** Preferences with its sound and vibration page open. The app's help opens it with the "screen" extra. */
+    /** The app's help opens this one with the "screen" extra. */
     const val SoundVibration = "sound_vibration"
     const val Toolbar = "toolbar"
     const val GestureTyping = "gesture_typing"

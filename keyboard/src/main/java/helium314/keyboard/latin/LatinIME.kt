@@ -106,7 +106,6 @@ import helium314.keyboard.latin.utils.InputTypeUtils
 import helium314.keyboard.latin.utils.LeakGuardHandlerWrapper
 import helium314.keyboard.latin.utils.LocaleUtils
 import helium314.keyboard.latin.ai.OfflineAiLoader
-import helium314.keyboard.latin.sound.CustomSoundManager
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.ProofreadHelper
 import helium314.keyboard.latin.utils.RecapitalizeMode
@@ -2192,8 +2191,8 @@ class LatinIME : InputMethodService(),
         }
         
         val feedbackManager = AudioAndHapticFeedbackManager.getInstance()
-        feedbackManager.performHapticFeedback(keyboardView, hapticEvent)
         feedbackManager.performAudioFeedback(code, hapticEvent, keyXRatio)
+        feedbackManager.performHapticFeedback(keyboardView, hapticEvent)
     }
 
     override fun onKeyDown(keyCode: Int, keyEvent: KeyEvent): Boolean {
@@ -2375,7 +2374,6 @@ class LatinIME : InputMethodService(),
 
     private fun trimPluginMemory(forceUnbindVoice: Boolean) {
         OfflineAiLoader.onTrimMemory()
-        CustomSoundManager.getInstance(this).onTrimMemory()
         helium314.keyboard.latin.utils.TextExpanderImageUtils.clearCache()
         helium314.keyboard.latin.handwriting.HandwritingLoader.release()
         // UI_HIDDEN comes on every app switch: re-initializing the CJK engine there reloads its dictionaries and
