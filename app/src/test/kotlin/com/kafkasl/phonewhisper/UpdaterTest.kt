@@ -124,8 +124,8 @@ class UpdaterTest {
     @Test fun `opening the app shows no card for an update that installs itself`() {
         val a = main()
         waitFor(Updater.Stage.READY)
-        assertTrue(!a.shows("Update available"))
-        assertTrue("Version 1.$next installs by itself" in Updater.state.text)
+        assertTrue(!a.shows("Something new for you"))
+        assertTrue("Version 1.$next is here" in Updater.state.text)
         a.shoot("11-update-ready")
     }
 
@@ -137,7 +137,7 @@ class UpdaterTest {
         Thread.sleep(300)
         answer(PackageInstaller.STATUS_PENDING_USER_ACTION) { putExtra(Intent.EXTRA_INTENT, Intent("confirm.install")) }
         assertEquals("confirm.install", shadowOf(a).nextStartedActivity.action)
-        assertTrue(a.shows("Update available"))
+        assertTrue(a.shows("Something new for you"))
     }
 
     @Test fun `updates install with nothing on screen`() {
@@ -205,14 +205,14 @@ class UpdaterTest {
         newest = BuildConfig.VERSION_CODE
         val a = main()
         waitFor(Updater.Stage.CURRENT)
-        assertTrue(!a.shows("Update available"))
-        assertTrue(Updater.state.text == "You have the newest version")
+        assertTrue(!a.shows("Something new for you"))
+        assertTrue(Updater.state.text == "You're all set with the newest version")
     }
 
     @Test fun `setup shows a stuck update too`() {
         Updater.set(ctx, Updater.State(Updater.Stage.FAILED, next, message = "Blocked"))
         val a = Robolectric.buildActivity(SetupActivity::class.java).setup().get()
-        assertNotNull(texts(a.window.decorView).firstOrNull { it.text.toString() == "Update didn't finish" })
+        assertNotNull(texts(a.window.decorView).firstOrNull { it.text.toString() == "Almost there" })
         assertNull(Updater.confirmIntent)
     }
 }

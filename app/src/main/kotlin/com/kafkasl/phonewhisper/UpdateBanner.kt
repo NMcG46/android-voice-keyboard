@@ -44,10 +44,10 @@ class UpdateBanner(private val screen: Activity) : LinearLayout(screen) {
             visibility = if (show) View.VISIBLE else View.GONE
         }
         if (!show) return
-        title.text = if (s.stage == Updater.Stage.FAILED) "Update didn't finish" else "Update available"
+        title.text = if (s.stage == Updater.Stage.FAILED) "Almost there" else "Something new for you"
         detail.text = when {
             s.stage == Updater.Stage.FAILED -> s.text
-            !allowed -> "Version ${s.versionName} is ready. Tap below, turn on \"Allow from this source\", then come back."
+            !allowed -> "Version ${s.versionName} is ready. Tap below and turn on \"Allow from this source\", and updates take care of themselves from then on."
             s.stage == Updater.Stage.CONFIRM -> "Tap Install, then tap Update on your phone's own message."
             else -> s.text
         }

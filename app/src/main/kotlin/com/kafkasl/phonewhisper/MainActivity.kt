@@ -11,14 +11,18 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.animation.doOnEnd
+import androidx.core.view.doOnNextLayout
 import com.kafkasl.phonewhisper.Look.Icon
 import com.kafkasl.phonewhisper.Parts.Companion.MATCH
 import com.kafkasl.phonewhisper.Parts.Companion.WRAP
@@ -30,22 +34,61 @@ import kotlin.concurrent.thread
 
 /** The app itself: a home with one tile for each part, and a page behind each tile. */
 class MainActivity : AppCompatActivity() {
-    enum class Page(val title: String) {
-        HOME("Hold to Talk"), BUBBLE("Bubble"), VOICE("Voice"), WORDS("Your words"), MESSAGES("Messages"),
-        RECENT("Recent dictations"), LOOK("Theme"), HELP("Help"), BLOCKED("Blocked apps"), ABOUT("About"), BUG("Report a bug"), CREDITS("Credits"), SPEECH("Speech")
+    /** [closing] is the friendly line each page ends with. */
+    enum class Page(val title: String, val closing: String) {
+        HOME("Hold to Talk", "Go ahead, say something."),
+        BUBBLE("Bubble", "Always close by, never in the way."),
+        VOICE("Voice", "Talk like you would to a friend."),
+        WORDS("Your words", "The more it knows your people, the better it spells them."),
+        MESSAGES("Messages", "You do the talking. It does the tidying."),
+        RECENT("Recent dictations", "Said something good? It's right here."),
+        LOOK("Theme", "Whichever you pick, it looks good on you."),
+        HELP("Help", "You've got this, and help is always here."),
+        BLOCKED("Blocked apps", "It stays out of the apps you pick."),
+        ABOUT("About", "Thanks for being here. More good things are on the way."),
+        BUG("Report a bug", "Thank you for helping make it better."),
+        CREDITS("Credits", "Built on the work of generous people."),
+        SPEECH("Speech", "It's all set. Only change this if you feel like tinkering."),
+        SEARCH("Search", "")
     }
 
+    /** Everything on screen: the pages, and what floats over them. */
     private lateinit var stage: FrameLayout
+    private lateinit var slide: SlideBack
+    private lateinit var search: SearchPill
+    private var searchedFrom = Page.HOME
+    private var searchChanged: () -> Unit = {}
+    /** The page drawn underneath while the one on top slides away. */
+    private var beneath: Drawn? = null
+    /** How far down each page was, for coming back to it. */
+    private val scrolls = mutableMapOf<Page, Int>()
     private val parts by lazy { Parts(this) }
     private var page = Page.HOME
     /** Brings what the page in view says up to date. */
-    private val refreshers = mutableListOf<() -> Unit>()
+    private var refreshers = mutableListOf<() -> Unit>()
     private val goBack = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = show(when (page) {
-            Page.BLOCKED -> Page.BUBBLE
-            Page.BUG, Page.CREDITS -> Page.ABOUT
-            else -> Page.HOME
-        }, forward = false)
+        private var from = 0f
+        private var swiping = false
+
+        // Android 14 and later pass on the finger's place while the person swipes in from an edge.
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            from = backEvent.touchX
+            swiping = slide.start()
+        }
+
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            if (swiping) slide.drag((backEvent.touchX - from) * if (backEvent.swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1)
+        }
+
+        override fun handleOnBackCancelled() {
+            if (swiping) slide.letGo(false, 0f)
+            swiping = false
+        }
+
+        override fun handleOnBackPressed() {
+            if (swiping) slide.letGo(true, 0f) else slide.back()
+            swiping = false
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,11 +103,22 @@ class MainActivity : AppCompatActivity() {
             return
         }
         stage = FrameLayout(this).apply { fitsSystemWindows = true }
+        slide = SlideBack(this).apply {
+            before = ::drawBefore
+            wentBack = {
+                beneath?.let(::nowOn)
+                beneath = null
+                refresh()
+            }
+        }
+        search = SearchPill(this, ::openSearch) { searchChanged() }
+        stage.addView(slide, FrameLayout.LayoutParams(MATCH, MATCH))
+        stage.addView(search, search.place())
         setContentView(stage)
         paint()
         onBackPressedDispatcher.addCallback(this, goBack)
         page = savedInstanceState?.getString(STATE_PAGE)?.let { name -> Page.entries.firstOrNull { it.name == name } } ?: Page.HOME
-        goBack.isEnabled = page != Page.HOME
+        if (page == Page.SEARCH) page = Page.HOME
         redraw()
         val last = prefs().getInt(KEY_LAST_VERSION, 0)
         prefs().edit().putInt(KEY_LAST_VERSION, BuildConfig.VERSION_CODE).apply()
@@ -104,29 +158,47 @@ class MainActivity : AppCompatActivity() {
 
     // --- Moving between pages, and between light and dark ---
 
-    private fun show(to: Page, forward: Boolean = true) {
-        val old = stage.getChildAt(0)
-        page = to
-        goBack.isEnabled = to != Page.HOME
-        val new = draw()
-        stage.addView(new)
-        currentFocus?.clearFocus()
-        if (!ValueAnimator.areAnimatorsEnabled()) { stage.removeView(old); return }
-        // The new page comes in from the side it belongs to while the old one makes room.
-        val way = if (forward) 1 else -1
-        new.translationX = way * stage.width * 0.22f
-        new.alpha = 0f
-        new.animate().translationX(0f).alpha(1f).setDuration(PAGE_MS).setInterpolator(Look.EASE).withLayer().start()
-        old.animate().translationX(-way * stage.width * 0.1f).alpha(0f).setDuration(PAGE_MS / 2).setInterpolator(Look.EASE).withLayer()
-            .withEndAction { stage.removeView(old) }.start()
+    /** A page that has been drawn, with what keeps it up to date. */
+    private class Drawn(val page: Page, val view: ScrollView, val refreshers: MutableList<() -> Unit>)
+
+    private fun backFrom(from: Page): Page? = when (from) {
+        Page.HOME -> null
+        Page.BLOCKED -> Page.BUBBLE
+        Page.BUG, Page.CREDITS -> Page.ABOUT
+        Page.SEARCH -> searchedFrom
+        else -> Page.HOME
     }
 
+    private fun show(to: Page) {
+        scrolls[page] = (slide.page as? ScrollView)?.scrollY ?: 0
+        val new = draw(to)
+        nowOn(new)
+        slide.forward(new.view)
+    }
+
+    private fun nowOn(new: Drawn) {
+        page = new.page
+        refreshers = new.refreshers
+        goBack.isEnabled = page != Page.HOME
+        currentFocus?.takeIf { it !== search.box }?.clearFocus()
+        search.visibility = if (page == Page.BUG) View.GONE else View.VISIBLE
+        search.type(page == Page.SEARCH)
+    }
+
+    /** The page underneath, as it was left. */
+    private fun drawBefore(): View? {
+        val to = backFrom(page) ?: return null
+        return draw(to).also { beneath = it; scrollTo(it.view, scrolls[to] ?: 0) }.view
+    }
+
+    private fun scrollTo(view: ScrollView, y: Int) { if (y > 0) view.doOnNextLayout { view.scrollTo(0, y) } }
+
     private fun redraw() {
-        val at = (stage.getChildAt(0) as? ScrollView)?.scrollY ?: 0
-        stage.removeAllViews()
-        val new = draw()
-        stage.addView(new)
-        if (at > 0) new.post { new.scrollTo(0, at) }
+        val at = (slide.page as? ScrollView)?.scrollY ?: 0
+        val new = draw(page)
+        nowOn(new)
+        slide.set(new.view)
+        scrollTo(new.view, at)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -149,6 +221,7 @@ class MainActivity : AppCompatActivity() {
     private fun paint() {
         window.decorView.setBackgroundColor(Look.BACKGROUND)
         stage.setBackgroundColor(Look.BACKGROUND)
+        search.paint()
         @Suppress("DEPRECATION")
         window.statusBarColor = Look.BACKGROUND
         @Suppress("DEPRECATION")
@@ -172,11 +245,15 @@ class MainActivity : AppCompatActivity() {
     private fun switch(icon: Icon, title: String, text: String, key: String, on: Boolean, then: () -> Unit = {}) =
         parts.switchRow(icon, title, text, on) { prefs().edit().putBoolean(key, it).apply(); then() }
 
-    private fun draw(): ScrollView {
-        refreshers.clear()
+    private fun draw(to: Page): Drawn {
+        val wasOn = page
+        val had = refreshers
+        val own = mutableListOf<() -> Unit>()
+        page = to
+        refreshers = own
         val column = parts.column(16, 14)
-        if (page != Page.HOME) column.add(parts.header(page.title) { goBack.handleOnBackPressed() })
-        when (page) {
+        if (to != Page.HOME) column.add(parts.header(to.title) { slide.back() })
+        when (to) {
             Page.HOME -> home(column)
             Page.BUBBLE -> bubble(column)
             Page.VOICE -> voice(column)
@@ -190,13 +267,81 @@ class MainActivity : AppCompatActivity() {
             Page.ABOUT -> about(column)
             Page.BUG -> bug(column)
             Page.CREDITS -> credits(column)
+            Page.SEARCH -> found(column)
         }
-        return ScrollView(this).apply {
+        if (to.closing.isNotEmpty()) column.add(parts.closing(to.closing), 6)
+        // The search floats over the end of the page, so nothing may end up under it.
+        column.setPadding(column.paddingLeft, column.paddingTop, column.paddingRight, parts.dp(if (to == Page.BUG) 14 else SearchPill.ROOM))
+        page = wasOn
+        refreshers = had
+        return Drawn(to, ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             isFillViewport = true
             clipToPadding = false
+            // Pages lie over each other while they slide.
+            setBackgroundColor(Look.BACKGROUND)
             addView(column)
+        }, own)
+    }
+
+    // --- Search ---
+
+    private fun openSearch() {
+        searchedFrom = page
+        show(Page.SEARCH)
+    }
+
+    private fun found(column: LinearLayout) {
+        val results = parts.column()
+        column.add(results, 14)
+        fun fill() {
+            results.removeAllViews()
+            val asked = search.box.text.toString()
+            val all = AppSearch.APP
+            val hits = if (asked.isBlank()) COMMON.mapNotNull { t -> all.firstOrNull { it.title == t } } else AppSearch.find(asked, all).take(MOST_FOUND)
+            if (asked.isBlank()) results.add(parts.label("People often look for"))
+            if (hits.isEmpty()) results.add(parts.note("Nothing by that name. Try a simpler word, like sound or keyboard."))
+            else results.add(parts.card(*hits.map { e -> parts.row(e.icon, e.title, e.page?.takeIf { it != Page.HOME }?.title ?: "Hold to Talk") { goTo(e) } }.toTypedArray()))
         }
+        fill()
+        searchChanged = ::fill
+    }
+
+    /** Opens the page a result is on and lights the row up for a moment. */
+    private fun goTo(e: AppSearch.Entry) {
+        val to = e.page ?: return
+        if (to == Page.HOME) {
+            // Home only holds the tiles, so go where the tile goes.
+            when (e.title) {
+                "Recent" -> show(Page.RECENT)
+                "Backup" -> { slide.back(); offerBackup() }
+                "Keyboard" -> openKeyboard()
+            }
+            return
+        }
+        show(to)
+        val view = slide.page as ScrollView
+        val title = find(view) { it is TextView && it.text.startsWith(e.title) } ?: return
+        val row = generateSequence(title as View) { it.parent as? View }.takeWhile { it !== view }.firstOrNull { it.isClickable } ?: return
+        view.doOnNextLayout {
+            val at = android.graphics.Rect().also { r -> row.getDrawingRect(r); view.offsetDescendantRectToMyCoords(row, r) }
+            view.scrollTo(0, at.centerY() - view.height / 3)
+        }
+        val light = Look.box(this, Look.ACCENT, 0f).apply { alpha = 0 }
+        row.foreground = light
+        ValueAnimator.ofInt(0, 60, 60, 0).apply {
+            startDelay = PAGE_MS
+            duration = 1500
+            addUpdateListener { light.alpha = it.animatedValue as Int }
+            doOnEnd { row.foreground = null }
+            start()
+        }
+    }
+
+    private fun find(v: View, fits: (View) -> Boolean): View? {
+        if (fits(v)) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i), fits)?.let { return it }
+        return null
     }
 
     // --- Home ---
@@ -529,16 +674,34 @@ class MainActivity : AppCompatActivity() {
             row(Icon.UPDATE, "Version ${BuildConfig.VERSION_NAME}", {
                 if (!packageManager.canRequestPackageInstalls()) "Tap to allow this app to update itself" else Updater.state.text
             }) { Updater.installNow(this) },
+            row(Icon.PHONE, "Storage", { storage }) { SetupLinks.open(this, SetupLinks.appInfo(this)) },
             row(Icon.BUG, "Report a bug", { "Say what went wrong and send it" }) { show(Page.BUG) },
             row(Icon.CODE, "GitHub", { "The app's code and all of its details" }) { SetupLinks.open(this, About.view(About.REPOSITORY)) },
             row(Icon.LEARN, "Built with ${About.CLAUDE}", { "Anthropic's AI wrote the code, guided by the app's owner" }) { SetupLinks.open(this, About.view("https://claude.com")) },
             row(Icon.BOOK, "Credits", { "The open-source work this app is built on" }) { show(Page.CREDITS) },
         ), 14)
+        val app = applicationContext
+        val sizes = mutableListOf<() -> Unit>()
+        thread(name = "sizes") {
+            val used = Sizes.note(app) ?: return@thread
+            runOnUiThread {
+                storage = "The app takes up ${Sizes.mb(used.app)}. Your settings, recordings and downloads add ${Sizes.mb(used.yours)}."
+                if (!isDestroyed) { refresh(); sizes.forEach { it() } }
+            }
+        }
         column.add(parts.label("What's new"), 4)
         for ((i, note) in About.notes(this).withIndex()) {
             column.add(parts.column(16, 14).apply {
                 background = Look.card(context)
                 addView(parts.text("Version ${note.version}", 15f, Look.INK, strong = true))
+                val size = parts.text("", 12.5f, Look.ACCENT, strong = true)
+                val fill = {
+                    size.text = Sizes.words(app, note.version.substringAfter('.').toIntOrNull() ?: 0, note.size)
+                    size.visibility = if (size.text.isEmpty()) View.GONE else View.VISIBLE
+                }
+                fill()
+                sizes += fill
+                add(size, 2)
                 for (line in note.lines) add(LinearLayout(context).apply {
                     addView(parts.text("\u2022", 14f), LinearLayout.LayoutParams(parts.dp(14), WRAP))
                     addView(parts.text(line, 14f), LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -546,6 +709,8 @@ class MainActivity : AppCompatActivity() {
             }, if (i == 0) 0 else 10)
         }
     }
+
+    private var storage = "Adding it up..."
 
     private fun bug(column: LinearLayout) {
         val said = parts.field(bugText, "What went wrong, and what did you expect?", 4).apply {
@@ -889,7 +1054,7 @@ class MainActivity : AppCompatActivity() {
         }
         saying = pill
         val margin = parts.dp(24)
-        stage.addView(pill, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { setMargins(margin, 0, margin, margin) })
+        stage.addView(pill, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { setMargins(margin, 0, margin, margin + parts.dp(if (search.visibility == View.VISIBLE) SearchPill.ROOM - 12 else 0)) })
         pill.alpha = 0f
         pill.translationY = margin.toFloat()
         pill.animate().alpha(1f).translationY(0f).setDuration(Look.QUICK_MS).setInterpolator(Look.EASE).start()
@@ -907,5 +1072,7 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_LAST_VERSION = "last_version_seen"
         private const val STATE_PAGE = "page"
         private const val PAGE_MS = 320L
+        private const val MOST_FOUND = 12
+        private val COMMON = listOf("Start sound", "Words to recognize", "Keyboard", "Language", "Dark", "Storage")
     }
 }

@@ -73,14 +73,14 @@ object Updater {
     data class State(val stage: Stage, val version: Int = 0, val percent: Int = 0, val message: String = "") {
         val versionName get() = "1.$version"
         val text get() = when (stage) {
-            Stage.IDLE -> "Updates install by themselves. Tap to check now."
-            Stage.CHECKING -> "Checking for updates..."
-            Stage.DOWNLOADING -> "Downloading version $versionName: $percent%"
-            Stage.READY -> "Version $versionName installs by itself once you leave the app. Tap to install it now."
-            Stage.INSTALLING -> "Installing version $versionName. The app will close when it's done."
-            Stage.CONFIRM -> "Your phone wants you to confirm version $versionName"
+            Stage.IDLE -> "Updates take care of themselves. Tap to look for one now."
+            Stage.CHECKING -> "Looking for something new..."
+            Stage.DOWNLOADING -> "Getting version $versionName for you: $percent%"
+            Stage.READY -> "Version $versionName is here. It goes in by itself when you leave the app, or tap to get it now."
+            Stage.INSTALLING -> "Putting in version $versionName. The app closes for a moment, and then you're all set."
+            Stage.CONFIRM -> "Version $versionName is ready. Your phone just wants your OK."
             Stage.FAILED -> message
-            Stage.CURRENT -> "You have the newest version"
+            Stage.CURRENT -> "You're all set with the newest version"
         }
     }
 
@@ -196,41 +196,46 @@ object Updater {
 
     internal fun checkProblem(e: Exception): String = when {
         e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException ->
-            "Couldn't check for updates. Check your internet connection."
-        "ENOSPC" in e.message.orEmpty() -> "Your phone is out of space, so the update couldn't download."
-        e is java.io.IOException -> "Couldn't get the update. The app tries again by itself."
+            "Can't look for updates without internet. It tries again by itself."
+        "ENOSPC" in e.message.orEmpty() -> "Your phone is full, so the update has no room. Free up a little space and it tries again."
+        e is java.io.IOException -> "The update didn't make it this time. It tries again by itself."
         else -> "Couldn't get the update: ${e.message ?: e.javaClass.simpleName}"
     }
 
     private fun download(ctx: Context, release: Release) {
         val target = apkFile(ctx, release.versionCode)
         if (target.exists()) return
+        var bytes = 0L
+        fun get(url: String, to: File) { save(ctx, release, url, to); bytes += to.length() }
+        fun done() = Sizes.downloaded(ctx, release.versionCode, bytes)
         clearOld(ctx)
         set(ctx, State(Stage.DOWNLOADING, release.versionCode))
         if (Build.VERSION.SDK_INT >= 31 && release.profileUrl.isNotEmpty()) {
             val profile = profileFile(ctx, release.versionCode)
-            try { save(ctx, release, release.profileUrl, profile) } catch (_: IOException) { profile.delete() }
+            try { get(release.profileUrl, profile) } catch (_: IOException) { profile.delete() }
         }
         val part = File(ctx.cacheDir, "update.part")
         if (release.patchFrom == BuildConfig.VERSION_CODE && release.patchUrl.isNotEmpty()) try {
             val patch = File(ctx.cacheDir, "update.patch")
-            save(ctx, release, release.patchUrl, patch)
+            get(release.patchUrl, patch)
             Patch.apply(File(ctx.applicationInfo.sourceDir), patch, part)
             patch.delete()
             if (sha256(part).equals(release.sha256, ignoreCase = true) && part.renameTo(target)) {
                 Diag.log(ctx, "update: only the changes were downloaded")
+                done()
                 return
             }
             Diag.log(ctx, "update: the changes didn't fit, getting all of it")
         } catch (e: Exception) {
             Diag.log(ctx, "update: the changes didn't work, getting all of it: ${e.javaClass.simpleName}")
         }
-        save(ctx, release, release.apkUrl, part)
+        get(release.apkUrl, part)
         if (!sha256(part).equals(release.sha256, ignoreCase = true)) {
             part.delete()
             throw IOException("the download was damaged")
         }
         if (!part.renameTo(target)) throw IOException("it couldn't be saved")
+        done()
     }
 
     private fun save(ctx: Context, release: Release, url: String, part: File) {
@@ -400,10 +405,10 @@ object Updater {
     }
 
     internal fun installProblem(status: Int, detail: String?): String = when (status) {
-        PackageInstaller.STATUS_FAILURE_ABORTED -> "The update was cancelled. Tap Install to try again."
+        PackageInstaller.STATUS_FAILURE_ABORTED -> "No problem, the update can wait. Tap Install whenever you're ready."
         PackageInstaller.STATUS_FAILURE_BLOCKED ->
             "Your phone blocked the update. Samsung's Auto Blocker can do this. It's in Settings, under Security and privacy."
-        PackageInstaller.STATUS_FAILURE_STORAGE -> "Your phone doesn't have enough free space for the update."
+        PackageInstaller.STATUS_FAILURE_STORAGE -> "Your phone needs a little more free space for this update."
         PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
         PackageInstaller.STATUS_FAILURE_INVALID -> "Your phone refused the update: ${detail ?: "no reason given"}"
         else -> "The update didn't install: ${detail ?: "no reason given"}"
@@ -425,7 +430,7 @@ object Updater {
         val tap = PendingIntent.getActivity(ctx, 1, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // Android drops this quietly when notifications aren't allowed. The bubble says it instead.
         manager.notify(NOTIFICATION, Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle("Hold to Talk needs one tap to update").setContentText("Tap to install version ${state.versionName}.")
+            .setContentTitle("Something new for Hold to Talk").setContentText("One tap puts in version ${state.versionName}.")
             .setContentIntent(tap).setAutoCancel(true).build())
     }
 

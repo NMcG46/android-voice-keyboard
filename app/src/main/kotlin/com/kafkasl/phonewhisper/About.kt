@@ -10,11 +10,13 @@ object About {
     /** The model named in this repository's commits. Add a new one here when it starts helping. */
     const val CLAUDE = "Claude Opus 5.6"
     private const val NOTES = "release-notes.txt"
+    /** The full download, written down once a release is out, since it can't be known before. */
+    private const val SIZE = "Size: "
     private const val LICENSES = "licenses"
     /** Longer addresses get cut off or refused on the way to GitHub. */
     private const val LONGEST_LINK = 7000
 
-    data class Note(val version: String, val lines: List<String>)
+    data class Note(val version: String, val lines: List<String>, val size: String = "")
     data class Credit(val name: String, val about: String, val link: String)
 
     val CREDITS = listOf(
@@ -36,7 +38,8 @@ object About {
 
     internal fun parseNotes(text: String): List<Note> = text.trim().split(Regex("\\n\\s*\\n")).map { block ->
         val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        Note(lines.first(), lines.drop(1).map { it.removePrefix("- ") })
+        Note(lines.first(), lines.drop(1).filter { it.startsWith("- ") }.map { it.removePrefix("- ") },
+            lines.firstOrNull { it.startsWith(SIZE) }?.removePrefix(SIZE).orEmpty())
     }
 
     /** Name and file of each license text that comes with the app. */

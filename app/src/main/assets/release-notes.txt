@@ -7,9 +7,11 @@
 - About says which Claude built the app.
 
 1.21
+Size: 22.3 MB
 - Starting and stopping right away no longer types "no speech" into your chat. If you say those words yourself, they still go in.
 
 1.20
+Size: 22.3 MB
 - Fix a word the keyboard's mic got wrong, and it learns the right one. It all stays on your phone.
 - Deleting a message can no longer teach it half a word.
 - The keyboard's setup and settings now look like the rest of the app, light and dark.

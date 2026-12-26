@@ -161,6 +161,7 @@ class SetupActivity : AppCompatActivity() {
         step = requested?.let { name -> Step.entries.firstOrNull { it.name == name } } ?: Step.WELCOME
         triedSwitch = savedInstanceState?.getBoolean(STATE_TRIED_SWITCH) ?: false
         triedAllow = savedInstanceState?.getBoolean(STATE_TRIED_ALLOW) ?: false
+        onBackPressedDispatcher.addCallback(this, goBack)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         render()
     }
@@ -210,9 +211,9 @@ class SetupActivity : AppCompatActivity() {
         if (micAllowed()) next() else render()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (step.ordinal > 0 && !only) go(Step.entries[step.ordinal - 1]) else @Suppress("DEPRECATION") super.onBackPressed()
+    /** The step before. On the first one, or with only one to show, Android's own way back leaves the screen. */
+    private val goBack = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = go(Step.entries[step.ordinal - 1])
     }
 
     private fun isComplete(s: Step): Boolean = when (s) {
@@ -334,6 +335,7 @@ class SetupActivity : AppCompatActivity() {
             page.animate().translationX(0f).alpha(1f).setDuration(Look.GLIDE_MS).setInterpolator(Look.EASE).start()
         }
         shownStep = step
+        goBack.isEnabled = step.ordinal > 0 && !only
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(page) }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
