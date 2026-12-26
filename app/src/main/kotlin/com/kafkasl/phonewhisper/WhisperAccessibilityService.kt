@@ -106,6 +106,10 @@ class WhisperAccessibilityService : AccessibilityService() {
     private var holdRing: View? = null
 
     private var stage: OrbStage? = null
+
+    /** A dictation from our own keyboard, which borrows the pill while it runs. */
+    private class Guest(val owner: Any, val stop: () -> Unit)
+    private var guest: Guest? = null
     private var fingerDown = false
 
 
@@ -376,12 +380,14 @@ class WhisperAccessibilityService : AccessibilityService() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         createDockOverlay(wm)
         stage = OrbStage(this, wm,
-            onFinish = {
+            onFinish = finish@{
+                guest?.let { return@finish it.stop() }
                 val shown = closeHint()
                 if (shown != null) (shown.action ?: shown.then).invoke()
                 else if (state == State.RECORDING) stopRecordingAndFinalize()
             },
-            onCancel = { closeHint()?.then?.invoke() ?: onCancelClicked() })
+            // The keyboard owns its text box, so swiping the pill away only stops there, and the words stay.
+            onCancel = { guest?.stop?.invoke() ?: closeHint()?.then?.invoke() ?: onCancelClicked() })
     }
 
     private fun createDockOverlay(wm: WindowManager) {
@@ -618,6 +624,34 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Shows the pill for a dictation that runs in our keyboard. A tap on it calls [stop]. Main thread only. */
+    fun lendPill(owner: Any, meter: SoundMeter?, stop: () -> Unit) {
+        val stage = stage ?: return
+        if (state != State.IDLE) return
+        closeHint()
+        guest = Guest(owner, stop)
+        val (x, y) = keyboardMic()
+        if (!stage.isStaying) stage.goOut(x, y, guestDisc)
+        stage.meter = meter
+    }
+
+    fun lentPillThinks(owner: Any) {
+        if (guest?.owner === owner) stage?.think()
+    }
+
+    fun returnPill(owner: Any) {
+        if (guest?.owner !== owner) return
+        guest = null
+        val (x, y) = keyboardMic()
+        stage?.goBack(x, y, guestDisc) { updateDockVisuals() }
+    }
+
+    private val guestDisc get() = (30 * dp).toInt()
+
+    /** The keyboard's own mic, at its top right, or above the screen when no keyboard is open. */
+    private fun keyboardMic(): Pair<Int, Int> =
+        if (imeTop > 0) screenW - (28 * dp).toInt() to imeTop + (22 * dp).toInt() else screenW / 2 to -guestDisc
+
     private fun showCross(on: Boolean) {
         val button = micButton ?: return
         if (on == crossShown) return
@@ -645,6 +679,7 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     /** Sends the live mic to the corner when listening starts, and home again when the words are done. */
     private fun moveOrb() {
+        if (guest != null) return
         val stage = stage ?: return
         val button = micButton ?: return
         val size = (BTN_DP * dp).toInt()
@@ -776,6 +811,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
 
         closeHint()
+        guest?.let { guest = null; it.stop() }
         polish?.let { settle(it, it.quick) }
         val gen = sessionGen.incrementAndGet()
         targetPackage = focused?.packageName?.toString() ?: activeAppPackage()
@@ -976,6 +1012,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         thread(name = "pw-audio-capture") {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             if (!recordingActive.get() || gen != sessionGen.get()) return@thread
+            val tone = StartTone.play(this)
             try {
                 recorder.startRecording()
             } catch (e: IllegalStateException) {
@@ -983,7 +1020,6 @@ class WhisperAccessibilityService : AccessibilityService() {
                 Diag.log(this, "microphone didn't start: ${e.message}")
                 return@thread
             }
-            val tone = StartTone.play(this)
             val focus = VoiceFocus(DictationPrefs.focusVoice(prefs()), VoiceFocus.lastVoiceDb)
             voiceFocus = focus
             val meter = SoundMeter()

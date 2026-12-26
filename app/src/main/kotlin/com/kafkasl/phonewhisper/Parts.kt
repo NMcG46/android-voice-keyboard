@@ -9,6 +9,7 @@ import android.graphics.drawable.RippleDrawable
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -87,6 +88,12 @@ class Parts(private val ctx: Context) {
 
     fun card(vararg rows: View) = column(0, 4).apply { rows.forEach(::addView); Look.asCard(this) }
 
+    /** The friendly line a page ends with. */
+    fun closing(words: String) = text(words, 13.5f).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(24), dp(20), dp(24), dp(14))
+    }
+
     fun note(words: String) = text(words, 14f, Look.INK).apply {
         setPadding(dp(16), dp(12), dp(16), dp(12))
         background = Look.box(ctx, Look.TINT, 20f)
@@ -156,7 +163,50 @@ class Sheet(private val screen: Activity, title: String) {
     private val dialog = Dialog(screen, R.style.Look_Sheet)
     private val body = parts.column()
     private val buttons = LinearLayout(screen).apply { setPadding(0, parts.dp(16), 0, 0); visibility = View.GONE }
-    private val card = parts.column(20, 12)
+    private val card = Card(screen, ::close).apply { orientation = LinearLayout.VERTICAL; setPadding(parts.dp(20), parts.dp(12), parts.dp(20), parts.dp(12)) }
+
+    /** Follows the finger down, and closes the sheet when it's let go far enough or with a flick. */
+    private class Card(ctx: Context, val away: () -> Unit) : LinearLayout(ctx) {
+        private val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
+        private var downX = 0f
+        private var downY = 0f
+        private var pulling = false
+        private var speed: android.view.VelocityTracker? = null
+
+        private fun atTop(v: View): Boolean = if (v is ScrollView) v.scrollY == 0 else
+            v !is ViewGroup || (0 until v.childCount).all { atTop(v.getChildAt(it)) }
+
+        /** Goes by the screen, because the card itself moves under the finger. */
+        private fun follow(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.rawX
+                    downY = ev.rawY
+                    pulling = false
+                    speed?.recycle()
+                    speed = android.view.VelocityTracker.obtain()
+                    animate().cancel()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = ev.rawY - downY
+                    if (!pulling && dy > slop && dy > 2 * kotlin.math.abs(ev.rawX - downX) && atTop(this)) { pulling = true; downY = ev.rawY }
+                    if (pulling) translationY = (ev.rawY - downY).coerceAtLeast(0f)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (pulling) {
+                    pulling = false
+                    val fast = speed?.apply { computeCurrentVelocity(1000) }?.yVelocity ?: 0f
+                    if (ev.actionMasked == MotionEvent.ACTION_UP && (fast > 900 * resources.displayMetrics.density || translationY > height * 0.3f)) away()
+                    else animate().translationY(0f).setDuration(Look.GLIDE_MS).setInterpolator(Look.EASE).start()
+                }
+            }
+            MotionEvent.obtain(ev).let { it.setLocation(ev.rawX, ev.rawY); speed?.addMovement(it); it.recycle() }
+            return pulling
+        }
+
+        override fun onInterceptTouchEvent(ev: MotionEvent) = follow(ev)
+        @Suppress("ClickableViewAccessibility")
+        override fun onTouchEvent(ev: MotionEvent): Boolean { if (ev.actionMasked != MotionEvent.ACTION_DOWN) follow(ev); return true }
+    }
 
     init {
         with(Parts) {

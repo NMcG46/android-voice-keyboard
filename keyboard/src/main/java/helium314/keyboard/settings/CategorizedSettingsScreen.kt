@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings
 
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -24,10 +27,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
 import helium314.keyboard.settings.preferences.Preference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val categoryIcons = mapOf(
-    R.string.settings_category_input_sound_vibration to R.drawable.ic_settings_preferences,
+    R.string.settings_category_input to R.drawable.ic_settings_preferences,
     R.string.settings_category_additional_keys to R.drawable.ic_plus,
     R.string.settings_category_window_modes to R.drawable.ic_floating_resize,
     R.string.settings_category_clipboard_history to R.drawable.sym_keyboard_paste,
@@ -59,35 +65,62 @@ internal fun categories(settings: List<Any?>): List<Pair<Int?, List<String>>> {
 
 /**
  * A settings screen that opens each category of [settings] (the title ids in the list) as its own page.
- * Rows before the first title are shown directly. [start] is the category shown right away, back then leaves the screen.
+ * Rows before the first title are shown directly.
  */
 @Composable
 fun CategorizedSettingsScreen(
     onClickBack: () -> Unit,
     title: String,
     settings: List<Any?>,
-    start: Int? = null,
     headerContent: (@Composable () -> Unit)? = null,
 ) {
     val categories = categories(settings)
-    var opened by rememberSaveable { mutableStateOf(start) }
-    var openedDirectly by rememberSaveable { mutableStateOf(start != null) }
+    var opened by rememberSaveable { mutableStateOf<Int?>(null) }
+    var openedBySearch by rememberSaveable { mutableStateOf(false) }
     // a setting chosen in the search shows its category right away, and back returns to the search
     val target = jumpTarget()
     categories.firstOrNull { it.first != null && target in it.second }?.first?.let {
         if (opened != it) {
             opened = it
-            openedDirectly = true
+            openedBySearch = true
         }
     }
-    val page = categories.firstOrNull { it.first != null && it.first == opened }
-    if (page != null) {
-        val back = { if (openedDirectly) onClickBack() else opened = null }
-        key(page.first) { // each page has its own scroll position
-            SearchSettingsScreen(onClickBack = back, title = stringResource(page.first!!), settings = page.second)
+    val shown = opened?.takeIf { title -> categories.any { it.first == title } }
+    val slides = rememberSlides()
+    val state = remember { SeekableTransitionState(shown) }
+    LaunchedEffect(shown) { state.animateTo(shown) }
+    PredictiveBackHandler(enabled = shown != null && !openedBySearch) { progress ->
+        try {
+            progress.collect { state.seekTo(it.progress.coerceIn(0f, 1f), null) }
+            opened = null
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { state.animateTo(shown) }
+            throw e
         }
-        return
     }
+    PullBack(enabled = shown != null && !openedBySearch) {
+        rememberTransition(state).AnimatedContent(transitionSpec = { slides.transform(goingBack = targetState == null) }) { category ->
+            val page = categories.firstOrNull { it.first == category }
+            if (category == null) CategoryList(onClickBack, title, categories, target, headerContent) {
+                openedBySearch = false
+                opened = it
+            } else if (page != null) SearchSettingsScreen(
+                onClickBack = { if (openedBySearch) onClickBack() else opened = null },
+                title = stringResource(category), settings = page.second
+            )
+        }
+    }
+}
+
+@Composable
+private fun CategoryList(
+    onClickBack: () -> Unit,
+    title: String,
+    categories: List<Pair<Int?, List<String>>>,
+    target: String?,
+    headerContent: (@Composable () -> Unit)?,
+    open: (Int) -> Unit,
+) {
     // a searched setting which is a row of this page is highlighted here, it needs no scrolling
     val jumpState = jumpState()
     var highlighted by remember { mutableStateOf<String?>(null) }
@@ -113,13 +146,14 @@ fun CategorizedSettingsScreen(
                         }
                         else Preference(
                             name = stringResource(header),
-                            onClick = { opened = header; openedDirectly = false },
+                            onClick = { open(header) },
                             // no icons next to rows that have none, as on the Advanced screen
                             icon = if (categories.any { it.first == null }) null else categoryIcons[header]
                         ) { NextScreenIcon() }
                     }
                 }
             }
+            ClosingLine()
         }
     }
 }

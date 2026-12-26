@@ -14,7 +14,9 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -107,6 +109,10 @@ class ScreensTest {
         val opened = shadowOf(a).peekNextStartedActivity()
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, opened.action)
         setBlocked(false)
+        shadowOf(a).clearNextStartedActivities()
+        comeBack()
+        // Nothing left to read first, so the switch opens by itself.
+        assertNotNull(shadowOf(a).nextStartedActivity)
         comeBack()
         assertTrue(shows("Turn the switch on"))
         shoot(a.window.decorView, "2c-turn-on")
@@ -118,7 +124,7 @@ class ScreensTest {
             SetupLinks.accessibility(ctx).last(), android.content.pm.ResolveInfo().apply {
                 activityInfo = android.content.pm.ActivityInfo().apply { packageName = "com.android.settings"; name = "A" }
             })
-        val a = setup(SetupActivity.Step.WORDS)
+        val a = setup(SetupActivity.Step.TRY)
         SetupLinks.open(a, *SetupLinks.accessibility(a))
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(a).nextStartedActivity.action)
     }
@@ -131,7 +137,7 @@ class ScreensTest {
     }
 
     private fun shootWhole(a: android.app.Activity, name: String) {
-        val scroll = (a.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup
+        val scroll = (a.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0).let { if (it is SlideBack) it.page else it } as ViewGroup
         val page = scroll.getChildAt(0)
         page.measure(View.MeasureSpec.makeMeasureSpec(scroll.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         page.layout(0, 0, page.measuredWidth, maxOf(page.measuredHeight, scroll.height))
@@ -202,7 +208,8 @@ class ScreensTest {
                 page("Messages", "Language", "Language", "Use the chat for context")
                 page("Recent", "See you Thursday at six.")
                 page("Theme", "Dark")
-                page("Help", "Not working?")
+                page("Help", "Test everything", "Stays on", "Start sound", "Talk without holding")
+                run { a.tap("Help"); idle(); assertTrue(texts(a.window.decorView).any { "Google accepts your key" in it.text }); a.onBackPressedDispatcher.onBackPressed(); idle() }
                 page("Speech", "Service", "Service", "Google key")
                 a.tap("About"); idle(); shootWhole(a, "$n-About")
                 a.tap("Credits"); idle(); shootWhole(a, "$n-Credits")
@@ -218,6 +225,136 @@ class ScreensTest {
             WhisperAccessibilityService.instance = null
             Look.setMode(ctx, Look.Mode.LIGHT); Look.follow(ctx)
         }
+    }
+
+    private fun views(v: View): List<View> = if (v is ViewGroup) listOf<View>(v) + (0 until v.childCount).flatMap { views(v.getChildAt(it)) } else listOf(v)
+
+    private fun main(): MainActivity {
+        ready()
+        return Robolectric.buildActivity(MainActivity::class.java).setup().get().also { idle() }
+    }
+    private fun MainActivity.page() = views(window.decorView).filterIsInstance<SlideBack>().single()
+    private fun MainActivity.shows(text: String) = texts(page().page!!).any { it.text.startsWith(text) }
+
+    @Test fun `every search result is where the search says`() {
+        val a = main()
+        val show = MainActivity::class.java.getDeclaredMethod("show", MainActivity.Page::class.java).apply { isAccessible = true }
+        for ((page, entries) in AppSearch.APP.groupBy { it.page!! }) {
+            show(a, page); idle()
+            for (e in entries) assertTrue("${e.title} on $page", a.shows(e.title))
+            if (page.closing.isNotEmpty()) assertTrue(a.shows(page.closing))
+        }
+    }
+
+    @Test fun `search understands everyday words`() {
+        fun first(asked: String) = AppSearch.find(asked, AppSearch.APP).firstOrNull()?.title
+        assertEquals("Start sound", first("beep"))
+        assertEquals("Start sound", first("change the start sound"))
+        assertEquals("Dark", first("dark mode"))
+        assertEquals("Words to recognize", first("names"))
+        assertEquals("Language", first("spanish"))
+        assertEquals("Storage", first("storge"))
+        assertEquals("Google key", first("api key"))
+        assertNull(first("zebra"))
+        assertNull(first("  "))
+    }
+
+    @Test fun `search finds the keyboard's settings too`() {
+        AppSearch.gather(ctx)
+        val hits = AppSearch.find("vibration", AppSearch.all)
+        assertTrue(hits.map { it.title }.toString(), hits.any { it.page == null })
+        assertEquals("helium314.keyboard.settings.SettingsActivity", hits.first { it.page == null }.open!!(ctx).component!!.className)
+        assertEquals("Start sound", AppSearch.find("beep", AppSearch.all).first().title)
+        val sizes = AppSearch.find("suggestions size", AppSearch.all).map { it.title }
+        assertEquals(sizes.toString(), "Size of suggested words", sizes.first())
+    }
+
+    @Test fun `searching opens the page and back leads home`() {
+        val a = main()
+        val pill = views(a.window.decorView).filterIsInstance<SearchPill>().single()
+        shoot(a.window.decorView, "30-search-rest")
+        pill.performClick(); idle()
+        assertTrue(a.shows("People often look for"))
+        pill.box.setText("beep"); idle()
+        shoot(a.window.decorView, "31-search")
+        a.tap("Start sound"); idle()
+        assertTrue(a.shows("Focus on my voice"))
+        assertEquals("", pill.box.text.toString())
+        a.onBackPressedDispatcher.onBackPressed(); idle()
+        assertTrue(a.shows("Your words"))
+        assertFalse(a.onBackPressedDispatcher.hasEnabledCallbacks())
+    }
+
+    @Test fun `a page follows the finger back`() {
+        val a = main()
+        a.tap("Voice"); idle()
+        val slide = a.page()
+        var time = 1000L
+        fun touch(action: Int, x: Float) {
+            time += 16
+            val ev = android.view.MotionEvent.obtain(1000, time, action, x, 600f, 0)
+            slide.dispatchTouchEvent(ev); ev.recycle()
+        }
+        fun drag(to: Float) {
+            touch(android.view.MotionEvent.ACTION_DOWN, 100f)
+            var x = 100f
+            while (x < to) { x += 8f; touch(android.view.MotionEvent.ACTION_MOVE, x) }
+            repeat(12) { touch(android.view.MotionEvent.ACTION_MOVE, x) }
+        }
+        val voice = slide.page!!
+        drag(slide.width * 0.35f)
+        assertTrue(voice.translationX > 0 && slide.childCount == 2)
+        idle()
+        shoot(a.window.decorView, "32-slide")
+        touch(android.view.MotionEvent.ACTION_UP, slide.width * 0.35f); idle()
+        // Let go early: it springs back, and nothing changed.
+        assertTrue(a.shows("Focus on my voice") && slide.childCount == 1 && voice.translationX == 0f)
+        drag(slide.width * 0.8f)
+        touch(android.view.MotionEvent.ACTION_UP, slide.width * 0.8f); idle()
+        assertTrue(a.shows("Your words") && slide.childCount == 1)
+        // Home has nothing under it.
+        drag(slide.width * 0.8f)
+        assertEquals(1, slide.childCount)
+        touch(android.view.MotionEvent.ACTION_UP, slide.width * 0.8f)
+    }
+
+    @Test fun `a copied key goes in by itself`() {
+        assertTrue(GeminiKey.looksCopied("AIza" + "x".repeat(35)))
+        assertFalse(GeminiKey.looksCopied("see you at the store on Thursday"))
+        assertFalse(GeminiKey.looksCopied("https://example.com/AIzaxxxxxxxxxxxxxxxxxx"))
+    }
+
+    @Test fun `help speaks the phone's own words`() {
+        val s23 = Phone("samsung", "SM-S916U", 36, "16", Phone.oneUiOf(170500))
+        assertEquals("Galaxy S23+", s23.name)
+        assertEquals("Android 16, One UI 8.5", s23.system)
+        assertEquals("Installed apps", s23.accessibilityGroup)
+        assertEquals("App was denied access", s23.blockedTitle)
+        assertEquals("Samsung Galaxy", Phone("samsung", "SM-A999B", 34, "14").name)
+        val pixel = Phone("Google", "Pixel 9", 34, "14")
+        assertEquals("Pixel 9", pixel.name)
+        assertEquals("Restricted setting", pixel.blockedTitle)
+        assertEquals("Downloaded apps", pixel.accessibilityGroup)
+        assertEquals("Motorola edge 50", Phone("motorola", "edge 50", 34, "14").name)
+        assertEquals("6.1", Phone.oneUiOf(150100))
+        assertNull(Phone.oneUiOf(0))
+    }
+
+    @Test fun `the keyboard step leads from the list to the picker to done`() {
+        val real = Phone.current
+        Phone.current = Phone("samsung", "SM-S916U", 36, "16", "8.5")
+        try {
+            val c = Robolectric.buildActivity(SetupActivity::class.java, Intent(ctx, SetupActivity::class.java)
+                .putExtra(SetupActivity.EXTRA_STEP, "KEYBOARD").putExtra(SetupActivity.EXTRA_ONLY, true)).setup()
+            val a = c.get()
+            fun shows(text: String) = texts(a.window.decorView).any { text in it.text }
+            assertTrue(shows("Keyboard list and default"))
+            shoot(a.window.decorView, "21-keyboard-off")
+            a.tap("Open the keyboard list")
+            assertEquals(Settings.ACTION_INPUT_METHOD_SETTINGS, shadowOf(a).nextStartedActivity.action)
+            a.tap("Not now")
+            assertTrue(a.isFinishing)
+        } finally { Phone.current = real }
     }
 
     @Test fun `a bug report holds no app names and fits a link`() {

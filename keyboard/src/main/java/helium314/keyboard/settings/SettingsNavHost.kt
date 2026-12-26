@@ -4,24 +4,19 @@ package helium314.keyboard.settings
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.SettingsSubtype.Companion.toSettingsSubtype
-import helium314.keyboard.latin.settings.getTransitionAnimationScale
 import helium314.keyboard.settings.screens.AboutScreen
 import helium314.keyboard.settings.screens.AdvancedSettingsScreen
 import helium314.keyboard.settings.screens.AppearanceScreen
@@ -47,7 +42,7 @@ import helium314.keyboard.settings.screens.SecondaryLayoutScreen
 import helium314.keyboard.settings.screens.SubtypeScreen
 import helium314.keyboard.settings.screens.SuggestionsScreen
 import helium314.keyboard.settings.screens.TextCorrectionScreen
-import helium314.keyboard.latin.R
+import helium314.keyboard.settings.screens.SoundVibrationScreen
 import helium314.keyboard.settings.screens.ToolbarScreen
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -56,9 +51,9 @@ import kotlinx.coroutines.flow.receiveAsFlow
 fun SettingsNavHost(
     onClickBack: () -> Unit,
     startDestination: String? = null,
+    startSetting: String? = null,
 ) {
     val navController = rememberNavController()
-    val dir = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
 
     // only the visible settings activity takes navigation events: with several instances open (e.g. settings opened
     // again from the keyboard), a hidden one would otherwise receive the event and nothing happens on screen
@@ -71,9 +66,15 @@ fun SettingsNavHost(
         }
     }
 
-    // duration does not change when system setting changes, but that's rare enough to not care
-    val duration = (250 * getTransitionAnimationScale(LocalContext.current)).toInt()
-    val animation = tween<IntOffset>(durationMillis = duration)
+    // found by the search of the app around the keyboard
+    var searched by rememberSaveable { mutableStateOf(startSetting) }
+    LaunchedEffect(navController) {
+        searched?.let { showSetting(navController, it) }
+        searched = null
+    }
+
+    val slides = rememberSlides()
+    val page by navController.currentBackStackEntryAsState()
 
     fun goBack() {
         if (!navController.popBackStack()) onClickBack()
@@ -81,19 +82,21 @@ fun SettingsNavHost(
 
     // the search results open the screen of a setting with it, see SettingsJump
     CompositionLocalProvider(LocalSettingsNavController provides navController) {
+    PullBack(enabled = page != null && navController.previousBackStackEntry != null) {
     NavHost(
         navController = navController,
         startDestination = startDestination ?: SettingsDestination.Settings,
-        enterTransition = { slideInHorizontally(initialOffsetX = { +it * dir }, animationSpec = animation) },
-        exitTransition = { slideOutHorizontally(targetOffsetX = { -it * dir }, animationSpec = animation) },
-        popEnterTransition = { slideInHorizontally(initialOffsetX = { -it * dir }, animationSpec = animation) },
-        popExitTransition = { slideOutHorizontally(targetOffsetX = { +it * dir }, animationSpec = animation) }
+        enterTransition = { slides.enter() },
+        exitTransition = { slides.exit() },
+        popEnterTransition = { slides.popEnter() },
+        popExitTransition = { slides.popExit() }
     ) {
         composable(SettingsDestination.Settings) {
             MainSettingsScreen(
                 onClickAbout = { navController.navigate(SettingsDestination.About) },
                 onClickTextCorrection = { navController.navigate(SettingsDestination.TextCorrection) },
                 onClickSuggestions = { navController.navigate(SettingsDestination.Suggestions) },
+                onClickSoundVibration = { navController.navigate(SettingsDestination.SoundVibration) },
                 onClickPreferences = { navController.navigate(SettingsDestination.Preferences) },
                 onClickToolbar = { navController.navigate(SettingsDestination.Toolbar) },
                 onClickGestureTyping = { navController.navigate(SettingsDestination.GestureTyping) },
@@ -113,7 +116,7 @@ fun SettingsNavHost(
             SuggestionsScreen(onClickBack = ::goBack)
         }
         composable(SettingsDestination.SoundVibration) {
-            PreferencesScreen(onClickBack = ::goBack, start = R.string.settings_category_input_sound_vibration)
+            SoundVibrationScreen(onClickBack = ::goBack)
         }
         composable(SettingsDestination.Preferences) {
             PreferencesScreen(onClickBack = ::goBack)
@@ -203,6 +206,7 @@ fun SettingsNavHost(
         }
     }
     }
+    }
 }
 
 object SettingsDestination {
@@ -213,7 +217,7 @@ object SettingsDestination {
     const val TextCorrection = "text_correction"
     const val Suggestions = "suggestions"
     const val Preferences = "preferences"
-    /** Preferences with its sound and vibration page open. The app's help opens it with the "screen" extra. */
+    /** The app's help opens this one with the "screen" extra. */
     const val SoundVibration = "sound_vibration"
     const val Toolbar = "toolbar"
     const val GestureTyping = "gesture_typing"
@@ -249,7 +253,6 @@ object SettingsDestination {
     const val OCR = "ocr"
     const val Sound = "sound"
     const val AppQuirks = "app_quirks"
-    const val Gif = "gif"
     const val Cjk = "cjk"
 
     private val navChannel = Channel<String>(Channel.BUFFERED)

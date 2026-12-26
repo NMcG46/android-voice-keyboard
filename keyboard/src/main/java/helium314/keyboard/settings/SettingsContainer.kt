@@ -27,6 +27,7 @@ import helium314.keyboard.settings.screens.createLanguageSettings
 import helium314.keyboard.settings.screens.createLayoutSettings
 import helium314.keyboard.settings.screens.createPreferencesSettings
 import helium314.keyboard.settings.screens.createTextExpanderSettings
+import helium314.keyboard.settings.screens.createSoundVibrationSettings
 import helium314.keyboard.settings.screens.createToolbarSettings
 
 class SettingsContainer(context: Context) {
@@ -44,6 +45,11 @@ class SettingsContainer(context: Context) {
     private val screens: Map<String, String> = HashMap<String, String>().apply {
         settingsWithScreens.forEach { (setting, destination) -> if (destination != null && !containsKey(setting.key)) put(setting.key, destination) }
     }
+
+    internal val all: List<Setting> get() = list
+
+    /** title and destination of the pages that have a row somewhere */
+    internal val pages: List<Pair<String, String>> = modules.filter { it.hasNavigationRow }.map { it.getTitle(context) to it.destination }
 
     operator fun get(key: Any): Setting? = map[key]
 
@@ -174,6 +180,7 @@ private val modules = listOf(
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_LANGUAGES_AND_LAYOUTS, SettingsDestination.Languages, R.string.language_and_layouts_title, iconRes = R.drawable.ic_settings_languages, provider = ::createLanguageSettings),
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_LANGUAGES, SettingsDestination.LanguagesList, R.string.languages_title, iconRes = R.drawable.ic_settings_languages),
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_PREFERENCES, SettingsDestination.Preferences, R.string.settings_screen_preferences, iconRes = R.drawable.ic_settings_preferences, provider = ::createPreferencesSettings),
+    SettingsModule(SettingsWithoutKey.SCREEN_NAV_SOUND, SettingsDestination.SoundVibration, R.string.settings_screen_sound_vibration, iconRes = R.drawable.ic_keyboard_sound, provider = ::createSoundVibrationSettings),
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_APPEARANCE, SettingsDestination.Appearance, R.string.settings_screen_appearance, iconRes = R.drawable.ic_settings_appearance, provider = ::createAppearanceSettings),
     SettingsModule(SettingsWithoutKey.SCREEN_APPEARANCE_THEME, SettingsDestination.AppearanceTheme, R.string.settings_screen_theme, provider = ::createThemeSettings, hasNavigationRow = false),
     SettingsModule(SettingsWithoutKey.SCREEN_APPEARANCE_BORDERS, SettingsDestination.AppearanceTheme, R.string.key_borders, provider = ::createKeyBorderSettings, hasNavigationRow = false),
@@ -253,7 +260,6 @@ object SettingsWithoutKey {
     const val BACKGROUND_SERVICES = "background_services"
     const val CLOUD_AI_MAX_TOKENS = "cloud_ai_max_tokens"
     const val APP_QUIRKS = "app_quirks"
-    const val KEYPRESS_AUDIO = "keypress_audio"
 
     // Screen Navigation Keys for Settings Search:
     const val SCREEN_NAV_SECONDARY_LAYOUTS = "screen_nav_secondary_layouts"

@@ -24,6 +24,7 @@ import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.Constants.Separators
 import helium314.keyboard.latin.common.ColorType
+import helium314.keyboard.latin.gif.Klipy
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.ToolbarKey.*
@@ -371,7 +372,8 @@ val toolbarKeyStrings = entries.associateWithTo(EnumMap(ToolbarKey::class.java))
 
 private val flavorExcludedKeys by lazy {
     // not part of this keyboard
-    ToolbarKey.entries.filter { it.name.startsWith("CUSTOM_AI_") } + listOf(PROOFREAD, TRANSLATE, HANDWRITING, OCR, GIF)
+    ToolbarKey.entries.filter { it.name.startsWith("CUSTOM_AI_") } + listOf(PROOFREAD, TRANSLATE, HANDWRITING, OCR) +
+        listOfNotNull(GIF.takeUnless { Klipy.isAvailable })
 }
 
 private val mainToolbarExcludedKeys = listOf(CLOSE_HISTORY, CLIPBOARD_SEARCH)
@@ -381,7 +383,7 @@ private val excludedKeys by lazy {
 }
 
 val defaultToolbarPref by lazy {
-    val default = listOf(TEXT_EDIT, CLIPBOARD, UNDO)
+    val default = listOf(GIF, TEXT_EDIT, CLIPBOARD, UNDO) - excludedKeys.toSet()
     val others = entries.filterNot { it in default || it in excludedKeys }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }

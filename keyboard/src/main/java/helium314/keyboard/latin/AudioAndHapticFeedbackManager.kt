@@ -19,9 +19,10 @@ import androidx.annotation.RequiresApi
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.common.Constants
+import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
-import helium314.keyboard.latin.sound.CustomSoundManager
+import helium314.keyboard.latin.sound.KeyClick
 import kotlin.math.max
 import kotlin.math.min
 
@@ -41,12 +42,13 @@ class AudioAndHapticFeedbackManager private constructor() {
     private var mSettingsValues: SettingsValues? = null
     private var mSoundOn = false
     private var mDoNotDisturb = false
+    private var mInputViewShown = false
+    private val mPops = mutableMapOf<Int, VibrationEffect?>()
 
     private fun initInternal(context: Context) {
         mContext = context.applicationContext
         mAudioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         mVibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        mContext?.let { CustomSoundManager.getInstance(it) }
     }
 
     fun performHapticAndAudioFeedback(
@@ -54,8 +56,8 @@ class AudioAndHapticFeedbackManager private constructor() {
         viewToPerformHapticFeedbackOn: View?,
         hapticEvent: HapticEvent
     ) {
-        performHapticFeedback(viewToPerformHapticFeedbackOn, hapticEvent)
         performAudioFeedback(code, hapticEvent)
+        performHapticFeedback(viewToPerformHapticFeedbackOn, hapticEvent)
     }
 
     fun hasVibrator(): Boolean = mVibrator?.hasVibrator() == true
@@ -100,11 +102,17 @@ class AudioAndHapticFeedbackManager private constructor() {
     fun performAudioFeedback(code: Int, hapticEvent: HapticEvent, keyXRatio: Float = 0.5f) {
         if (!mSoundOn || hapticEvent != HapticEvent.KEY_PRESS) return
 
-        val volume = mSettingsValues?.mKeypressSoundVolume ?: -0.01f
-        val context = mContext
-        if (context != null) {
-            val played = CustomSoundManager.getInstance(context).playSound(code, volume, keyXRatio)
-            if (played) return
+        val settings = mSettingsValues ?: return
+        val volume = loudness(settings.mKeypressSoundVolume)
+        val style = keyClickStyle()
+        if (style != null) {
+            val kind = when (code) {
+                KeyCode.DELETE, KeyCode.DELETE_WORD, KeyCode.FORWARD_DELETE, KeyCode.FORWARD_DELETE_WORD -> KeyClick.DELETE
+                Constants.CODE_ENTER -> KeyClick.ENTER
+                Constants.CODE_SPACE -> KeyClick.SPACE
+                else -> KeyClick.LETTER
+            }
+            if (KeyClick.press(mContext ?: return, style, kind, volume, keyXRatio, settings.mSoundPlayOverBluetooth)) return
         }
 
         val audioManager = mAudioManager ?: return
@@ -150,6 +158,12 @@ class AudioAndHapticFeedbackManager private constructor() {
         }
 
         val hapticEngine = settings.mHapticEngine
+        if (hapticEngine == Settings.HAPTIC_ENGINE_POP && !isGesture && vibrator != null) {
+            pop(vibrator, settings.mKeypressVibrationAmplitude, hapticEvent)?.let {
+                vibrateWithAttributes(vibrator, it)
+                return
+            }
+        }
         val allowDuration = hapticEvent.allowCustomDuration || isGesture
         val hasCustomDuration = settings.mKeypressVibrationDuration >= 0
         val hasCustomAmplitude = settings.mKeypressVibrationAmplitude >= 0
@@ -271,6 +285,32 @@ class AudioAndHapticFeedbackManager private constructor() {
         }
     }
 
+    /**
+     * A short, crisp knock that goes with the key sound. [strength] is in percent, or negative for the usual one.
+     * The effects are kept: building one for every key would make it late.
+     */
+    private fun pop(vibrator: Vibrator, strength: Int, event: HapticEvent): VibrationEffect? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val percent = (if (strength < 0) DEFAULT_POP_STRENGTH else strength).coerceIn(1, 100)
+        val long = event == HapticEvent.KEY_LONG_PRESS
+        return mPops.getOrPut(if (long) -percent else percent) {
+            try {
+                val scale = percent / 100f
+                if (isPrimitiveSupported(vibrator, VibrationEffect.Composition.PRIMITIVE_CLICK))
+                    VibrationEffect.startComposition()
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, if (long) (scale * 1.4f).coerceAtMost(1f) else scale)
+                        .compose()
+                else VibrationEffect.createPredefined(when {
+                    long -> VibrationEffect.EFFECT_HEAVY_CLICK
+                    percent < 35 -> VibrationEffect.EFFECT_TICK
+                    else -> VibrationEffect.EFFECT_CLICK
+                })
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
+
     private fun isPrimitiveSupported(vibrator: Vibrator, primitiveId: Int): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         return mSupportedPrimitives.getOrPut(primitiveId) {
@@ -310,10 +350,19 @@ class AudioAndHapticFeedbackManager private constructor() {
     fun onSettingsChanged(settingsValues: SettingsValues?) {
         mSettingsValues = settingsValues
         mSoundOn = reevaluateIfSoundIsOn()
-        val context = mContext
-        if (context != null && settingsValues?.mKeypressSoundStyle != null) {
-            CustomSoundManager.getInstance(context).setSoundPack(settingsValues.mKeypressSoundStyle)
-        }
+        if (mInputViewShown) prepareSound()
+    }
+
+    /** One key press with the settings as they are now, for someone who is just changing them. */
+    fun tryOut(view: View?) {
+        val settings = Settings.getInstance()
+        settings.loadSettings(mContext ?: return)
+        onSettingsChanged(Settings.getValues())
+        performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, view, HapticEvent.KEY_PRESS)
+    }
+
+    fun doneTrying() {
+        if (!mInputViewShown) KeyClick.close()
     }
 
     fun onRingerModeChanged(doNotDisturb: Boolean) {
@@ -321,20 +370,42 @@ class AudioAndHapticFeedbackManager private constructor() {
         mSoundOn = reevaluateIfSoundIsOn()
     }
 
+    /** The chosen sound of our own, or null for Android's click. */
+    private fun keyClickStyle() = KeyClick.Style.entries.firstOrNull { it.key == mSettingsValues?.mKeypressSoundStyle }
+
+    private fun prepareSound() {
+        val context = mContext ?: return
+        val style = keyClickStyle()
+        if (mSoundOn && style != null) KeyClick.prepare(context, style, mSettingsValues?.mSoundPlayOverBluetooth == true)
+        else KeyClick.close()
+    }
+
     fun onStartInputView() {
-        mContext?.let { if (mSoundOn) CustomSoundManager.getInstance(it).onStartInputView() }
+        mInputViewShown = true
+        prepareSound()
     }
 
     fun onFinishInputView() {
-        mContext?.let { CustomSoundManager.getInstance(it).onFinishInputView() }
+        mInputViewShown = false
+        KeyClick.close()
     }
 
     fun onDestroy() {
         mSupportedPrimitives.clear()
-        mContext?.let { CustomSoundManager.getInstance(it).onDestroy() }
+        mPops.clear()
+        mInputViewShown = false
+        KeyClick.close()
     }
 
     companion object {
+        private const val DEFAULT_POP_STRENGTH = 55
+
+        /** Ears hear steps, not amounts: this way the low end of the slider is really quiet. */
+        fun loudness(slider: Float): Float {
+            val value = (if (slider < 0) Defaults.PREF_KEYPRESS_SOUND_VOLUME else slider).coerceIn(0f, 1f)
+            return value * value
+        }
+
         private const val MIN_GESTURE_HAPTIC_INTERVAL_MS = 40L
         @SuppressLint("StaticFieldLeak") // holds the application context
         private val sInstance = AudioAndHapticFeedbackManager()

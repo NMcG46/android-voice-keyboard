@@ -16,6 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -401,6 +402,29 @@ class BubbleTest {
         stage.remove()
     }
 
+    @Test fun `the keyboard borrows the pill and gives it back`() {
+        val stage = field<OrbStage>("stage")
+        val owner = Any()
+        var stops = 0
+        service.lendPill(owner, SoundMeter()) { stops++ }
+        idle(600)
+        assertTrue(stage.isStaying)
+        assertNotNull(stage.meter)
+        // The bubble's own refresh leaves it alone.
+        WhisperAccessibilityService::class.java.getDeclaredMethod("updateDockVisuals").apply { isAccessible = true }.invoke(service)
+        idle(600)
+        assertTrue(stage.isStaying)
+        (OrbStage::class.java.getDeclaredField("button").apply { isAccessible = true }.get(stage) as View).performClick()
+        assertEquals(1, stops)
+        service.lentPillThinks(owner)
+        service.returnPill(Any())
+        idle(600)
+        assertTrue(stage.isStaying)
+        service.returnPill(owner)
+        idle(900)
+        assertFalse(stage.isOut)
+    }
+
     @Test fun `with no text box the words are copied`() {
         val m = WhisperAccessibilityService::class.java.declaredMethods.first { it.name == "injectText" }
         m.isAccessible = true
@@ -424,8 +448,8 @@ class BubbleTest {
     @Test fun `start sounds are short, soft and end quietly`() {
         for (sound in StartSound.entries - StartSound.OFF) {
             val pcm = sound.samples()
-            assertTrue(pcm.size <= StartTone.RATE / 5)
-            assertTrue("${sound.name} ${pcm.max()}", pcm.max() in 1500..5500)
+            assertTrue(pcm.size <= StartTone.RATE * 3 / 10)
+            assertTrue("${sound.name} ${pcm.max()}", pcm.max() in 6000..13000)
             assertTrue(kotlin.math.abs(pcm.first().toInt()) < 50 && kotlin.math.abs(pcm.last().toInt()) < 50)
             System.getenv("SOUND_DIR")?.let { dir ->
                 val bytes = ByteArray(pcm.size * 2) { (if (it % 2 == 0) pcm[it / 2].toInt() else pcm[it / 2].toInt() shr 8).toByte() }
@@ -434,13 +458,13 @@ class BubbleTest {
         }
     }
 
-    @Test fun `the start sound respects silent, vibrate and zero volume`() {
+    @Test fun `the start sound follows the media volume and stays quiet on silent`() {
         val audio = ctx.getSystemService(android.media.AudioManager::class.java)
         audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
         audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
         assertTrue(StartTone.canPlay(ctx))
         audio.ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE
-        assertFalse(StartTone.canPlay(ctx))
+        assertTrue(StartTone.canPlay(ctx))
         audio.ringerMode = android.media.AudioManager.RINGER_MODE_SILENT
         assertFalse(StartTone.canPlay(ctx))
         audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL

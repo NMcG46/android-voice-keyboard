@@ -1,7 +1,23 @@
+1.22
+- Slide any page to the right to go back. The page before it is waiting right underneath.
+- Looking for something? Tap Search at the bottom and ask for it in your own words.
+- The mic now greets you with a warm marimba. There's a thumb piano and a plucked string too, under Voice.
+- Keys now click like warm wood, with a soft pop you can feel. Prefer something else? There are seven more sounds.
+- The click comes much sooner after your tap. Turn sound or vibration on or off right in the keyboard's menu.
+- There's a GIF button! Find GIFs, stickers and memes without leaving your chat. What you search for goes to KLIPY, the service that finds them.
+- Suggested words are smaller, and you can pick the size.
+- Help knows which phone you have. It checks what's working and takes you straight to the right screen.
+- Setting up is easier: the app comes back by itself after each switch, and your key pastes itself in.
+- The little pill at the top now shows up when you use our keyboard's mic, too.
+- You can see how big each update was and how much room the app takes, right here.
+- Curious who built this? Claude did, and About says which one.
+
 1.21
+Size: 22.3 MB
 - Starting and stopping right away no longer types "no speech" into your chat. If you say those words yourself, they still go in.
 
 1.20
+Size: 22.3 MB
 - Fix a word the keyboard's mic got wrong, and it learns the right one. It all stays on your phone.
 - Deleting a message can no longer teach it half a word.
 - The keyboard's setup and settings now look like the rest of the app, light and dark.

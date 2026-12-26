@@ -47,6 +47,7 @@ import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.settings.ClosingLine
 import helium314.keyboard.settings.NextScreenIcon
 import helium314.keyboard.settings.preferences.PreferenceCategory
 import helium314.keyboard.settings.SearchSettingsScreen
@@ -61,6 +62,7 @@ fun MainSettingsScreen(
     onClickAbout: () -> Unit,
     onClickTextCorrection: () -> Unit,
     onClickSuggestions: () -> Unit,
+    onClickSoundVibration: () -> Unit,
     onClickPreferences: () -> Unit,
     onClickToolbar: () -> Unit,
     onClickGestureTyping: () -> Unit,
@@ -156,6 +158,11 @@ fun MainSettingsScreen(
                             icon = R.drawable.ic_settings_appearance
                         ) { NextScreenIcon() }
                         Preference(
+                            name = stringResource(R.string.settings_screen_sound_vibration),
+                            onClick = onClickSoundVibration,
+                            icon = R.drawable.ic_keyboard_sound
+                        ) { NextScreenIcon() }
+                        Preference(
                             name = stringResource(R.string.settings_screen_preferences),
                             onClick = onClickPreferences,
                             icon = R.drawable.ic_settings_preferences
@@ -225,6 +232,7 @@ fun MainSettingsScreen(
                         ) { NextScreenIcon() }
                     }
                 }
+                ClosingLine()
             }
         }
     }
@@ -236,7 +244,7 @@ private fun PreviewScreen() {
     initPreview(LocalContext.current)
     Theme(previewDark) {
         Surface {
-            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
     }
 }

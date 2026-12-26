@@ -12,11 +12,11 @@
     <!-- Title for the spell checking service settings screen. The app name should not be translated. -->
     <string name="android_spell_checker_settings">Spell checker settings</string>
     <!-- Option to provide vibrate/haptic feedback on keypress -->
-    <string name="vibrate_on_keypress">Vibrate on keypress</string>
+    <string name="vibrate_on_keypress">Key vibration</string>
     <!-- Option to provide vibrate/haptic feedback on keypress even in do not disturb mode -->
-    <string name="vibrate_in_dnd_mode">Vibrate in do not disturb mode</string>
+    <string name="vibrate_in_dnd_mode">Also in Do Not Disturb</string>
     <!-- Option to play back sound on keypress in soft keyboard -->
-    <string name="sound_on_keypress">Sound on keypress</string>
+    <string name="sound_on_keypress">Key sound</string>
     <!-- Option to suggest emojis -->
     <string name="suggest_emojis">Suggest emojis</string>
     <!-- Description for option to suggest emojis -->
@@ -44,7 +44,7 @@
     <!-- Settings screen title for keyboard theme settings -->
     <string name="settings_screen_theme">Theme</string>
     <!-- Settings category for key press behaviour, keypress sound and vibration -->
-    <string name="settings_category_input_sound_vibration">Input, sound &amp; vibration</string>
+    <string name="settings_category_input">Typing</string>
     <!-- Settings category title for Preference/Additional keys settings -->
     <string name="settings_category_additional_keys">Additional keys</string>
     <!-- Settings category title for Preference/Additional keys settings -->
@@ -927,11 +927,12 @@
     <!-- Title of the setting for setting side padding -->
     <string name="prefs_side_padding_scale">Side padding scale</string>
     <!-- Title of the setting for adjusting font size on the keyboard -->
-    <string name="prefs_font_scale">Keyboard font scale</string>
-    <string name="prefs_secondary_font_scale">Secondary character font scale</string>
-    <string name="clipboard_font_scale">Clipboard history font scale</string>
+    <string name="prefs_font_scale">Letter size</string>
+    <string name="prefs_suggestion_font_scale">Size of suggested words</string>
+    <string name="prefs_secondary_font_scale">Size of the small symbols on keys</string>
+    <string name="clipboard_font_scale">Clipboard text size</string>
     <!-- Title of the setting for adjusting font size in emoji view -->
-    <string name="prefs_emoji_font_scale">Emoji view font scale</string>
+    <string name="prefs_emoji_font_scale">Emoji size</string>
     <!-- Title of the setting for adjusting emoji key size to fit emoji size in emoji view -->
     <string name="prefs_emoji_key_fit">Scale emoji key size with font size</string>
     <!-- Title of the setting for setting default emoji skin tone -->
@@ -1130,41 +1131,26 @@ language, hence "No language". -->
     <!-- Button for selecting night -->
     <string name="day_or_night_night">Night</string>
     <!-- Title of the setting for haptic engine -->
-    <string name="prefs_haptic_engine">Haptic feedback engine</string>
-    <string name="haptic_engine_system">System default (Native view)</string>
-    <string name="haptic_engine_primitives">Modern primitives (Vibration effects)</string>
-    <string name="haptic_engine_oneshot">Legacy one-shot (Pulse vibration)</string>
+    <string name="prefs_haptic_engine">Feel</string>
+    <string name="haptic_engine_pop">Pop</string>
+    <string name="haptic_engine_system">Your phone\'s own</string>
+    <string name="haptic_engine_primitives">Light tick</string>
+    <string name="haptic_engine_oneshot">Buzz</string>
     <!-- Title of the setting for keypress vibration duration -->
-    <string name="prefs_keypress_vibration_duration_settings">Keypress vibration duration</string>
+    <string name="prefs_keypress_vibration_duration_settings">Length</string>
     <!-- Title of the setting for keypress vibration strength -->
-    <string name="prefs_keypress_vibration_amplitude_settings">Keypress vibration strength</string>
+    <string name="prefs_keypress_vibration_amplitude_settings">Strength</string>
     <!-- Title of the setting for keypress sound volume -->
-    <string name="prefs_keypress_sound_volume_settings">Keypress sound volume</string>
+    <string name="prefs_keypress_sound_volume_settings">Volume</string>
     <!-- Title of the setting for keypress sound style -->
-    <string name="prefs_keypress_sound_style_settings">Keypress sound style</string>
-    <string name="prefs_keypress_sound_style_system">System default</string>
-    <string name="prefs_keypress_sound_style_dialog_title">Keypress Sound Style</string>
-    <string name="sound_packs_title">Keypress Audio</string>
-    <string name="prefs_sound_acoustics_category">Acoustics &amp; Playback</string>
-    <string name="prefs_sound_pitch_scale">Pitch Shift</string>
-    <string name="prefs_sound_random_pitch">Random pitch variation</string>
-    <string name="prefs_sound_random_pitch_summary">Subtle micro-pitch variations per keystroke to prevent repetitive audio fatigue</string>
-    <string name="prefs_sound_stereo_pan">Spatial stereo panning</string>
-    <string name="prefs_sound_stereo_pan_summary">Pans audio left or right based on key position across the keyboard</string>
-    <string name="prefs_sound_dynamic_velocity">Dynamic typing velocity</string>
-    <string name="prefs_sound_dynamic_velocity_summary">Subtly accentuates volume during fast typing bursts</string>
-    <string name="prefs_sound_system_category">System &amp; Profiles</string>
+    <string name="prefs_keypress_sound_style_settings">Sound</string>
+    <string name="prefs_keypress_sound_style_system">Your phone\'s own (can be late)</string>
     <string name="prefs_sound_mute_in_silent">Mute in silent/vibrate mode</string>
     <string name="prefs_sound_mute_in_silent_summary">Suppress keypress sound when device ringer is set to silent or vibrate</string>
     <string name="prefs_sound_mute_in_dnd">Mute in Do Not Disturb</string>
     <string name="prefs_sound_mute_in_dnd_summary">Suppress keypress sound when Do Not Disturb is active</string>
-    <string name="prefs_sound_play_over_bluetooth">Play custom sounds over Bluetooth</string>
-    <string name="prefs_sound_play_over_bluetooth_summary">Play custom sound pack audio over Bluetooth devices and earphones. When disabled, silences keyboard sounds while connected to avoid interrupting music or media playback.</string>
-    <string name="prefs_sound_balance_category">Key Sound Balance</string>
-    <string name="prefs_sound_vol_space">Spacebar volume</string>
-    <string name="prefs_sound_vol_delete">Backspace volume</string>
-    <string name="prefs_sound_vol_enter">Enter key volume</string>
-    <string name="prefs_sound_vol_modifiers">Modifiers volume (Shift &amp; Symbols)</string>
+    <string name="prefs_sound_play_over_bluetooth">Also in headphones</string>
+    <string name="prefs_sound_play_over_bluetooth_summary">Off keeps key sounds out of your music and calls</string>
     <!-- Title of the setting for key long press delay -->
     <string name="prefs_key_longpress_timeout_settings">Key long press delay</string>
     <!-- Title of the setting for overriding Android SDK level for showing emojis -->
@@ -2248,19 +2234,6 @@ New dictionary:
     <string name="button_import">Import</string>
 
     <!-- Sound Pack Dialog -->
-    <string name="sound_pack_browser_note">Download in browser, then import .zip</string>
-    <string name="sound_pack_app_note">Download in app or import .zip</string>
-    <string name="search_sound_pack_placeholder">Search sound pack…</string>
-    <string name="sound_pack_default_system_desc">Default system keypress click sound</string>
-    <string name="sound_pack_installed_title">Installed Sound Packs</string>
-    <string name="sound_pack_available_title">Available Sound Packs</string>
-    <string name="sound_pack_imported_success">Sound pack imported successfully</string>
-    <string name="sound_pack_import_failed">Failed to import sound pack (must contain valid audio files or pack.json)</string>
-    <string name="sound_pack_downloaded_activated">Downloaded and activated %s</string>
-    <string name="sound_pack_download_failed">Download failed for %s</string>
-    <string name="sound_pack_deleted_format">Deleted %s</string>
-    <string name="sound_pack_downloading_in_browser_toast">Downloading in browser… import .zip once finished</string>
-    <string name="sound_pack_preview">Preview</string>
 
     <!-- App slogan on About screen -->
     <string name="app_slogan">Open-source keyboard with advanced features.</string>
@@ -2282,8 +2255,6 @@ New dictionary:
     <string name="background_services_summary">Manage active background services, memory locks, and observers</string>
 
     <!-- Sound pack categories and info in Sound settings -->
-    <string name="sound_pack_category_title">Sound Pack</string>
-    <string name="sound_pack_active_info_title">Active Pack Info</string>
 
     <!-- Plugin titles and category headers -->
     <string name="plugin_management_category">Plugin Management</string>
@@ -2396,53 +2367,41 @@ New dictionary:
     <string name="voice_futo_models_title">FUTO Voice Models (ACFT)</string>
     <string name="button_browse">Browse</string>
 
-    <!-- GIF Plugin & Picker -->
+    <!-- One line at the bottom of each settings page -->
+    <string name="closing_settings">Make it yours. You can always change your mind.</string>
+    <string name="closing_languages">Type in the words that feel like home.</string>
+    <string name="closing_appearance">A keyboard you like looking at is nicer to type on.</string>
+    <string name="closing_size">Big thumbs, small thumbs, all are welcome.</string>
+    <string name="closing_emoji">A little smile says a lot.</string>
+    <string name="closing_sound">Small sounds can make a day better.</string>
+    <string name="closing_preferences">The little things are what make it feel like you.</string>
+    <string name="closing_toolbar">Keep what you love close at hand.</string>
+    <string name="closing_gestures">Go ahead, let your finger do the sliding.</string>
+    <string name="closing_correction">Typos happen to everyone. We\'ve got you.</string>
+    <string name="closing_suggestions">It learns from you, and it all stays on your phone.</string>
+    <string name="closing_text_expander">Type less, say more.</string>
+    <string name="closing_words">Your words, your way.</string>
+    <string name="closing_storage">A little tidying goes a long way.</string>
+    <string name="closing_advanced">Curious? Have a look around.</string>
+    <string name="closing_about">Thank you for typing with us.</string>
+    <string name="closing_other">Made with care for your thumbs.</string>
+
+    <!-- GIFs -->
     <string name="gif">GIF</string>
-    <string name="gif_search_hint">Search GIFs</string>
-    <string name="gif_no_results">No results</string>
-    <string name="gif_error_plugin_not_installed">GIF plugin not installed</string>
-    <string name="gif_error_untrusted">GIF plugin signature not trusted</string>
-    <string name="gif_error_host_too_old">Update the keyboard</string>
-    <string name="gif_error_plugin_too_old">Update the GIF plugin</string>
-    <string name="gif_error_unavailable">GIF plugin isn\'t responding</string>
-    <string name="gif_error_not_configured">Add your API key in settings</string>
-    <string name="gif_error_rate_limited">Rate limited, try again shortly</string>
-    <string name="gif_error_timeout">Timed out</string>
-    <string name="gif_error_busy">GIF plugin busy, try again</string>
-    <string name="gif_error_generic">Couldn\'t load GIFs</string>
-    <string name="gif_settings_title">GIF Search</string>
-    <string name="gif_plugin_status_title">Plugin Status</string>
-    <string name="gif_plugin_not_installed_desc">The GIF plugin provides search and insertion for GIPHY, Klipy, and other providers without granting network access to the keyboard.</string>
-    <string name="gif_plugin_untrusted_desc">The installed GIF plugin signature does not match the trusted certificate.</string>
-    <string name="gif_plugin_unavailable_desc">The GIF plugin service is not responding. Please launch the plugin once or verify its permissions.</string>
-    <string name="gif_providers_title">Available Providers</string>
-    <string name="gif_dialog_title">Configure API Key</string>
-    <string name="gif_provider_active">Active</string>
-    <string name="gif_provider_configured">Configured</string>
-    <string name="gif_provider_not_configured">API key required</string>
-    <string name="gif_enter_api_key">Enter API key</string>
-    <string name="gif_connecting">Connecting…</string>
-    <string name="gif_api_key_saved">API key saved</string>
-    <string name="gif_api_key_cleared">API key cleared</string>
+    <string name="menu_gif">GIFs</string>
+    <string name="gif_no_results">Nothing found. Try another word.</string>
+    <string name="gif_no_recent_items">What you send shows up here</string>
+    <string name="gif_error_offline">Couldn\'t load this. Check your internet and try again.</string>
+    <string name="gif_error_busy">That\'s a lot of searching right now. Try again in a few minutes.</string>
+    <string name="gif_error_send">This one can\'t be sent. Try another.</string>
+    <string name="gif_copied">This app doesn\'t take GIFs here, so it was copied. You can paste it.</string>
+    <string name="gif_retry">Try again</string>
     <string name="gif_search_clear">Clear search</string>
-    <string name="gif_retry">Retry</string>
-    <string name="gif_open_settings">Open Settings</string>
-    <string name="gif_no_results_query">No GIFs found for \"%s\"</string>
+    <string name="gif_category_recent">Recent</string>
     <string name="gif_category_gifs">GIFs</string>
     <string name="gif_category_stickers">Stickers</string>
     <string name="gif_category_memes">Memes</string>
     <string name="gif_category_emojis">Emojis</string>
-    <string name="gif_pack_close">Close pack</string>
-    <string name="gif_pack_label" translatable="false">%1$s (%2$s)</string>
-    <string name="gif_enable">Enable</string>
-    <string name="gif_disable">Disable</string>
-    <string name="gif_switched_to">Switched to %s</string>
-    <string name="gif_disabled_message">GIF search is disabled</string>
-    <string name="gif_provider_disabled">Disabled</string>
-    <string name="gif_category_recent">Recent</string>
-    <string name="gif_no_recent_items">No recent items</string>
-    <string name="gif_manage_local_media">Manage Local Media</string>
-    <string name="gif_get_api_key">Get API key</string>
     <string name="translation_custom_language_label" tools:ignore="MissingTranslation">Language name or code (e.g. Esperanto, Malayalam, de)</string>
     <string name="translation_custom_target_language_title" tools:ignore="MissingTranslation">Custom Target Language</string>
     <string name="offline_system_instruction_title" tools:ignore="MissingTranslation">System Instruction</string>
@@ -2472,8 +2431,9 @@ New dictionary:
         <item>cursor_swipe_step|sensitivity speed fast</item>
         <item>space_long_press|language switch long press</item>
         <item>keyboard_height_scale|size big small tall</item>
-        <item>font_scale|text size letters big small</item>
-        <item>vibrate_on|haptic feedback vibration buzz</item>
+        <item>font_scale|text letters big small</item>
+        <item>suggestion_font_scale|text prediction big small</item>
+        <item>vibrate_on|haptic feedback buzz</item>
         <item>vibration_duration_settings|haptic feedback strength</item>
         <item>sound_on|click audio tone noise</item>
         <item>popup_on|preview bubble magnify</item>
@@ -2501,4 +2461,33 @@ New dictionary:
     <string name="automation_broadcasts_summary">Automation apps (Tasker, MacroDroid, ADB) may switch the language, layout or mode, e.g. to the clipboard. Any installed app can do this when switched on</string>
     <string name="voice_fix_button">Fix</string>
     <string name="voice_blocked_in_password">Dictation is off in password boxes.</string>
+    <string name="settings_screen_sound_vibration">Sound &amp; vibration</string>
+    <string name="menu_sound">Key sound</string>
+    <string name="menu_vibration">Vibration</string>
+    <string name="key_sound_wood">Warm wood</string>
+    <string name="key_sound_block">Wood block</string>
+    <string name="key_sound_key">Real keyboard key</string>
+    <string name="key_sound_marimba">Soft marimba</string>
+    <string name="key_sound_drop">Water drop</string>
+    <string name="key_sound_pop">Click and pop</string>
+    <string name="key_sound_soft">Soft tap</string>
+    <string name="key_sound_deep">Deep knock</string>
+    <string name="key_feedback_try">Try it</string>
+    <string name="key_feedback_try_summary">Tap here to hear and feel a key</string>
+    <string name="hint_all_good">Everything on your phone is set for this</string>
+    <string name="hint_all_good_summary">Key sounds use the %1$s volume, now at %2$d%%. Tap to change it.</string>
+    <string name="hint_silent">Your phone is on silent or vibrate</string>
+    <string name="hint_silent_summary">Keys stay quiet until you turn the ringer on. Tap to open your phone\'s sound settings.</string>
+    <string name="hint_dnd">Do Not Disturb is on</string>
+    <string name="hint_dnd_summary">Key sounds wait until it is off. Tap to open it.</string>
+    <string name="hint_volume_zero">The %1$s volume is all the way down</string>
+    <string name="hint_volume_zero_summary">Key sounds follow it. Tap, then slide it up.</string>
+    <string name="hint_headphones">Headphones are connected</string>
+    <string name="hint_headphones_summary">Key sounds stay out of them. Tap to play them there too.</string>
+    <string name="hint_vibration_off">Touch vibration is off on your phone</string>
+    <string name="hint_vibration_off_summary">Tap to open its settings, then turn on touch vibration.</string>
+    <string name="hint_vibration_off_samsung_summary">Tap, then open System vibration. Turn on Touch interactions and slide the strength up.</string>
+    <string name="hint_battery_saver">Power saving is on</string>
+    <string name="hint_battery_saver_summary">Your phone may turn off key vibration to save battery. Tap to open it.</string>
+    <string name="hint_no_vibrator">This device can\'t vibrate</string>
 </resources>

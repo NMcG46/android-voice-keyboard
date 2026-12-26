@@ -72,11 +72,22 @@ internal class MicKeyDictation(
         }
         val started = DictationSession(context, this, field.textBefore, field.appPackage)
         session = started
-        return started.start()
+        return started.start().also { if (it) showPill() }
     }
 
+    /** The same pill around the camera as with the bubble. It needs the bubble to be switched on. */
+    private fun showPill() {
+        val service = WhisperAccessibilityService.instance ?: return
+        service.lendPill(this, session?.meter) { session?.stop() }
+    }
+
+    private fun closePill() { WhisperAccessibilityService.instance?.returnPill(this) }
+
     override fun stop() { session?.stop() }
-    override fun cancel() { session?.cancel() }
+    override fun cancel() {
+        session?.cancel()
+        closePill()
+    }
     override fun retry() { session?.retry() }
     override fun waves(context: Context) = WaveView(context, 40).also {
         it.meter = session?.meter
@@ -87,13 +98,21 @@ internal class MicKeyDictation(
     override fun onPartial(text: String) = listener.onPartial(text)
     override fun onWorking() {
         waves?.meter = null
+        WhisperAccessibilityService.instance?.lentPillThinks(this)
         listener.onWorking()
     }
-    override fun onFinal(text: String, raw: String) = listener.onFinal(text)
+    override fun onFinal(text: String, raw: String) {
+        closePill()
+        listener.onFinal(text)
+    }
     override fun onBetter(text: String) = listener.onBetter(text)
-    override fun onNothing() = listener.onNothing()
+    override fun onNothing() {
+        closePill()
+        listener.onNothing()
+    }
 
     override fun onError(problem: Problem.Explained, canRetry: Boolean) {
+        closePill()
         val screen = when (problem.fix) {
             Problem.Fix.KEY -> setup(SetupActivity.Step.KEY)
             Problem.Fix.MICROPHONE -> setup(SetupActivity.Step.MICROPHONE)
