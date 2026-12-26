@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.kafkasl.phonewhisper"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.holdtotalk"
@@ -18,13 +18,21 @@ android {
             "\"https://raw.githubusercontent.com/NMcG46/android-voice-keyboard/updates/latest.json\""
         )
 
-        ndk { abiFilters += "arm64-v8a" }
+        // phones use arm64; -PemulatorAbi=x86_64 is for trying the app on a computer
+        ndk { abiFilters += (findProperty("emulatorAbi") as String?) ?: "arm64-v8a" }
     }
 
     // Compressed engine files keep the install and every update small.
     packaging { jniLibs { useLegacyPackaging = true } }
 
     buildFeatures { buildConfig = true }
+
+    // Without this the keyboard's settings screens would triple the download.
+    buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
 
     // The signing key is passed in from outside and never kept in this repository.
     val keystore = System.getenv("KEYSTORE_FILE")
@@ -51,6 +59,7 @@ android {
 
 dependencies {
     implementation(project(":voice"))
+    implementation(project(":keyboard"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
