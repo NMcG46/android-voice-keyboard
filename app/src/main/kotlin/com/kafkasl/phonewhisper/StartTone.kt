@@ -14,7 +14,7 @@ import kotlin.math.sin
 
 /** Short, warm sounds, made in code, that say "go ahead and talk". The first is the one everybody starts with. */
 enum class StartSound(val label: String) {
-    MARIMBA("Wooden marimba"),
+    MARIMBA("Marimba"),
     KALIMBA("Thumb piano"),
     GUITAR("Plucked string"),
     PAIR("Soft pair"),

@@ -294,6 +294,7 @@ class ScreensTest {
         val voice = slide.page!!
         drag(slide.width * 0.35f)
         assertTrue(voice.translationX > 0 && slide.childCount == 2)
+        idle()
         shoot(a.window.decorView, "32-slide")
         touch(android.view.MotionEvent.ACTION_UP, slide.width * 0.35f); idle()
         // Let go early: it springs back, and nothing changed.

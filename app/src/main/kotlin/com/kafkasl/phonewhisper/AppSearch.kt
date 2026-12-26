@@ -55,23 +55,25 @@ object AppSearch {
     private val gap = Regex("[^\\p{L}\\p{N}]+")
     private fun split(text: String) = text.lowercase().split(gap).filter { it.isNotEmpty() }
 
-    /** Best first. Every word asked for has to fit, though a typo is fine. */
-    fun find(asked: String, all: List<Entry>): List<Entry> {
+    /** Best first. Every word asked for has to fit. Near misses only count when nothing fits as it is typed. */
+    fun find(asked: String, all: List<Entry>) = find(asked, all, false).ifEmpty { find(asked, all, true) }
+
+    private fun find(asked: String, all: List<Entry>, typos: Boolean): List<Entry> {
         val typed = split(asked)
         val wanted = typed.filterNot { it in empty }.ifEmpty { typed }
         if (wanted.isEmpty()) return emptyList()
         return all.mapNotNull { e ->
             val title = split(e.title)
             val more = split(e.words) + split(e.page?.title ?: "keyboard")
-            val scores = wanted.map { w -> maxOf(fit(w, title) * 2, fit(w, more)) }
+            val scores = wanted.map { w -> maxOf(fit(w, title, typos) * 2, fit(w, more, typos)) }
             if (scores.any { it == 0 }) null else e to scores.sum()
         }.sortedByDescending { it.second }.map { it.first }
     }
 
-    private fun fit(word: String, within: List<String>): Int = when {
+    private fun fit(word: String, within: List<String>, typos: Boolean): Int = when {
         word in within -> 4
         within.any { it.startsWith(word) } -> 3
-        word.length >= 4 && within.any { it.length >= 4 && (word.startsWith(it) || Faithful.distance(word, it.take(word.length + 1)) <= 1) } -> 1
+        typos && word.length >= 4 && within.any { it.length >= 4 && (word.startsWith(it) || Faithful.distance(word, it.take(word.length + 1)) <= 1) } -> 1
         else -> 0
     }
 }
