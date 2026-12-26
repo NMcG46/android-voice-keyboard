@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -30,43 +31,43 @@ import com.google.android.material.materialswitch.MaterialSwitch
  * dialogs need, so change both together.
  */
 object Look {
-    const val BACKGROUND = 0xFF0B0A12.toInt()
-    const val CARD = 0xFF171522.toInt()
-    const val LINE = 0xFF2A2740.toInt()
-    const val INK = 0xFFF5F3FF.toInt()
-    const val MUTED = 0xFFAAA5C2.toInt()
-    const val ACCENT = 0xFFB79BFF.toInt()
-    const val TINT = 0xFF282142.toInt()
+    const val BACKGROUND = 0xFFF4F5F8.toInt()
+    const val CARD = 0xFFFFFFFF.toInt()
+    const val LINE = 0xFFE1E4EC.toInt()
+    const val INK = 0xFF12131A.toInt()
+    const val MUTED = 0xFF606675.toInt()
+    const val ACCENT = 0xFF1459E0.toInt()
+    const val TINT = 0xFFE2EBFF.toInt()
     const val ON_FILL = 0xFFFFFFFF.toInt()
-    const val WARNING = 0xFFFFB45C.toInt()
-    const val DANGER = 0xFFFF6B81.toInt()
+    const val WARNING = 0xFFA85400.toInt()
+    const val DANGER = 0xFFD42C48.toInt()
+    /** A switch that is off: dark enough to see on a white card. */
+    const val OFF = 0xFFC3C9D6.toInt()
 
-    /** The mic's own colors, in order. */
-    const val VIOLET = 0xFF8B5CFF.toInt()
-    const val PINK = 0xFFFF5FA8.toInt()
-    const val BLUE = 0xFF4AA8FF.toInt()
+    /** The ring around the mic. It ends where it starts, so it has no seam. */
+    val RING get() = intArrayOf(0xFF1769FF.toInt(), 0xFF19C3D0.toInt(), 0xFF7D5CFF.toInt(), 0xFF1769FF.toInt())
     /** Buttons and switches: deep enough for white text on top. */
-    val FILL get() = intArrayOf(0xFF7A48F5.toInt(), 0xFFD8408C.toInt())
-    /** Live waves, from left to right. */
-    val WAVES get() = intArrayOf(BLUE, VIOLET, PINK)
+    val FILL get() = intArrayOf(0xFF1459E0.toInt(), 0xFF0B8794.toInt())
+    /** Live bars, from left to right. */
+    val WAVES get() = intArrayOf(0xFF7D5CFF.toInt(), 0xFF1769FF.toInt(), 0xFF12AEBB.toInt())
 
     /** Keyboard. */
-    const val KEYBOARD = 0xFF110F1B.toInt()
-    const val KEY = 0xFF262338.toInt()
-    const val KEY_SIDE = 0xFF1B1929.toInt()
+    const val KEYBOARD = 0xFFE6E9F0.toInt()
+    const val KEY = 0xFFFFFFFF.toInt()
+    const val KEY_SIDE = 0xFFD3D8E4.toInt()
 
     /** Corner sizes, in dp. */
-    const val CARD_CORNER = 22f
+    const val CARD_CORNER = 28f
     const val BUTTON_CORNER = 26f
-    const val KEY_CORNER = 10f
+    const val KEY_CORNER = 16f
 
     /** Motion: quick to start, soft to land. */
     const val QUICK_MS = 180L
     const val GLIDE_MS = 420L
     val EASE: Interpolator get() = PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
 
-    fun regular(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.sora_regular) ?: Typeface.DEFAULT
-    fun strong(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.sora_semibold) ?: Typeface.DEFAULT_BOLD
+    fun regular(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.look_regular) ?: Typeface.DEFAULT
+    fun strong(ctx: Context): Typeface = ResourcesCompat.getFont(ctx, R.font.look_strong) ?: Typeface.DEFAULT_BOLD
 
     fun box(ctx: Context, color: Int, corner: Float, stroke: Int = 0) = GradientDrawable().apply {
         val dp = ctx.resources.displayMetrics.density
@@ -81,10 +82,8 @@ object Look {
         cornerRadius = corner * ctx.resources.displayMetrics.density
     }
 
-    /** The resting mic: the live one's colors, standing still so it costs no battery. */
-    fun orb() = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(BLUE, VIOLET, PINK)).apply {
-        shape = GradientDrawable.OVAL
-    }
+    /** The resting mic's disc and ring, standing still so it costs no battery. */
+    fun mic(ring: IntArray = RING) = MicDrawable(ring)
 
     /** Turns a column into a card with thin lines between its rows. */
     fun asCard(column: LinearLayout) {
@@ -124,7 +123,7 @@ object Look {
 
     fun switch(ctx: Context) = MaterialSwitch(ctx).apply {
         val dp = resources.displayMetrics.density
-        fun track(on: Boolean) = (if (on) fill(ctx, 14f) else box(ctx, LINE, 14f)).apply { setSize((46 * dp).toInt(), (28 * dp).toInt()) }
+        fun track(on: Boolean) = (if (on) fill(ctx, 14f) else box(ctx, OFF, 14f)).apply { setSize((46 * dp).toInt(), (28 * dp).toInt()) }
         trackTintList = null
         trackDecorationDrawable = null
         trackDrawable = StateListDrawable().apply {
@@ -145,7 +144,7 @@ object Look {
 
     /** An icon in a soft tile, for the start of a row. */
     fun tile(ctx: Context, icon: Icon) = View(ctx).apply {
-        background = box(ctx, TINT, CARD_CORNER / 2)
+        background = box(ctx, TINT, 14f)
         foreground = IconDrawable(icon, ACCENT)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
@@ -197,5 +196,41 @@ object Look {
         override fun setAlpha(alpha: Int) { paint.alpha = alpha }
         override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter }
         @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+
+    /** A white disc with a gradient ring and a soft shadow. */
+    class MicDrawable(private val ring: IntArray) : Drawable() {
+        private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CARD }
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private var radius = 0f
+        /** How far the ring's colors have turned, in degrees. */
+        var turn = 0f
+
+        override fun onBoundsChange(bounds: android.graphics.Rect) {
+            radius = bounds.width() / 2f * DISC
+            // Half of the ring's line falls inside the disc's edge, so the two meet.
+            edge.strokeWidth = radius * 0.17f
+            edge.shader = if (ring.size > 1) SweepGradient(0f, 0f, ring, null) else null
+            if (ring.size == 1) edge.color = ring[0]
+            disc.setShadowLayer(radius * 0.13f, 0f, radius * 0.05f, 0x4D1A2A55)
+        }
+
+        override fun draw(canvas: Canvas) {
+            canvas.save()
+            canvas.translate(bounds.exactCenterX(), bounds.exactCenterY())
+            canvas.drawCircle(0f, 0f, radius, disc)
+            canvas.rotate(turn)
+            canvas.drawCircle(0f, 0f, radius - edge.strokeWidth / 2, edge)
+            canvas.restore()
+        }
+
+        override fun setAlpha(alpha: Int) { disc.alpha = alpha; edge.alpha = alpha }
+        override fun setColorFilter(filter: ColorFilter?) { edge.colorFilter = filter }
+        @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
+
+        companion object {
+            /** The disc's share of the space. The rest holds its shadow. */
+            const val DISC = 0.86f
+        }
     }
 }

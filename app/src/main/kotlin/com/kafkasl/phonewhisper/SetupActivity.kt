@@ -489,7 +489,7 @@ class SetupActivity : AppCompatActivity() {
             typeface = Look.strong(context)
             gravity = Gravity.CENTER
             setTextColor(Look.ACCENT)
-            background = Look.box(context, Look.TINT, Look.CARD_CORNER / 2)
+            background = Look.box(context, Look.TINT, 14f)
         }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(14) })
         addView(body(text).apply { textSize = 15.5f }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         tag = STEP_ROW

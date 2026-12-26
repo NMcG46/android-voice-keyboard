@@ -5,44 +5,50 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
-import android.os.SystemClock
 import android.view.View
-import kotlin.math.abs
 import kotlin.math.log10
-import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Rounded bars that rise and fall with the sound the microphone hears, and rest as dots in silence. */
-class WaveView(context: Context, private val bars: Int, barColor: Int, private val gradient: IntArray? = null) : View(context) {
-    /** Loudness from 0 to 1. Safe to set from any thread. */
-    @Volatile var level = 0f
+/**
+ * An equalizer: each bar is one part of the sound the microphone hears right now, low notes on the left.
+ * The bars lie flat in silence and have no motion of their own.
+ */
+class WaveView(context: Context, private val bars: Int, private val gradient: IntArray = Look.WAVES) : View(context) {
+    /** Where the sound is measured. Null lets the bars sink back to flat. */
+    @Volatile var meter: SoundMeter? = null
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barColor }
-    private var smooth = 0f
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shown = FloatArray(bars)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        gradient?.let { paint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, it, null, Shader.TileMode.CLAMP) }
+        paint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, gradient, null, Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(canvas: Canvas) {
-        // Rises quickly and settles slowly, which reads as natural speech.
-        smooth += (level - smooth) * if (level > smooth) 0.45f else 0.12f
+        val levels = meter?.levels
         val slot = width.toFloat() / bars
-        val bar = slot * 0.5f
-        val seconds = SystemClock.uptimeMillis() / 1000.0
+        val bar = slot * 0.55f
         for (i in 0 until bars) {
-            val ripple = 0.55 + 0.45 * sin(seconds * 9 + i * 1.7) * sin(seconds * 3.1 + i * 0.6)
-            val middle = 1 - 0.5 * abs(2.0 * (i + 0.5) / bars - 1)
-            val h = (bar + (height - bar) * smooth * ripple * middle).toFloat().coerceIn(bar, height.toFloat())
+            val now = if (levels == null) 0f else at(levels, i.toFloat() / (bars - 1).coerceAtLeast(1))
+            // Up at once, and down a little slower so the eye can follow.
+            shown[i] += (now - shown[i]) * if (now > shown[i]) 0.6f else 0.22f
+            val h = bar + (height - bar) * shown[i]
             val x = i * slot + (slot - bar) / 2
             canvas.drawRoundRect(x, (height - h) / 2, x + bar, (height + h) / 2, bar / 2, bar / 2, paint)
         }
         if (isShown) postInvalidateOnAnimation()
     }
 
+    /** The level [part] of the way through [levels], between the two nearest bands. */
+    private fun at(levels: FloatArray, part: Float): Float {
+        val x = part * (levels.size - 1)
+        val i = x.toInt().coerceAtMost(levels.size - 2)
+        return levels[i] + (levels[i + 1] - levels[i]) * (x - i)
+    }
+
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
-        if (isVisible) invalidate() else { level = 0f; smooth = 0f }
+        if (isVisible) invalidate() else shown.fill(0f)
     }
 
     companion object {

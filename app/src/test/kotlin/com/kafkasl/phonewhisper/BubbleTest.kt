@@ -184,14 +184,14 @@ class BubbleTest {
         assertTrue(shadowOf(service).nextStartedActivity.getBooleanExtra(PhoneBackup.EXTRA_OFFER, false))
     }
 
-    @Test fun `the live mic draws at rest, talking and thinking`() {
+    @Test fun `the live mic draws at rest and thinking`() {
         val dir = System.getenv("SCREENSHOT_DIR")
-        for ((name, level) in listOf("rest" to 0f, "talk" to 0.9f, "think" to 0f)) {
+        for (name in listOf("rest", "think")) {
             val orb = OrbView(ctx)
             orb.layout(0, 0, 276, 276)
             orb.thinking = name == "think"
             val bmp = Bitmap.createBitmap(276, 276, Bitmap.Config.ARGB_8888)
-            repeat(25) { orb.level = level; bmp.eraseColor(0); orb.draw(Canvas(bmp)); idle(30) }
+            repeat(9) { bmp.eraseColor(0); orb.draw(Canvas(bmp)); idle(30) }
             assertTrue(bmp.getPixel(138, 195) ushr 24 > 200)
             assertEquals(0, bmp.getPixel(2, 2))
             dir?.let { File(it, "14-orb-$name.png").outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) } }
@@ -226,6 +226,13 @@ class BubbleTest {
         assertFalse(service.isListening)
     }
 
+    @Test fun `every floating part is placed from the top of the screen`() {
+        val stage = field<OrbStage>("stage")
+        val parts = listOf("button", "stage").map { OrbStage::class.java.getDeclaredField(it).apply { isAccessible = true }.get(stage) as View } +
+            listOf("dockView", "liveBarView").map { field<View>(it) }
+        for (v in parts) assertEquals(0, (v.layoutParams as android.view.WindowManager.LayoutParams).fitInsetsTypes)
+    }
+
     private fun swipe(v: View, dx: Float, dy: Float) {
         val t = SystemClock.uptimeMillis()
         for ((action, part) in listOf(MotionEvent.ACTION_DOWN to 0f, MotionEvent.ACTION_MOVE to 0.5f, MotionEvent.ACTION_MOVE to 1f, MotionEvent.ACTION_UP to 1f)) {
@@ -242,7 +249,7 @@ class BubbleTest {
         val button = OrbStage::class.java.getDeclaredField("button").apply { isAccessible = true }.get(stage) as ViewGroup
         for (left in listOf(false, true)) {
             stage.goOut(1000, 1500, 150, left, 80, 1080)
-            stage.hearing = left; stage.level = 0.7f
+            stage.hearing = left; stage.meter = meter()
             idle(1000)
             assertTrue(texts(button).any { it.text == if (left) "Hearing you" else "Listening" })
             shootCorner(stage, button, left)
@@ -258,6 +265,35 @@ class BubbleTest {
         stage.remove()
     }
 
+    /** A meter that has just heard a voice-like sound: a low note and quieter ones above it. */
+    private fun meter() = SoundMeter().apply { feed(notes(180.0 to 6000, 540.0 to 3000, 1500.0 to 1200, 3000.0 to 500), 2048) }
+
+    private fun notes(vararg parts: Pair<Double, Int>) = ByteArray(2048).also { out ->
+        for (i in 0 until 1024) {
+            val v = parts.sumOf { (hz, loud) -> loud * kotlin.math.sin(2 * Math.PI * hz * i / 16000) }.toInt()
+            out[i * 2] = v.toByte(); out[i * 2 + 1] = (v shr 8).toByte()
+        }
+    }
+
+    @Test fun `the bars show the sound itself and lie flat in silence`() {
+        val meter = SoundMeter()
+        meter.feed(ByteArray(2048), 2048)
+        assertTrue(meter.levels.all { it == 0f })
+        meter.feed(notes(200.0 to 3000), 2048)
+        val low = meter.levels
+        meter.feed(notes(3000.0 to 3000), 2048)
+        val high = meter.levels
+        assertTrue(low.take(4).max() > 0.5f && low.takeLast(3).max() < 0.2f)
+        assertTrue(high.takeLast(4).max() > 0.5f && high.take(4).max() < 0.2f)
+        // Steady noise from the room, such as a fan, settles to flat.
+        val random = java.util.Random(1)
+        val fan = SoundMeter()
+        repeat(150) {
+            fan.feed(ByteArray(2048).also { b -> for (i in 0 until 1024) { val v = (random.nextGaussian() * 60).toInt(); b[i * 2] = v.toByte(); b[i * 2 + 1] = (v shr 8).toByte() } }, 2048)
+        }
+        assertTrue(fan.levels.max() < 0.15f)
+    }
+
     private fun shootCorner(stage: OrbStage, button: ViewGroup, left: Boolean) {
         val dir = System.getenv("SCREENSHOT_DIR") ?: return
         val w = (172 * 3); val h = 92 * 3
@@ -268,8 +304,7 @@ class BubbleTest {
         val bars = OrbStage::class.java.getDeclaredField("bars").apply { isAccessible = true }.get(stage) as WaveView
         val orb = OrbStage::class.java.getDeclaredField("orb").apply { isAccessible = true }.get(stage) as OrbView
         orb.layout(0, 0, h, h)
-        repeat(20) { bars.level = 0.7f; bars.draw(Canvas(Bitmap.createBitmap(200, 80, Bitmap.Config.ARGB_8888))); idle(16) }
-        orb.level = 0.7f
+        repeat(20) { bars.draw(Canvas(Bitmap.createBitmap(200, 80, Bitmap.Config.ARGB_8888))); idle(16) }
         button.draw(c)
         if (!left) c.translate((w - h).toFloat(), 0f)
         repeat(1) { orb.draw(c) }

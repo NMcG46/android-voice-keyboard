@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android's own dialogs read these. They match Look.kt, so change both together. -->
 <resources>
-    <color name="look_background">#0B0A12</color>
-    <color name="look_card">#171522</color>
-    <color name="look_line">#2A2740</color>
-    <color name="look_ink">#F5F3FF</color>
-    <color name="look_muted">#AAA5C2</color>
-    <color name="look_accent">#B79BFF</color>
-    <color name="look_tint">#282142</color>
-    <color name="look_on_accent">#1C0F3D</color>
+    <color name="look_background">#F4F5F8</color>
+    <color name="look_card">#FFFFFF</color>
+    <color name="look_line">#E1E4EC</color>
+    <color name="look_ink">#12131A</color>
+    <color name="look_muted">#606675</color>
+    <color name="look_accent">#1459E0</color>
+    <color name="look_tint">#E2EBFF</color>
+    <color name="look_on_accent">#FFFFFF</color>
 </resources>

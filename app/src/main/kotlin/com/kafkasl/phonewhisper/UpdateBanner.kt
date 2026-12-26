@@ -22,7 +22,7 @@ class UpdateBanner(private val screen: Activity) : LinearLayout(screen) {
         title.setTextColor(text)
         detail.setTextColor(text)
         button.backgroundTintList = ColorStateList.valueOf(text)
-        button.setTextColor(Look.BACKGROUND)
+        button.setTextColor(Look.INK)
         button.textSize = 16f
         button.typeface = Look.strong(screen)
         Look.press(button)

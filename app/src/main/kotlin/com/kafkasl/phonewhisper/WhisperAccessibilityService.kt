@@ -56,9 +56,9 @@ class WhisperAccessibilityService : AccessibilityService() {
         private const val SAMPLE_RATE = 16000
         private const val CHUNK_BYTES = 2048 // 64 ms of 16 kHz mono 16-bit PCM
 
-        private const val BTN_DP = 38
-        private const val PAD_DP = 8
-        private const val RING_DP = 44
+        private const val BTN_DP = 50
+        private const val PAD_DP = 14
+        private const val RING_DP = 50
         private const val MARGIN_DP = 6
         private const val DRAG_THRESHOLD_DP = 24
         /** Gboard's toolbar is about as tall as the bubble, so this centres one on the other. */
@@ -74,7 +74,7 @@ class WhisperAccessibilityService : AccessibilityService() {
 
         private const val COLOR_RECORDING = Look.DANGER
         private const val COLOR_ERROR = Look.DANGER
-        private const val COLOR_PRIMARY = Look.VIOLET
+        private const val COLOR_PRIMARY = Look.ACCENT
         private const val COLOR_PRIMARY_LIGHT = Look.ACCENT
         private const val COLOR_RING = Look.INK
         private const val COLOR_BAR_BG = Look.CARD
@@ -361,9 +361,10 @@ class WhisperAccessibilityService : AccessibilityService() {
 
         val img = ImageView(this).apply {
             setImageResource(R.drawable.ic_mic)
+            imageTintList = ColorStateList.valueOf(Look.INK)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(pad, pad, pad, pad)
-            background = Look.orb()
+            background = Look.mic()
         }
 
 
@@ -409,6 +410,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
+            fromScreenEdge()
             gravity = Gravity.TOP or Gravity.START
             x = edgeX(edgeLeft)
             y = clampY(freeY)
@@ -628,14 +630,14 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
 
         val discardBtn = actionPill("Discard", 0x00000000, COLOR_TEXT_MUTED) { onDiscardFailedClip() }
-        val partialBtn = actionPill("Use partial", 0x1EFFFFFF, COLOR_RING) { onUsePartialClip() }.apply {
+        val partialBtn = actionPill("Use partial", Look.TINT, COLOR_RING) { onUsePartialClip() }.apply {
             (layoutParams as LinearLayout.LayoutParams).marginStart = (8 * dp).toInt()
         }
-        val retryBtn = actionPill("Retry", COLOR_PRIMARY, COLOR_TEXT_PRIMARY, bold = true) { onRetryFailedClip() }.apply {
+        val retryBtn = actionPill("Retry", COLOR_PRIMARY, Look.ON_FILL, bold = true) { onRetryFailedClip() }.apply {
             (layoutParams as LinearLayout.LayoutParams).marginStart = (8 * dp).toInt()
         }
         val reportBtn = actionPill("Copy report", 0x00000000, COLOR_PRIMARY_LIGHT) { copyReport() }
-        val keyBtn = actionPill("Fix key", COLOR_PRIMARY, COLOR_TEXT_PRIMARY, bold = true) {
+        val keyBtn = actionPill("Fix key", COLOR_PRIMARY, Look.ON_FILL, bold = true) {
             if (panelFix == Problem.Fix.BACKUP) {
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     .putExtra(PhoneBackup.EXTRA_OFFER, true))
@@ -659,6 +661,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
+            fromScreenEdge()
             gravity = Gravity.TOP or Gravity.START
             x = hMargin
             // Below the live mic in the corner.
@@ -766,6 +769,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
+            fromScreenEdge()
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = statusBarHeight() + (12 * dp).toInt()
         }
@@ -937,7 +941,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             setDockAway(busy || stage?.isOut == true, busy && !fingerDown)
             when (state) {
                 State.IDLE -> {
-                    micButton?.background = Look.orb()
+                    micButton?.background = Look.mic()
                     spinner?.visibility = View.GONE
                     micBadge?.visibility = View.GONE
                 }
@@ -952,7 +956,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                     }
                 }
                 State.POLISHING -> {
-                    micButton?.background = Look.orb()
+                    micButton?.background = Look.mic()
                     spinner?.visibility = if (stage?.isOut == true) View.GONE else View.VISIBLE
                     if (!activePreset.isDefault) {
                         micBadge?.text = activePreset.badge
@@ -962,7 +966,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                     }
                 }
                 State.ERROR_RETRY -> {
-                    micButton?.background = circle(COLOR_ERROR)
+                    micButton?.background = Look.mic(intArrayOf(COLOR_ERROR))
                     spinner?.visibility = View.GONE
                     micBadge?.visibility = View.GONE
                 }
@@ -987,6 +991,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         val stage = stage ?: return
         val button = micButton ?: return
         val size = (BTN_DP * dp).toInt()
+        val disc = (size * Look.MicDrawable.DISC).toInt()
         val at = IntArray(2).also(button::getLocationOnScreen)
         // With no bubble showing, the mic comes from the top edge, where the Quick Settings button was.
         val hidden = dockView?.visibility != View.VISIBLE
@@ -994,10 +999,10 @@ class WhisperAccessibilityService : AccessibilityService() {
         val y = if (hidden) -size else at[1] + size / 2
         when (state) {
             State.RECORDING -> if (!stage.isStaying) {
-                stage.goOut(x, y, size, edgeLeft, statusBarHeight() + (2 * dp).toInt(), screenW)
+                stage.goOut(x, y, disc, edgeLeft, statusBarHeight() + (2 * dp).toInt(), screenW)
             }
             State.POLISHING -> stage.think()
-            State.IDLE, State.ERROR_RETRY -> stage.goBack(x, y, size) {
+            State.IDLE, State.ERROR_RETRY -> stage.goBack(x, y, disc) {
                 if (state == State.IDLE || state == State.ERROR_RETRY) {
                     setDockAway(away = false, untouchable = false)
                     popIn(button)
@@ -1313,6 +1318,8 @@ class WhisperAccessibilityService : AccessibilityService() {
             }
             val focus = VoiceFocus(DictationPrefs.focusVoice(prefs()), VoiceFocus.lastVoiceDb)
             voiceFocus = focus
+            val meter = SoundMeter()
+            stage?.meter = meter
             val buf = ByteArray(CHUNK_BYTES)
             while (recordingActive.get() && gen == sessionGen.get()) {
                 val n = try { recorder.read(buf, 0, buf.size) } catch (_: Exception) { -1 }
@@ -1321,7 +1328,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                     audioPeak = maxOf(audioPeak, SelfCheck.peakOf(buf, n))
                     focus.process(buf, n)
                     diskRecorder.write(buf, 0, n)
-                    stage?.level = WaveView.levelOf(buf, 0, n)
+                    meter.feed(buf, n)
                     stage?.hearing = focus.speaking
                     if (!useLocal && !streamFailedDuringRecording) {
                         liveSession?.sendPcm(buf, n)
