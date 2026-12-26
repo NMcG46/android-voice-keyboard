@@ -309,7 +309,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Opens the page a result is on and lights the row up for a moment. */
     private fun goTo(e: AppSearch.Entry) {
-        val to = e.page ?: return
+        val to = e.page ?: return startActivity(Intent(this, SettingsActivity::class.java).putExtra("screen", e.screen))
         if (to == Page.HOME) {
             // Home only holds the tiles, so go where the tile goes.
             when (e.title) {
