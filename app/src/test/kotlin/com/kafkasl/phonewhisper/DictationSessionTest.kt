@@ -88,7 +88,7 @@ class DictationSessionTest {
         }
         GeminiLiveClient.wsEndpoint = server.url("/live").toString()
         GeminiLiveClient.restBase = server.url("/models").toString()
-        prefs.edit().putString(AppPrefs.KEY_GEMINI_API_KEY, "test").putBoolean(DictationPrefs.KEY_START_TONE, false)
+        prefs.edit().putString(AppPrefs.KEY_GEMINI_API_KEY, "test").putString(DictationPrefs.KEY_START_SOUND, "OFF")
             .putString(AppPrefs.KEY_CLEANUP_BASE_URL, server.url("/clean").toString()).commit()
     }
 

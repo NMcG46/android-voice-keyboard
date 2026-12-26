@@ -1,7 +1,9 @@
 package com.kafkasl.phonewhisper
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.SystemClock
 import kotlin.math.PI
@@ -9,33 +11,60 @@ import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
 
-/** Two soft rising notes, made in code, that say "go ahead and talk". */
-object StartTone {
-    private const val RATE = 48000
-    private const val LENGTH_MS = 210
+/** Quiet, warm sounds, made in code, that say "go ahead and talk". */
+enum class StartSound(val label: String) {
+    PAIR("Soft pair"),
+    NOTE("Single warm note"),
+    RISE("Gentle rise"),
+    OFF("No sound");
 
-    internal fun samples(): ShortArray {
-        val out = ShortArray(RATE * LENGTH_MS / 1000)
-        fun note(hz: Double, startMs: Int, lengthMs: Int) {
-            val from = RATE * startMs / 1000
-            val count = min(RATE * lengthMs / 1000, out.size - from)
-            for (i in 0 until count) {
-                val t = i.toDouble() / RATE
-                val attack = min(1.0, t / 0.008)
-                val release = min(1.0, (count - i) / (RATE * 0.02))
-                val tone = sin(2 * PI * hz * t) + 0.18 * sin(4 * PI * hz * t)
-                out[from + i] = (out[from + i] + tone * attack * release * exp(-t * 11) * 7000).toInt()
-                    .coerceIn(-32767, 32767).toShort()
-            }
-        }
-        note(587.33, 0, 110)
-        note(880.0, 85, 125)
-        return out
+    internal fun samples(): ShortArray = when (this) {
+        PAIR -> mix(190, Note(392.0, 392.0, 0, 120, 0.11), Note(523.25, 523.25, 75, 115, 0.11))
+        NOTE -> mix(150, Note(440.0, 440.0, 0, 150, 0.13))
+        RISE -> mix(150, Note(330.0, 494.0, 0, 150, 0.12))
+        OFF -> ShortArray(0)
     }
 
-    /** Plays the tone and returns once it has finished, so the microphone never hears it. Never throws. */
-    fun playAndWait() {
-        val pcm = samples()
+    private class Note(val fromHz: Double, val toHz: Double, val startMs: Int, val lengthMs: Int, val loudness: Double)
+
+    private fun mix(totalMs: Int, vararg notes: Note): ShortArray {
+        val out = DoubleArray(StartTone.RATE * totalMs / 1000)
+        for (n in notes) {
+            val from = StartTone.RATE * n.startMs / 1000
+            val count = min(StartTone.RATE * n.lengthMs / 1000, out.size - from)
+            var phase = 0.0
+            for (i in 0 until count) {
+                val t = i.toDouble() / StartTone.RATE
+                val part = i.toDouble() / count
+                phase += 2 * PI * (n.fromHz + (n.toHz - n.fromHz) * part) / StartTone.RATE
+                // Rounded starts and ends leave no click, and the faint low octave adds warmth.
+                val attack = min(1.0, t / 0.018).let { it * it * (3 - 2 * it) }
+                val release = min(1.0, (1 - part) / 0.45).let { it * it * (3 - 2 * it) }
+                out[from + i] += (sin(phase) + 0.25 * sin(phase / 2)) * attack * release * exp(-t * 6) * n.loudness
+            }
+        }
+        return ShortArray(out.size) { (out[it] * 32767).toInt().coerceIn(-32767, 32767).toShort() }
+    }
+}
+
+object StartTone {
+    internal const val RATE = 48000
+
+    /** False on silent, on vibrate, and with the media volume at zero. */
+    fun canPlay(ctx: Context): Boolean {
+        val audio = ctx.getSystemService(AudioManager::class.java)
+        return audio.ringerMode == AudioManager.RINGER_MODE_NORMAL && audio.getStreamVolume(AudioManager.STREAM_MUSIC) > 0
+    }
+
+    /**
+     * Plays the chosen sound at the media volume and returns once it has finished, so the microphone never
+     * hears it. Returns at once when the phone is muted or the sound is off. Never throws.
+     */
+    fun playAndWait(ctx: Context) {
+        val prefs = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+        val sound = DictationPrefs.startSound(prefs)
+        if (sound == StartSound.OFF || !canPlay(ctx)) return
+        val pcm = sound.samples()
         val track = try {
             AudioTrack.Builder()
                 .setAudioAttributes(AudioAttributes.Builder()
@@ -53,9 +82,9 @@ object StartTone {
         try {
             track.write(pcm, 0, pcm.size)
             track.play()
-            val giveUp = SystemClock.elapsedRealtime() + LENGTH_MS + 350
+            val giveUp = SystemClock.elapsedRealtime() + pcm.size * 1000L / RATE + 350
             while (track.playbackHeadPosition < pcm.size && SystemClock.elapsedRealtime() < giveUp) Thread.sleep(10)
-            Thread.sleep(40)
+            Thread.sleep(30)
         } catch (_: Exception) {
         } finally {
             track.release()

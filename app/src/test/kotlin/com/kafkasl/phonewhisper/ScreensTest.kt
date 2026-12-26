@@ -30,6 +30,7 @@ import java.io.File
 @Config(sdk = [34], qualifiers = "w360dp-h780dp-xxhdpi")
 class ScreensTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
+    init { Updater.updateUrl = "http://127.0.0.1:1/none" }
     private fun prefs() = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
 
     private fun texts(v: View): List<TextView> = when (v) {

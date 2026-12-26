@@ -1,0 +1,112 @@
+package com.kafkasl.phonewhisper
+
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
+
+/** A text box that can be read and rewritten as a whole. */
+interface TextBox {
+    data class Content(val text: String, val selectionStart: Int, val selectionEnd: Int)
+
+    /** Null when the box is gone or won't say what it holds. */
+    fun read(): Content?
+    fun write(text: String, cursor: Int): Boolean
+}
+
+/** The box in another app, reached through accessibility. */
+class NodeTextBox(private val node: AccessibilityNodeInfo) : TextBox {
+    override fun read(): TextBox.Content? {
+        if (!node.refresh()) return null
+        if (node.isShowingHintText) return TextBox.Content("", 0, 0)
+        val text = node.text?.toString() ?: return null
+        val start = node.textSelectionStart.takeIf { it in 0..text.length } ?: text.length
+        val end = node.textSelectionEnd.takeIf { it in 0..text.length } ?: start
+        return TextBox.Content(text, minOf(start, end), maxOf(start, end))
+    }
+
+    override fun write(text: String, cursor: Int): Boolean {
+        val set = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, set)) return false
+        // Apps put the cursor at the end by themselves, so only say so when it belongs somewhere else.
+        if (cursor < text.length) {
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
+            })
+        }
+        return true
+    }
+}
+
+/**
+ * Shows words in the message box while they are being spoken, then swaps them for the finished text.
+ * Whatever was in the box before and after the cursor stays. If the person types meanwhile, it stops
+ * touching the box, so their typing always wins.
+ */
+class LiveTyper(private val box: TextBox, private val clock: () -> Long = System::currentTimeMillis) {
+    enum class Result { DONE, NOTHING_TYPED, BOX_CHANGED }
+
+    private val start = box.read()
+    private val before = start?.run { text.substring(0, selectionStart) }.orEmpty()
+    private val after = start?.run { text.substring(selectionEnd) }.orEmpty()
+    private var stopped = start == null
+    /** What the box should hold now, and what it held one step ago, for apps that apply changes late. */
+    private var expected = start?.text.orEmpty()
+    private var previous = expected
+    private var wroteAt = 0L
+    private var typed = ""
+
+    val isTyping get() = typed.isNotEmpty() && !stopped
+
+    fun update(words: String) {
+        if (stopped || words.isBlank()) return
+        val piece = Cleanup.withLeadingSpace(before, before.length, words.trim())
+        if (piece == typed) return
+        if (!untouched(box.read()?.text) || !put(piece)) stopped = true
+    }
+
+    /** Leaves [text] in the box in place of the live words. */
+    fun finish(text: String): Result {
+        if (typed.isEmpty()) return Result.NOTHING_TYPED
+        return if (swap(Cleanup.withLeadingSpace(before, before.length, text.trim()))) Result.DONE else Result.BOX_CHANGED
+    }
+
+    /** Puts the box back as it was. */
+    fun cancel() {
+        if (typed.isNotEmpty()) swap("")
+        stopped = true
+    }
+
+    private fun swap(piece: String): Boolean {
+        val now = box.read()?.text ?: return false
+        if (untouched(now)) {
+            if (piece.isEmpty()) return box.write(start!!.text, start.selectionEnd).also { typed = "" }
+            return put(piece)
+        }
+        // The person edited around the live words. Change just those words, if they are still there once.
+        val at = now.indexOf(typed)
+        if (at < 0 || at != now.lastIndexOf(typed)) return false
+        val done = box.write(now.replaceRange(at, at + typed.length, piece), at + piece.length)
+        if (done) typed = piece
+        return done
+    }
+
+    private fun put(piece: String): Boolean {
+        val whole = before + piece + after
+        if (!box.write(whole, before.length + piece.length)) return false
+        previous = expected
+        expected = whole
+        typed = piece
+        wroteAt = clock()
+        return true
+    }
+
+    private fun untouched(now: String?) = now != null && (same(now, expected) || (clock() - wroteAt < SETTLE_MS && same(now, previous)))
+
+    private companion object {
+        const val SETTLE_MS = 500L
+    }
+
+    /** Some apps trim the ends or swap ordinary spaces for special ones. */
+    private fun same(a: String, b: String) = plain(a) == plain(b)
+    private fun plain(s: String) = s.replace('\u00A0', ' ').trim()
+}

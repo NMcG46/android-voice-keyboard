@@ -126,6 +126,7 @@ class SetupActivity : AppCompatActivity() {
     private var waitingForReturn = false
     private var triedSwitch = false
     private var triedAllow = false
+    private var banner: UpdateBanner? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,10 +147,19 @@ class SetupActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Setup can take a while, so an update that fixes something here should be reachable from here.
+        Updater.onChange = { runOnUiThread { banner?.refresh() } }
+        Updater.onScreenShown(this)
         if (waitingForReturn) {
             waitingForReturn = false
             if (step != Step.KEY && isComplete(step)) next() else render()
         }
+    }
+
+    override fun onPause() {
+        Updater.onChange = null
+        Updater.visibleScreen = null
+        super.onPause()
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
@@ -203,6 +213,10 @@ class SetupActivity : AppCompatActivity() {
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), dp(20))
+        }
+        banner = UpdateBanner(this).also {
+            page.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
         }
         if (step != Step.WELCOME) {
             page.addView(LinearProgressIndicator(this).apply {

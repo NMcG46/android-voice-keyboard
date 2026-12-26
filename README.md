@@ -3,7 +3,8 @@
 A mic bubble for Android that sits next to your keyboard. Hold it, talk, let go, and clean text lands in the box you're typing in. It works alongside Gboard or any other keyboard and never presses Send.
 
 - **Hold** the bubble to talk and let go to finish. **Tap** it to lock the mic on, and tap again to stop. Settings can limit it to one or the other.
-- A short tone, which can be turned off, says when to start talking.
+- Your words appear in the message box as you talk, then the cleaned-up text replaces them.
+- A soft start sound, with three to pick from, stays silent whenever your phone is muted.
 - With a keyboard up, the bubble sits on the keyboard's toolbar. With none, it waits at the screen edge and copies your words if there's no text box.
 - **Not working?** in settings tests each part and copies a report without your key or your words.
 - **Drag** it to move it. It shows only while the keyboard is open, and never on password fields.

@@ -11,6 +11,7 @@ import android.content.res.ColorStateList
 import android.net.Uri
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputFilter
@@ -51,10 +52,12 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var wordsSub: TextView
     private lateinit var triggerSub: TextView
+    private lateinit var soundSub: TextView
     private lateinit var styleSub: TextView
     private lateinit var limitSub: TextView
     private lateinit var blockedSub: TextView
     private lateinit var updateSub: TextView
+    private lateinit var updateBanner: UpdateBanner
 
     private val modelRows = mutableMapOf<String, ModelRowViews>()
 
@@ -68,7 +71,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!SetupActivity.isDone(this)) {
-            startActivity(Intent(this, SetupActivity::class.java))
+            startActivity(Intent(this, SetupActivity::class.java)
+                .putExtra(Updater.EXTRA_INSTALL, intent.getBooleanExtra(Updater.EXTRA_INSTALL, false)))
             finish()
             return
         }
@@ -82,6 +86,10 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(24), dp(56), dp(24), dp(20))
         }
         root.addView(header)
+        updateBanner = UpdateBanner(this)
+        root.addView(updateBanner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LP_WRAP).apply {
+            setMargins(dp(16), 0, dp(16), dp(12))
+        })
 
         // Status row
         val statusRow = settingsRow("Status", "Checking...") { missingStep()?.let(::openSetup) }
@@ -94,11 +102,13 @@ class MainActivity : AppCompatActivity() {
         val triggerRow = settingsRow("How the bubble works", "") { promptTrigger() }
         triggerSub = triggerRow.findViewWithTag("subtitle")
         root.addView(triggerRow)
-        root.addView(switchRow("Start tone", "A short sound when it's ready for you to talk",
-            DictationPrefs.startTone(prefs())) { on ->
-            prefs().edit().putBoolean(DictationPrefs.KEY_START_TONE, on).apply()
-            if (on) thread { StartTone.playAndWait() }
+        root.addView(switchRow("Live words in the box", "See your words in the message as you talk, then cleaned up",
+            DictationPrefs.liveTyping(prefs())) { on ->
+            prefs().edit().putBoolean(DictationPrefs.KEY_LIVE_TYPING, on).apply()
         })
+        val soundRow = settingsRow("Start sound", "") { promptStartSound() }
+        soundSub = soundRow.findViewWithTag("subtitle")
+        root.addView(soundRow)
         root.addView(switchRow("Show the bubble everywhere", "Even when no keyboard is open. With no text box, your words are copied.",
             DictationPrefs.alwaysShow(prefs())) { on ->
             prefs().edit().putBoolean(DictationPrefs.KEY_ALWAYS_SHOW, on).apply()
@@ -288,12 +298,15 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (isFinishing) return
-        Updater.onStatus = { runOnUiThread { refreshUpdateRow() } }
         refresh()
+        Updater.onChange = { runOnUiThread { refreshUpdateRow() } }
+        Updater.onScreenShown(this)
+        askForNotifications()
     }
 
     override fun onPause() {
-        Updater.onStatus = null
+        Updater.onChange = null
+        Updater.visibleScreen = null
         super.onPause()
     }
 
@@ -339,6 +352,22 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Each choice plays as it's tapped, so the list doubles as a preview. */
+    private fun promptStartSound() {
+        val choices = StartSound.entries
+        AlertDialog.Builder(this).setTitle("Tap to hear each one")
+            .setSingleChoiceItems(choices.map { it.label }.toTypedArray(), DictationPrefs.startSound(prefs()).ordinal) { _, i ->
+                prefs().edit().putString(DictationPrefs.KEY_START_SOUND, choices[i].name).apply()
+                refresh()
+                if (choices[i] != StartSound.OFF && !StartTone.canPlay(this)) {
+                    Toast.makeText(this, "Turn your ringer and media volume up to hear it", Toast.LENGTH_SHORT).show()
+                }
+                thread { StartTone.playAndWait(applicationContext) }
+            }
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
     private fun runSelfCheck() {
         val waiting = AlertDialog.Builder(this).setTitle("Checking...")
             .setMessage("Say something out loud. This takes a few seconds.").show()
@@ -380,27 +409,25 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun onUpdateRow() {
-        val confirm = Updater.confirmIntent
-        when {
-            !packageManager.canRequestPackageInstalls() -> startActivity(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
-            )
-            confirm != null -> {
-                Updater.confirmIntent = null
-                startActivity(confirm)
-            }
-            Updater.hasDownloaded(this) -> Updater.install(this)
-            else -> Updater.check(this) { ready -> if (ready) Updater.install(this) }
-        }
-    }
+    private fun onUpdateRow() = Updater.installNow(this)
 
     private fun refreshUpdateRow() {
-        updateSub.text = when {
-            !packageManager.canRequestPackageInstalls() -> "Tap to allow this app to update itself"
-            Updater.status.isNotBlank() -> Updater.status
-            else -> "Updates install by themselves. Tap to check now."
-        }
+        updateBanner.refresh()
+        updateSub.text = if (!packageManager.canRequestPackageInstalls()) "Tap to allow this app to update itself"
+            else Updater.state.text
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    /** Asks once, so an update can announce itself while the app is closed. */
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || hasPerm(Manifest.permission.POST_NOTIFICATIONS)) return
+        if (prefs().getBoolean("asked_notifications", false)) return
+        prefs().edit().putBoolean("asked_notifications", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
     }
 
     private fun openSetup(step: SetupActivity.Step) =
@@ -836,6 +863,7 @@ class MainActivity : AppCompatActivity() {
         val sttKey = AppPrefs.activeSttApiKey(prefs())
         val hasModel = LocalTranscriber.availableModels(this).isNotEmpty()
 
+        soundSub.text = "${DictationPrefs.startSound(prefs()).label}. Never plays on silent or vibrate."
         triggerSub.text = DictationPrefs.trigger(prefs()).label
         cloudSwitch.isChecked = !useLocal
         cloudSub.text = if (!useLocal) {
