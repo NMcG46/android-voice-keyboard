@@ -398,7 +398,7 @@ class MainActivity : AppCompatActivity() {
     private fun tile(icon: Icon, title: String, text: () -> String, onClick: () -> Unit) =
         live(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(parts.dp(13), 0, parts.dp(14), 0)
+            setPadding(parts.dp(13), 0, parts.dp(5), 0)
             parts.pressable(this, 32f, Look.CARD, onClick)
             addView(Look.tile(context, icon).apply { background = Look.box(context, Look.TINT, 19f) },
                 LinearLayout.LayoutParams(parts.dp(38), parts.dp(38)).apply { marginEnd = parts.dp(10) })
