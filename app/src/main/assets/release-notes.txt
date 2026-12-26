@@ -1,4 +1,5 @@
 1.34
+Size: 22.9 MB
 - Good suggestions stay put. When the right word is showing and you type one more letter, it no longer disappears, and one wrong letter doesn't chase it away.
 - Your sentence counts more. Type "happy" and then "b", and "birthday" is still there.
 - Words from the chat on your screen now show up as suggestions, and more kinds of apps can be read. What's on your screen stays on your phone and is never saved.
