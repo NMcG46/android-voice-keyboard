@@ -630,6 +630,9 @@ class MainActivity : AppCompatActivity() {
             hint(Icon.BOOK, "Get a name spelled right", "Fix it in the box before you send, and the app learns it. Or add it to your words.", "Open Your words") { show(Page.WORDS) },
             hint(Icon.BUBBLE, "Move the bubble", "Drag it where you want it. It stays there.", "Put it back") { resetBubblePlace(); say("Back in its place") },
             hint(Icon.PHONE, "Talk with no keyboard open", "Add a button to the panel you swipe down from the top. With no text box, your words are copied.", "Add it") { offerTile() },
+            hint(Icon.SOUND, "Make key clicks instant", "Your phone plays its key click in several ways, listens, and keeps the fastest one. It takes about 35 seconds.", "Open") {
+                startActivity(Intent(this, SettingsActivity::class.java).putExtra("screen", "click_speed"))
+            },
             hint(Icon.SOUND, "Change key sounds and buzzing", "They're in the keyboard's own settings, along with how strong they are.", "Open") {
                 startActivity(Intent(this, SettingsActivity::class.java).putExtra("screen", "sound_vibration"))
             },
