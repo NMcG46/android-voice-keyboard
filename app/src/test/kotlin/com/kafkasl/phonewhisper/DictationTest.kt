@@ -31,10 +31,10 @@ class DictationTest {
     @Test fun `prompt carries words and style only when set`() {
         val plain = Cleanup.prompt("BASE", emptyList(), "")
         assertFalse(plain.contains("Names and terms"))
-        assertFalse(plain.contains("writing style:"))
+        assertFalse(plain.contains("writing style"))
         val full = Cleanup.prompt("BASE", listOf(VocabEntry("Zentrova", listOf("zen trova"))), "Short and warm")
         assertTrue(full.contains("- Zentrova (often misheard as: zen trova)"))
-        assertTrue(full.endsWith("The speaker's writing style: Short and warm"))
+        assertTrue(full.endsWith("Never copy words from this note: Short and warm"))
     }
 
     @Test fun `leading space is added only when needed`() {

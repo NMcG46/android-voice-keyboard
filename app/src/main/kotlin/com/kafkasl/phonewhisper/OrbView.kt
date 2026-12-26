@@ -3,6 +3,7 @@ package com.kafkasl.phonewhisper
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
@@ -20,6 +21,8 @@ import kotlin.math.sin
 class OrbView(context: Context) : View(context) {
     /** Loudness from 0 to 1. Safe to set from any thread. */
     @Volatile var level = 0f
+    /** True while a voice is being heard, which sends rings out from the mic. */
+    @Volatile var hearing = false
     /** True while the words are being finished and nobody is talking. */
     var thinking = false
 
@@ -33,6 +36,7 @@ class OrbView(context: Context) : View(context) {
     private val glowPaints = glows.map { Paint(Paint.ANTI_ALIAS_FLAG) }
     private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE }
     private val mic = context.getDrawable(R.drawable.ic_mic)!!.mutate()
     private var core = 0f
     private var smooth = 0f
@@ -68,6 +72,15 @@ class OrbView(context: Context) : View(context) {
             canvas.scale(size, size)
             canvas.drawCircle(0f, 0f, core, glowPaints[i])
             canvas.restore()
+        }
+        if (!thinking && moving) {
+            // One slow ring says it's listening. Two quick, bright ones say it hears a voice.
+            for (i in 0 until if (hearing) 2 else 1) {
+                val part = ((t * (if (hearing) 1.1 else 0.55) + i * 0.5) % 1.0).toFloat()
+                ringPaint.alpha = ((1 - part) * if (hearing) 170 else 90).toInt()
+                ringPaint.strokeWidth = core * 0.07f * (1 - 0.6f * part)
+                canvas.drawCircle(0f, 0f, core * (0.95f + 0.75f * part), ringPaint)
+            }
         }
         val swell = 1f + 0.07f * smooth
         canvas.save()

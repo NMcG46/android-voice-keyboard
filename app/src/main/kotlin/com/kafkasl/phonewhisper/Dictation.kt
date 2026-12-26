@@ -16,6 +16,8 @@ object DictationPrefs {
     const val KEY_LIVE_TYPING = "live_typing"
     const val KEY_TRIGGER = "bubble_trigger"
     const val KEY_ALWAYS_SHOW = "bubble_everywhere"
+    const val KEY_READ_CHAT = "read_chat"
+    const val KEY_FOCUS_VOICE = "focus_voice"
     const val DEFAULT_MAX_SECONDS = 120
 
     /** How pressing the bubble starts and stops the microphone. */
@@ -36,6 +38,9 @@ object DictationPrefs {
     }
 
     fun liveTyping(prefs: SharedPreferences) = prefs.getBoolean(KEY_LIVE_TYPING, true)
+    /** Sends the words on screen along for context. Off until the person turns it on, because they include other people's. */
+    fun readChat(prefs: SharedPreferences) = prefs.getBoolean(KEY_READ_CHAT, false)
+    fun focusVoice(prefs: SharedPreferences) = prefs.getBoolean(KEY_FOCUS_VOICE, true)
     fun alwaysShow(prefs: SharedPreferences) = prefs.getBoolean(KEY_ALWAYS_SHOW, false)
 
     fun words(prefs: SharedPreferences): List<VocabEntry> =
@@ -94,14 +99,14 @@ object Cleanup {
         append(base)
         append("\nKeep the speaker's own words, tone and level of formality. Do not rewrite for style.")
         if (words.isNotEmpty()) {
-            append("\n\nNames and terms the speaker uses. When the transcript contains something that sounds like one ")
+            append("\n\nNames and terms the speaker sometimes uses. Only when the transcript contains something that sounds like one ")
             append("and it fits the sentence, use this exact spelling:")
             for (w in words) {
                 append("\n- ").append(w.canonical)
                 if (w.aliases.isNotEmpty()) append(" (often misheard as: ").append(w.aliases.joinToString(", ")).append(")")
             }
         }
-        if (style.isNotBlank()) append("\n\nThe speaker's writing style: ").append(style)
+        if (style.isNotBlank()) append("\n\nThe speaker's writing style, for punctuation and capitals only. Never copy words from this note: ").append(style)
     }
 
     /** Adds a space when dictation continues straight after existing text. */

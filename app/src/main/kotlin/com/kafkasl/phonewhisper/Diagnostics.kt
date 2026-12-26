@@ -32,6 +32,7 @@ object Problem {
         val m = raw.orEmpty().lowercase()
         fun has(vararg parts: String) = parts.any { it in m }
         return when {
+            has("no speech heard") -> Explained("I didn't hear any words. Try again a little closer.")
             has("leaked") ->
                 Explained("Google blocked your key because it was exposed. Make a new one and paste it in.", Fix.KEY)
             has("api key missing") -> Explained("Your Google key isn't saved yet.", Fix.KEY)

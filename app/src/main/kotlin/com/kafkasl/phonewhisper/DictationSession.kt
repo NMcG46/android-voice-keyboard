@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.MicrophoneDirection
 import android.os.Handler
 import android.os.Looper
 import okhttp3.Call
@@ -29,9 +30,16 @@ interface AudioSource {
 class DictationSession internal constructor(
     context: Context,
     private val listener: Listener,
+    private val textBefore: String,
+    private val appPackage: String,
     private val openMic: () -> AudioSource?
 ) {
-    constructor(context: Context, listener: Listener) : this(context, listener, ::openMicrophone)
+    /**
+     * [textBefore] is what the message box holds before the cursor, and [appPackage] the app it is in. Both only
+     * help with unclear words. Leave them empty for private boxes.
+     */
+    constructor(context: Context, listener: Listener, textBefore: String = "", appPackage: String = "") :
+        this(context, listener, textBefore, appPackage, ::openMicrophone)
 
     /** Every call arrives on the main thread, except onLevel. Nothing arrives after cancel. */
     interface Listener {
@@ -67,6 +75,9 @@ class DictationSession internal constructor(
     @Volatile private var live: LiveStreamSession? = null
     private val audio = ByteArrayOutputStream()
     private var peak = 0
+    private val voice = VoiceFocus(DictationPrefs.focusVoice(prefs), VoiceFocus.lastVoiceDb)
+    /** True while a voice is being heard, for a "hearing you" sign. Safe to read from any thread. */
+    val isHearing get() = voice.speaking
     private var liveText: String? = null
     private var liveFailed = false
     private var captureEnded = false
@@ -128,14 +139,16 @@ class DictationSession internal constructor(
         try {
             StartTone.playAndWait(app)
             if (capturing) main.post { if (state == State.RECORDING) listener.onListening() }
+            val focus = voice
             val buffer = ByteArray(2048)
             while (capturing) {
                 val n = mic.read(buffer)
                 if (n < 0) break
                 if (n == 0) continue
                 timings.mark(Timings.Step.MIC)
-                synchronized(audio) { audio.write(buffer, 0, n) }
                 peak = maxOf(peak, SelfCheck.peakOf(buffer, n))
+                focus.process(buffer, n)
+                synchronized(audio) { audio.write(buffer, 0, n) }
                 listener.onLevel(WaveView.levelOf(buffer, 0, n))
                 live?.sendPcm(buffer, n)
             }
@@ -186,8 +199,11 @@ class DictationSession internal constructor(
     private fun finishUp() {
         val size = synchronized(audio) { audio.size() }
         Diag.log(app, "session stop after $size bytes, loudest $peak")
+        if (voice.voicedMs > 500) VoiceFocus.lastVoiceDb = voice.voiceDb
         when {
             size == 0 -> fail(Problem.Explained("That was too short. Keep holding while you talk."), canRetry = false)
+            peak != 0 && voice.voicedMs < VoiceFocus.MIN_SPEECH_MS ->
+                fail(Problem.Explained("I didn't hear any words. Try again a little closer."), canRetry = false)
             peak == 0 -> fail(Problem.Explained("Your phone sent only silence. Another app may be using the microphone."), canRetry = false)
             onPhone -> transcribeOnPhone()
             liveFailed -> sendRecording()
@@ -256,7 +272,8 @@ class DictationSession internal constructor(
         val offline = Cleanup.offline(raw, words)
         val cleanupKey = AppPrefs.effectiveCleanupApiKey(prefs)
         val style = DictationPrefs.style(prefs)
-        if (onPhone || cleanupKey.isBlank() || Cleanup.isAlreadyClean(raw, offline, style, preset.languageCode)) {
+        val hints = ScreenContext(textBeforeCursor = textBefore.takeLast(500), recentDictations = RecentWords.of(appPackage))
+        if (onPhone || cleanupKey.isBlank() || hints.isEmpty() && Cleanup.isAlreadyClean(raw, offline, style, preset.languageCode)) {
             return finish(offline, raw)
         }
         listener.onPartial(offline)
@@ -267,7 +284,9 @@ class DictationSession internal constructor(
             apiKey = cleanupKey,
             baseUrl = AppPrefs.cleanupBaseUrl(prefs),
             model = AppPrefs.cleanupModel(prefs),
-            languageCode = preset.languageCode
+            context = hints.takeUnless { it.isEmpty() },
+            languageCode = preset.languageCode,
+            names = words.map { it.canonical }
         ) { result ->
             onMain {
                 call = null
@@ -279,6 +298,7 @@ class DictationSession internal constructor(
 
     private fun finish(text: String, raw: String) {
         state = State.OVER
+        if (appPackage.isNotEmpty()) RecentWords.add(appPackage, text)
         timings.mark(Timings.Step.DONE)
         Diag.log(app, "session ${timings.summary()}")
         listener.onFinal(text, raw)
@@ -322,6 +342,8 @@ class DictationSession internal constructor(
                 rec.release()
                 return null
             }
+            // Points the phone's microphones at the person holding it, on phones that can.
+            try { rec.setPreferredMicrophoneDirection(MicrophoneDirection.MIC_DIRECTION_TOWARDS_USER) } catch (_: RuntimeException) {}
             return object : AudioSource {
                 private var started = false
 

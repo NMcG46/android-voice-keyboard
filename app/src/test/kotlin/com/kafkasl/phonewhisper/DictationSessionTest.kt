@@ -33,6 +33,7 @@ class DictationSessionTest {
     @Volatile private var liveRejects = false
     @Volatile private var restBody = """{"candidates":[{"content":{"parts":[{"text":"from the recording"}]}}]}"""
     @Volatile private var released = false
+    @Volatile private var cleaned = "See you Thursday."
 
     private val log = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val listener = object : DictationSession.Listener {
@@ -53,7 +54,7 @@ class DictationSessionTest {
         override fun release() { released = true }
     }
 
-    private fun session(amplitude: Int = 8000) = DictationSession(ctx, listener) { mic(amplitude) }
+    private fun session(amplitude: Int = 8000) = DictationSession(ctx, listener, "", "") { mic(amplitude) }
 
     private fun waitFor(what: String, found: (String) -> Boolean) {
         val end = System.nanoTime() + 5_000_000_000
@@ -83,7 +84,7 @@ class DictationSessionTest {
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
                 })
                 "chat/completions" in request.path!! ->
-                    MockResponse().setBody("""{"choices":[{"message":{"content":"See you Thursday."}}]}""")
+                    MockResponse().setBody("""{"choices":[{"message":{"content":"$cleaned"}}]}""")
                 else -> MockResponse().setBody(restBody)
             }
         }
@@ -130,6 +131,23 @@ class DictationSessionTest {
         restBody = """{"candidates":[{"content":{"parts":[{"text":"second try"}]}}]}"""
         s.retry()
         waitFor("final") { it.endsWith("/ second try") }
+    }
+
+    @Test fun `words nobody said never reach the message`() {
+        cleaned = "Hi Sam, see you Thursday at noon!"
+        val s = session()
+        s.start()
+        waitFor("partial") { it == "partial um see" }
+        s.stop()
+        waitFor("final") { it == "final See you Thursday / um see you Thursday" }
+    }
+
+    @Test fun `a hum that is not speech gives no words`() {
+        val s = session(amplitude = 12)
+        s.start()
+        waitFor("partial") { it.startsWith("partial") }
+        s.stop()
+        waitFor("error") { it.startsWith("error I didn't hear any words") }
     }
 
     @Test fun `silence is explained`() {

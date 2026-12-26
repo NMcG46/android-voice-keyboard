@@ -2,7 +2,9 @@ package com.kafkasl.phonewhisper
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Shader
 import android.os.SystemClock
 import android.view.View
 import kotlin.math.abs
@@ -11,12 +13,16 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Rounded bars that rise and fall with the sound the microphone hears, and rest as dots in silence. */
-class WaveView(context: Context, private val bars: Int, barColor: Int) : View(context) {
+class WaveView(context: Context, private val bars: Int, barColor: Int, private val gradient: IntArray? = null) : View(context) {
     /** Loudness from 0 to 1. Safe to set from any thread. */
     @Volatile var level = 0f
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barColor }
     private var smooth = 0f
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        gradient?.let { paint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, it, null, Shader.TileMode.CLAMP) }
+    }
 
     override fun onDraw(canvas: Canvas) {
         // Rises quickly and settles slowly, which reads as natural speech.

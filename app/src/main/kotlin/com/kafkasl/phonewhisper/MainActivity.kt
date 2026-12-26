@@ -115,6 +115,12 @@ class MainActivity : AppCompatActivity() {
             prefs().edit().putBoolean(DictationPrefs.KEY_ALWAYS_SHOW, on).apply()
             WhisperAccessibilityService.instance?.refreshBubble()
         })
+        root.addView(switchRow("Focus on my voice", "Turns down people talking further away",
+            DictationPrefs.focusVoice(prefs())) { on ->
+            prefs().edit().putBoolean(DictationPrefs.KEY_FOCUS_VOICE, on).apply()
+        })
+        root.addView(switchRow("Use the chat for context", "Sends the messages on screen to Google to get unclear words right",
+            DictationPrefs.readChat(prefs()), ::setReadChat))
         root.addView(settingsRow("Talk without a keyboard",
             "Add a button to the panel you swipe down from the top. With no text box, your words are copied.") {
             if (!TalkTile.offer(this)) {
@@ -326,6 +332,18 @@ class MainActivity : AppCompatActivity() {
             PhoneBackup.isReady(this) -> "Ready. Your phone takes over when Google's limit runs out or you're offline."
             else -> "Tap to download, so you can still talk when Google's free limit runs out or you're offline"
         }
+    }
+
+    private fun setReadChat(on: Boolean) {
+        if (!on) return prefs().edit().putBoolean(DictationPrefs.KEY_READ_CHAT, false).apply()
+        AlertDialog.Builder(this).setTitle("Send the chat along?")
+            .setMessage("Each time you dictate, the messages on your screen go to Google with your words, including what " +
+                "other people wrote. On the free plan, Google may use what it receives to improve its products, and people may review it.\n\n" +
+                "It helps with names and unclear words. It never runs in password boxes or apps you've blocked.")
+            .setPositiveButton("Turn on") { _, _ -> prefs().edit().putBoolean(DictationPrefs.KEY_READ_CHAT, true).apply() }
+            .setNegativeButton("Keep off") { _, _ -> recreate() }
+            .setOnCancelListener { recreate() }
+            .show()
     }
 
     private fun offerBackup() {
@@ -548,8 +566,6 @@ class MainActivity : AppCompatActivity() {
         val postSwitch = MaterialSwitch(this).apply { isChecked = preset.postProcess }
         body.addView(dialogToggleRow("Include post-processing", "Fix grammar, jargon, and self-corrections", postSwitch))
 
-        val ctxSwitch = MaterialSwitch(this).apply { isChecked = preset.screenContext }
-        body.addView(dialogToggleRow("Include screen context", "Read visible messages and draft text", ctxSwitch))
 
         AlertDialog.Builder(this)
             .setTitle(preset.slotLabel)
@@ -563,7 +579,6 @@ class MainActivity : AppCompatActivity() {
                     name = name,
                     languageCode = lang,
                     postProcess = postSwitch.isChecked,
-                    screenContext = ctxSwitch.isChecked,
                     enabled = if (preset.isDefault) true else enabledSwitch.isChecked
                 )
                 val all = ShortcutStore.load(prefs()).map { if (it.id == updated.id) updated else it }

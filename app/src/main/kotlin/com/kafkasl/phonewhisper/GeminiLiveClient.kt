@@ -27,6 +27,7 @@ object GeminiLiveClient {
     /** The finished text is here. Google's "done" message normally follows within a few milliseconds. */
     private const val SETTLE_MS = 250L
     private const val MAX_VOCABULARY = 100
+    private const val NO_SPEECH = "NO_SPEECH"
 
     /** Set when Google turns down the full setup, so the next dictation uses the plainest one. */
     @Volatile internal var plainSetup = false
@@ -180,7 +181,8 @@ object GeminiLiveClient {
                         }
                     }
                     val text = sb.toString().trim()
-                    if (text.isNotEmpty()) RestResult(text, null)
+                    if (NO_SPEECH in text) RestResult(null, "no speech heard")
+                    else if (text.isNotEmpty()) RestResult(text, null)
                     else RestResult(null, "Empty transcription response")
                 } else {
                     RestResult(null, "No candidates in response")
@@ -457,7 +459,8 @@ object GeminiLiveClient {
             "ca" -> " in Catalan"
             else -> ""
         }
-        val prompt = "Transcribe this audio verbatim$langHint. Output only the transcript text with no commentary."
+        val prompt = "Transcribe this audio verbatim$langHint. Write only words you clearly hear from the main speaker, and never guess or add any. " +
+            "Output only the transcript text. If there is no clear speech, output exactly $NO_SPEECH."
         val parts = JSONArray().apply {
             put(JSONObject().put("text", prompt))
             put(JSONObject().put("inlineData", JSONObject().apply {
@@ -465,10 +468,9 @@ object GeminiLiveClient {
                 put("data", Base64.getEncoder().encodeToString(wavBytes))
             }))
         }
-        val bodyJson = JSONObject().put(
-            "contents",
-            JSONArray().put(JSONObject().put("parts", parts))
-        )
+        val bodyJson = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+            .put("generationConfig", JSONObject().put("temperature", 0))
         val cleanModel = model.trim().removePrefix("models/")
         val request = Request.Builder()
             .url("$restBase/$cleanModel:generateContent?key=$apiKey")

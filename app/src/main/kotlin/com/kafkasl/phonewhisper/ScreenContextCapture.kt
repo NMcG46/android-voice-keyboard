@@ -23,7 +23,8 @@ object ScreenContextCapture {
     fun capture(
         service: AccessibilityService,
         focusedNode: AccessibilityNodeInfo?,
-        recentHistory: List<String> = emptyList()
+        recentHistory: List<String> = emptyList(),
+        readScreen: Boolean = false
     ): ScreenContext {
         return try {
             val textBefore = extractTextBeforeCursor(focusedNode)
@@ -51,7 +52,7 @@ object ScreenContextCapture {
                 }
             }
 
-            if (root != null) walk(root, 0)
+            if (root != null && readScreen) walk(root, 0)
             val joined = snippets.joinToString("\n")
             val screenText = if (joined.length > MAX_SCREEN_CHARS) {
                 joined.takeLast(MAX_SCREEN_CHARS)
@@ -71,7 +72,7 @@ object ScreenContextCapture {
     }
 
     internal fun extractTextBeforeCursor(focusedNode: AccessibilityNodeInfo?): String {
-        if (focusedNode == null || focusedNode.isPassword) return ""
+        if (focusedNode == null || focusedNode.isPassword || focusedNode.isShowingHintText) return ""
         val full = focusedNode.text?.toString() ?: return ""
         if (full.isEmpty()) return ""
         val selStart = focusedNode.textSelectionStart
