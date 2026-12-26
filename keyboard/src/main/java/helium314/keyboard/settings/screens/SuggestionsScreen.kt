@@ -33,6 +33,7 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.latin.permissions.PermissionsUtil
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.typed.LastTyped
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.ToolbarMode
 import helium314.keyboard.latin.utils.getActivity
@@ -188,7 +189,7 @@ fun createSuggestionsSettings(context: Context) = listOf(
     },
     Setting(context, Settings.PREF_KEEP_LAST_TYPED, R.string.keep_last_typed, R.string.keep_last_typed_summary) {
         SwitchPreference(it, Defaults.PREF_KEEP_LAST_TYPED) { on ->
-            if (!on) KeyboardSwitcher.getInstance().latinIME?.lastTyped?.clear()
+            if (!on) LastTyped.deleteAll(context, KeyboardSwitcher.getInstance().latinIME?.lastTyped)
         }
     },
     Setting(context, Settings.PREF_PRIORITIZE_PERSONAL_SUGGESTIONS,

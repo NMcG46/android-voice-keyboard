@@ -118,24 +118,36 @@ class LastTyped(private val ims: LatinIME) {
                 if (box !== here) return@post
                 if (text.isNotBlank()) withdraw()
                 else if (lost != null) {
-                    if (byHand) show(lost, here) else main.postDelayed({ offerUnlessSent(lost, here) }, SENT_MS)
+                    main.postDelayed({ offerUnlessSent(lost, here, byHand) }, SENT_MS)
                 }
             }
         }
     }
 
     /** A message that was sent also leaves an empty box. Then the screen shows it, and nothing is offered. */
-    private fun offerUnlessSent(text: String, here: Box) {
-        if (box !== here || !ims.mSettings.current.mFollowConversation) return
-        Conversation.reader?.invoke(here.app) { screen ->
-            if (!TypedTexts.isShown(text, screen)) main.post { show(text, here) }
+    private fun offerUnlessSent(text: String, here: Box, byHand: Boolean = false) {
+        if (box !== here) return
+        val reader = Conversation.reader.takeIf { ims.mSettings.current.mFollowConversation }
+        if (!byHand) {
+            reader?.invoke(here.app) { screen ->
+                if (!TypedTexts.isShown(text, screen)) main.post { show(text, here) }
+            }
+            return
         }
+        // the delete key was used, but maybe only to fix a slip before sending. The screen tells, and when it
+        // can't be read the text is offered, as it was most likely deleted.
+        var sent = false
+        reader?.invoke(here.app) { screen ->
+            val shown = TypedTexts.isShown(text, screen)
+            main.post { sent = shown }
+        }
+        main.postDelayed({ if (!sent) show(text, here) }, SCREEN_MS)
     }
 
     private fun show(text: String, here: Box) {
         if (box !== here || !ims.isInputViewShown || text !in recent) return
         // something was typed in the meantime
-        if (readPending && !ims.currentInputConnection?.getTextBeforeCursor(1, 0).isNullOrEmpty()) return
+        if (!ims.currentInputConnection?.getTextBeforeCursor(1, 0).isNullOrEmpty()) return
         offer = text
         ims.tryShowExternalSuggestion()
     }
@@ -223,9 +235,17 @@ class LastTyped(private val ims: LatinIME) {
     }
 
     // not part of backups
-    private fun file() = File((ims as Context).noBackupFilesDir, "last_typed.json")
+    private fun file() = fileOf(ims)
 
     companion object {
+        private fun fileOf(context: Context) = File(context.noBackupFilesDir, "last_typed.json")
+
+        /** Deletes what was kept, also while the keyboard isn't running. */
+        fun deleteAll(context: Context, running: LastTyped?) {
+            running?.clear()
+            fileOf(context).delete()
+        }
+
         /** Whether text typed in this app may be kept. The app that contains the keyboard decides. */
         @Volatile
         var isAllowedApp: (appPackage: String) -> Boolean = { true }
@@ -244,6 +264,7 @@ class LastTyped(private val ims: LatinIME) {
 
         private const val READ_MS = 400L
         private const val SENT_MS = 1500L
+        private const val SCREEN_MS = 700L
         private const val BY_HAND_MS = 3000L
         private const val OFFER_AGAIN_MS = 10 * 60_000L
         private const val LONGEST = 5000
