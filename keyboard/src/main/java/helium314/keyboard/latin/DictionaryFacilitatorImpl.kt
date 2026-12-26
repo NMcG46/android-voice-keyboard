@@ -40,7 +40,9 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.SubtypeSettings
+import helium314.keyboard.latin.suggestions.CleanWords
 import helium314.keyboard.latin.suggestions.Conversation
+import helium314.keyboard.latin.suggestions.NextWords
 import helium314.keyboard.latin.utils.SuggestionResults
 import helium314.keyboard.latin.utils.getSecondaryLocales
 import helium314.keyboard.latin.utils.locale
@@ -327,6 +329,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         pendingMainDictionaryLoad.set(true)
         scope.launch {
             try {
+                locales.forEach { NextWords.load(context, it) }
                 val useEmojiDict = Settings.getValues().mSuggestEmojis
                 mLoadedSuggestEmojis = useEmojiDict
                 mLoadedEmojiDictExists = locales.any { helium314.keyboard.latin.utils.DictionaryInfoUtils.getCachedDictForLocaleAndType(it, Dictionary.TYPE_EMOJI, context) != null }
@@ -400,7 +403,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         suggestion: String, wasAutoCapitalized: Boolean, ngramContext: NgramContext,
         timeStampInSeconds: Long, blockPotentiallyOffensive: Boolean
     ) {
-        if (isBlacklisted(suggestion)) return
+        if (isBlacklisted(suggestion) || CleanWords.isBad(suggestion)) return
         val preferredGroup = currentlyPreferredDictionaryGroup
         val lowerCasedSuggestion = suggestion.lowercase(preferredGroup.locale)
         val isMainDictWord = preferredGroup.getDict(Dictionary.TYPE_MAIN)?.isValidWord(lowerCasedSuggestion) == true
@@ -511,7 +514,8 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         }
         // We demote unrecognized words (frequency <= 0) by specifying them as "invalid".
         // We don't add words with 0-frequency (assuming they would be profanity etc.).
-        val isValid = freqToUse > 0
+        // An unknown word only gets here the second time. The engine would skip it once more, so tell it to go ahead.
+        val isValid = freqToUse > 0 || (sessionWordBoost?.getCount(wordToUse) ?: 0) >= 2
         UserHistoryDictionary.addToDictionary(userHistoryDictionary, ngramContext, wordToUse, isValid, timeStampInSeconds)
     }
 
@@ -694,14 +698,21 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         if (composedData.mIsBatchMode) {
             personalizeGestureResults(suggestionResults, ngramContext.isBeginningOfSentenceContext)
         } else if (composedData.mTypedWord.isNotEmpty()) {
-            sessionWordBoost?.takeIf { usesPersonalizedDicts }?.let { applySessionBoost(suggestionResults, it, ngramContext.isBeginningOfSentenceContext) }
+            sessionWordBoost?.takeIf { usesPersonalizedDicts }?.let {
+                applySessionBoost(suggestionResults, it, ngramContext.isBeginningOfSentenceContext)
+                addOwnWords(suggestionResults, it, composedData.mTypedWord, dictGroups[0])
+            }
         }
         if (!composedData.mIsBatchMode) {
             Conversation.talk.adjust(suggestionResults, composedData.mTypedWord,
                 ngramContext.getNthPrevWord(1)?.toString(), mainLocale, ::isValidSpellingWord)
         }
 
+        if (composedData.mTypedWord.isEmpty() && !composedData.mIsBatchMode) addNextWords(suggestionResults, ngramContext, dictGroups[0])
+        removeBadWords(suggestionResults, ngramContext)
         includeAtLeastTwoWordSuggestions(suggestionResults, suggestionsArray, composedData.mTypedWord)
+        removeRareWords(suggestionResults, composedData)
+        removeBadWords(suggestionResults, ngramContext) // the step before may bring some back
 
         if (composedData.mTypedWord.isEmpty() && !composedData.mIsBatchMode) {
             pruneNextWordCandidates(suggestionResults)
@@ -713,6 +724,78 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         }
 
         return suggestionResults
+    }
+
+    /**
+     * Moves words the user writes again and again up as soon as they begin like [typed], and adds the ones the
+     * dictionaries did not come up with. [applySessionBoost] is on the scale of next words, too small to matter here.
+     */
+    private fun addOwnWords(results: SuggestionResults, own: SessionWordBoost, typed: String, group: DictionaryGroup) {
+        if (typed.length < 2) return
+        val source = group.getSubDict(Dictionary.TYPE_USER_HISTORY) ?: return
+        own.startingWith(typed, OWN_WORDS).forEach { word ->
+            val lift = 1 + own.getBoost(word) / 40 // twice the score after 8 uses, less when that was days ago
+            val known = results.filter { it.mWord.equals(word, true) }
+            known.forEach {
+                results.remove(it)
+                results.add(SuggestedWordInfo(it.mWord, it.mPrevWordsContext, (maxOf(it.mScore, OWN_WORD_SCORE) * lift).toInt(), it.mKindAndFlags,
+                    it.mSourceDict, it.mIndexOfTouchPointOfSecondWord, it.mAutoCommitFirstWordConfidence))
+            }
+            if (known.isEmpty()) results.add(SuggestedWordInfo(word, "", (OWN_WORD_SCORE * lift).toInt(),
+                SuggestedWordInfo.KIND_COMPLETION, source, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
+        }
+    }
+
+    private fun removeBadWords(results: SuggestionResults, context: NgramContext) {
+        val before = context.getNthPrevWord(1)?.toString()
+        val isBad = { it: SuggestedWordInfo -> CleanWords.isBad(it.mWord) || CleanWords.isBadAfter(before, it.mWord) }
+        results.removeAll(isBad)
+        results.mRawSuggestions?.removeAll(isBad)
+    }
+
+    /**
+     * Adds what usually starts a message or follows the last two words, see [NextWords]. What the main dictionary
+     * guesses from the last word alone comes after that. The user's own words keep their score.
+     */
+    private fun addNextWords(results: SuggestionResults, context: NgramContext, group: DictionaryGroup) {
+        val next = NextWords.of(group.locale)?.after(context) ?: return
+        val source = group.getDict(Dictionary.TYPE_MAIN) ?: return
+        if (next.isEmpty()) return
+        val lowest = next.minOf { it.second }
+        val guesses = results.filter { it.mSourceDict?.mDictType == Dictionary.TYPE_MAIN }
+        results.removeAll(guesses.toSet())
+        fun add(word: String, score: Int) {
+            // the user's own entry of the same word may have more to it
+            if (results.any { it.mWord == word && it.mScore >= score } || group.isBlacklisted(word)) return
+            results.add(SuggestedWordInfo(word, "", score, SuggestedWordInfo.KIND_PREDICTION, source,
+                SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
+        }
+        next.forEach { (word, score) -> add(word, score) }
+        guesses.filter { guess -> next.none { it.first == guess.mWord } }
+            .forEachIndexed { i, guess -> add(guess.mWord, minOf(guess.mScore, lowest - 1 - i).coerceAtLeast(1)) }
+    }
+
+    /** While typing: a word hardly anyone uses is only offered when there is nothing better, or it is what was typed. */
+    private fun removeRareWords(results: SuggestionResults, composedData: ComposedData) {
+        val typed = composedData.mTypedWord
+        if (typed.isEmpty() || composedData.mIsBatchMode || results.size < 2) return
+        // "Tom morrow", "Regina rely": splitting what was typed only makes sense when it is the best explanation
+        if (!results.first().mWord.contains(' ')) results.removeAll {
+            it.mWord.contains(' ') && it.mSourceDict?.mDictType == Dictionary.TYPE_MAIN
+                && !it.isKindOf(SuggestedWordInfo.KIND_WHITELIST) && !it.isKindOf(SuggestedWordInfo.KIND_SHORTCUT)
+        }
+        val rare = results.filter {
+            it.mSourceDict?.mDictType == Dictionary.TYPE_MAIN && !it.mWord.equals(typed, true)
+                && !it.isKindOf(SuggestedWordInfo.KIND_WHITELIST) && !it.isKindOf(SuggestedWordInfo.KIND_SHORTCUT)
+                && !it.mWord.contains(' ') && it.mSourceDict.getFrequency(it.mWord) in 1 until RARE
+                && (sessionWordBoost?.getCount(it.mWord) ?: 0) == 0
+        }.toSet()
+        if (rare.isEmpty()) return
+        // a long beginning says clearly what is meant
+        val completes = { info: SuggestedWordInfo -> info.mWord.startsWith(typed, true) }
+        val keep = if (typed.length >= 5 && results.none { it !in rare && completes(it) && !it.mWord.equals(typed, true) }) rare.filter(completes).toSet()
+            else emptySet()
+        results.removeAll(rare - keep)
     }
 
     private fun pruneNextWordCandidates(results: SuggestionResults) {
@@ -809,10 +892,12 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
                 // ==========================================
                 // Contextual Gating (MainDict vs UserHistory)
-                // Dampen history unigrams for next-word predictions if MainDict has a strong contextual bigram.
+                // What was written a single time comes after strong guesses of the main dictionary. From the second
+                // time on it is a habit, and its score already says how often it follows these words.
                 // ==========================================
                 var effectiveHistoryWeight = historyWeight
-                if (dictType == Dictionary.TYPE_USER_HISTORY && ngramContext.isValid && composedData.mTypedWord.isEmpty()) {
+                if (dictType == Dictionary.TYPE_USER_HISTORY && ngramContext.isValid && composedData.mTypedWord.isEmpty()
+                    && (sessionWordBoost?.getCount(word) ?: 0) < 2) {
                     val maxMainScore = suggestions
                         .filter { it.mSourceDict?.mDictType == Dictionary.TYPE_MAIN }
                         .maxOfOrNull { it.mScore } ?: 0
@@ -942,6 +1027,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
     override fun personalizeGestureResults(results: SuggestionResults, isBeginningOfSentence: Boolean) {
         Conversation.talk.adjustSwipe(results)
+        results.removeAll { CleanWords.isBad(it.mWord) }
         if (!usesPersonalizedDicts) return // "Personalized suggestions" is off: rank without learned preferences
         sessionWordBoost?.let { applySessionBoost(results, it, isBeginningOfSentence) }
         // Learn from corrections after swipes: close calls go to the word the user picked before, see GestureWordBias
@@ -1143,6 +1229,13 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         // We cap personalization boost to ~20% of the native ceiling so it supports, rather than overrides,
         // high-confidence dictionary bigrams.
         private const val MAX_PERSONALIZATION_BOOST = 32
+
+        // What the engine gives a common word that begins like the typed letters
+        private const val OWN_WORD_SCORE = 200_000
+        private const val OWN_WORDS = 3
+
+        // Main dictionary words below this turn up less than about once in four million words
+        private const val RARE = 70
 
         // Threshold delta for beam pruning next-word candidates below top candidate score.
         private const val BEAM_DELTA = 60

@@ -66,8 +66,7 @@ class AndroidSpellCheckerService : SpellCheckerService(), SharedPreferences.OnSh
         val prefs = prefs()
         prefs.registerOnSharedPreferenceChangeListener(this)
         onSharedPreferenceChanged(prefs, Settings.PREF_USE_APPS)
-        val blockOffensive = prefs.getBoolean(Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE, Defaults.PREF_BLOCK_POTENTIALLY_OFFENSIVE)
-        mSettingsValuesForSuggestion = SettingsValuesForSuggestion(blockOffensive, false, "fallback")
+        mSettingsValuesForSuggestion = SettingsValuesForSuggestion(true, false, "fallback")
     }
 
     override fun onDestroy() {
@@ -84,10 +83,6 @@ class AndroidSpellCheckerService : SpellCheckerService(), SharedPreferences.OnSh
                 Settings.PREF_USE_APPS -> {
                     val useAppsDictionary = prefs.getBoolean(Settings.PREF_USE_APPS, Defaults.PREF_USE_APPS)
                     mDictionaryFacilitatorCache.setUseAppsDictionary(useAppsDictionary)
-                }
-                Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE -> {
-                    val blockOffensive = prefs.getBoolean(Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE, Defaults.PREF_BLOCK_POTENTIALLY_OFFENSIVE)
-                    mSettingsValuesForSuggestion = SettingsValuesForSuggestion(blockOffensive, false, "fallback")
                 }
             }
         }

@@ -45,7 +45,9 @@ android {
     kotlinOptions { jvmTarget = "17" }
 
     // The tests simulate several Android versions at once, which needs more than the usual 512 MB.
-    testOptions { targetSdk = 35; unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g"; it.maxParallelForks = 2 } } }
+    testOptions { targetSdk = 35; unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g"; it.maxParallelForks = 2
+        // a folder with the typing engine built for this computer (tools/words/engine.sh), for SuggestQualityTest
+        System.getenv("KEYBOARD_ENGINE")?.let { dir -> it.jvmArgs("-Djava.library.path=$dir") } } } }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
 

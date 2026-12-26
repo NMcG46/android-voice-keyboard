@@ -47,6 +47,8 @@ class ConversationTest {
         val next = after("", "the", "same" to 180, "salon" to 170)
         assertEquals("same", next.first())
         assertEquals("salmon", next[1])
+        // once can be chance, or a button's label
+        assertFalse("reservation" in after("", "the", "same" to 180, talk = Talk.of("See the reservation")))
     }
 
     @Test fun `numbers, addresses and an empty screen give nothing`() {

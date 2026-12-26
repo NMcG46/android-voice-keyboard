@@ -23,6 +23,7 @@ import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.gesture.SwipeDecoder
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
+import helium314.keyboard.latin.suggestions.CleanWords
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
 import helium314.keyboard.latin.utils.Log
@@ -140,7 +141,10 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         val sureCorrection = ruleApplies || typedWordFirstOccurrenceWordInfo == null && trailingSingleQuotesCount == 0
                 && promoteNumberSlip(typedWordString, keyboard, suggestionsContainer)
 
-        val (allowsToBeAutoCorrected, hasAutoCorrection) = shouldBeAutoCorrected(
+        // whatever a step above made of the suggestions, nothing bad gets out
+        suggestionsContainer.removeAll { CleanWords.isBad(it.mWord) }
+
+        val (allowsToBeAutoCorrected, mayAutoCorrect) = shouldBeAutoCorrected(
             trailingSingleQuotesCount,
             capitalizedTypedWord,
             suggestionsContainer.firstOrNull(),
@@ -158,7 +162,9 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             typedWordFirstOccurrenceWordInfo,
             sureCorrection
         ) { first, second -> ShortWordGuard.areNeighborKeys(keyboard, first, second) }
-         val typedWordInfo = SuggestedWordInfo(capitalizedTypedWord, "", SuggestedWordInfo.MAX_SCORE,
+        // typed on purpose, so it stays: it is only never offered
+        val hasAutoCorrection = mayAutoCorrect && !(CleanWords.isBad(typedWordString) && mDictionaryFacilitator.isValidSpellingWord(typedWordString.lowercase()))
+        val typedWordInfo = SuggestedWordInfo(capitalizedTypedWord, "", SuggestedWordInfo.MAX_SCORE,
             SuggestedWordInfo.KIND_TYPED, typedWordFirstOccurrenceWordInfo?.mSourceDict ?: Dictionary.DICTIONARY_USER_TYPED,
             SuggestedWordInfo.NOT_AN_INDEX , SuggestedWordInfo.NOT_A_CONFIDENCE)
         if (!TextUtils.isEmpty(capitalizedTypedWord)) {
@@ -261,7 +267,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             || (source?.mDictType == Dictionary.TYPE_MAIN && source.mLocale?.language != locale.language)) return false
         val rules = CorrectionRules.forLanguage(Settings.getCurrentContext(), locale.language)
         val word = CorrectionRules.correct(typed, rules, locale) ?: return false
-        if (mDictionaryFacilitator.isBlacklisted(word) || RevertedCorrectionHistory.isRecentlyReverted(typed, word)) return false
+        if (CleanWords.isBad(word) || mDictionaryFacilitator.isBlacklisted(word) || RevertedCorrectionHistory.isRecentlyReverted(typed, word)) return false
         candidates.removeAll { it.mWord == word }
         candidates.add(0, SuggestedWordInfo(word, "", SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_WHITELIST,
             Dictionary.DICTIONARY_HARDCODED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
@@ -273,7 +279,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         val word = numberSlipWord(typed, { lettersBelow(keyboard, it) }) {
             mDictionaryFacilitator.isValidSpellingWord(it) || mDictionaryFacilitator.isValidSpellingWord(it.lowercase())
         } ?: return false
-        if (mDictionaryFacilitator.isBlacklisted(word) || RevertedCorrectionHistory.isRecentlyReverted(typed, word)) return false
+        if (CleanWords.isBad(word) || mDictionaryFacilitator.isBlacklisted(word) || RevertedCorrectionHistory.isRecentlyReverted(typed, word)) return false
         candidates.removeAll { it.mWord == word }
         candidates.add(0, SuggestedWordInfo(word, "", SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_CORRECTION,
             Dictionary.DICTIONARY_HARDCODED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
@@ -563,6 +569,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         if (!Settings.getValues().mSuggestEmojis) {
             suggestionResults.removeAll { it.isEmoji || it.mSourceDict?.mDictType == Dictionary.TYPE_EMOJI }
         }
+        suggestionResults.removeAll { CleanWords.isBad(it.mWord) }
         replaceSingleLetterFirstSuggestion(suggestionResults)
         adjustToTooSuggestions(suggestionResults, pointers, keyboard)
 

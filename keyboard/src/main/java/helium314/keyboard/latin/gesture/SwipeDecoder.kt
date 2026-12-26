@@ -11,6 +11,7 @@ import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.dictionary.DictionaryFactory
 import helium314.keyboard.latin.dictionary.WordConsumer
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.suggestions.CleanWords
 import helium314.keyboard.latin.utils.DictionaryInfoUtils
 import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.Log
@@ -28,6 +29,7 @@ import java.util.concurrent.Executors
 /** Swipe typing. The engine and its model are part of the app. */
 object SwipeDecoder {
     private const val TAG = "SwipeDecoder"
+    private const val RARE = 20 // main dictionary words found in no everyday text
 
     /** The engine is built for 64-bit only. */
     val available: Boolean = Process.is64Bit()
@@ -265,7 +267,7 @@ object SwipeDecoder {
         val start = System.currentTimeMillis()
         // a dictionary of its own, so switching the language does not close it half way
         val dictionary = DictionaryFactory.createMainDictionaryCollection(context, locale, useEmojiDict)
-        val words = try { lines { dictionary.forEachWord(it) } } finally { dictionary.close() }
+        val words = try { lines(RARE) { dictionary.forEachWord(it) } } finally { dictionary.close() }
         if (words.isEmpty()) return false
         Log.i(TAG, "read $locale, ${words.size / 1024} KB in ${System.currentTimeMillis() - start} ms")
         val cache = wordsFile(context, locale, useEmojiDict)
@@ -304,15 +306,15 @@ object SwipeDecoder {
     /** The learned or personal words of all active languages, none if the facilitator is not (or no longer) on [locale]. */
     private fun personalWords(facilitator: DictionaryFacilitator, locale: Locale, dictType: String): ByteArray {
         if (facilitator.mainLocale != locale) return ByteArray(0)
-        val words = lines { facilitator.forEachWord(dictType, it) }
+        val words = lines(0) { facilitator.forEachWord(dictType, it) }
         return if (facilitator.mainLocale == locale) words else ByteArray(0)
     }
 
-    private fun lines(forEachWord: (WordConsumer) -> Unit): ByteArray {
+    private fun lines(above: Int, forEachWord: (WordConsumer) -> Unit): ByteArray {
         val words = ByteArrayOutputStream()
         forEachWord { word, frequency ->
             // frequency 0 marks words a dictionary must not suggest, the offensive ones among them
-            if (frequency > 0) words.write("$word\t$frequency\n".toByteArray())
+            if (frequency > above && !CleanWords.isBad(word)) words.write("$word\t$frequency\n".toByteArray())
         }
         return words.toByteArray()
     }
