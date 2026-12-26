@@ -1,4 +1,5 @@
 1.33
+Size: 22.8 MB
 - Fast typing is safer. Some apps restart their text box while you type, and a letter pressed at that very moment could get lost. The keyboard now notices and puts it back.
 - It never brings back a message you already sent, and never removes anything you wrote.
 
