@@ -153,6 +153,7 @@ open class SettingsValues(
     val mSecondaryLocales: List<Locale>
     val mBigramPredictionEnabled: Boolean
     val mFollowConversation: Boolean
+    val mKeepLastTyped: Boolean
     val mSuggestPunctuation: Boolean
     val mCenterSuggestionTextToEnter: Boolean
     val mCenterTypedWord: Boolean
@@ -377,6 +378,7 @@ open class SettingsValues(
         mBackspaceRepeatDeletesWords = prefs.getBoolean(Settings.PREF_BACKSPACE_REPEAT_DELETES_WORDS, Defaults.PREF_BACKSPACE_REPEAT_DELETES_WORDS)
         mDisableMultiWordSuggestions = prefs.getBoolean(Settings.PREF_DISABLE_MULTI_WORD_SUGGESTIONS, Defaults.PREF_DISABLE_MULTI_WORD_SUGGESTIONS)
         mFollowConversation = prefs.getBoolean(Settings.PREF_FOLLOW_CONVERSATION, Defaults.PREF_FOLLOW_CONVERSATION)
+        mKeepLastTyped = prefs.getBoolean(Settings.PREF_KEEP_LAST_TYPED, Defaults.PREF_KEEP_LAST_TYPED)
         mBigramPredictionEnabled = prefs.getBoolean(Settings.PREF_BIGRAM_PREDICTIONS, Defaults.PREF_BIGRAM_PREDICTIONS)
         mPrioritizePersonalSuggestions = prefs.getBoolean(Settings.PREF_PRIORITIZE_PERSONAL_SUGGESTIONS, Defaults.PREF_PRIORITIZE_PERSONAL_SUGGESTIONS)
         mSuggestionBalance = prefs.getInt(Settings.PREF_SUGGESTION_BALANCE, Defaults.PREF_SUGGESTION_BALANCE)

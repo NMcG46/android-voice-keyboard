@@ -2,6 +2,8 @@
 package helium314.keyboard.keyboard
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
@@ -18,6 +20,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -47,6 +50,7 @@ import helium314.keyboard.latin.utils.prefs
 enum class MenuTile(val key: ToolbarKey?, @StringRes val label: Int, @DrawableRes val icon: Int = 0) {
     SETTINGS(ToolbarKey.SETTINGS, R.string.settings),
     CLIPBOARD(ToolbarKey.CLIPBOARD, R.string.clipboard),
+    LAST_TYPED(null, R.string.menu_last_typed, R.drawable.ic_keyboard_last_typed),
     GIF(ToolbarKey.GIF, R.string.menu_gif),
     SIZE(null, R.string.menu_size, R.drawable.ic_keyboard_size),
     COLORS(null, R.string.menu_colors, R.drawable.ic_keyboard_colors),
@@ -239,6 +243,7 @@ class KeyboardMenuView @JvmOverloads constructor(
         val switcher = KeyboardSwitcher.getInstance()
         when (tile) {
             MenuTile.SIZE -> showSize()
+            MenuTile.LAST_TYPED -> showLastTyped()
             MenuTile.COLORS -> {
                 switcher.closeMenu()
                 switcher.latinIME?.launchSettings("make_it_yours")
@@ -327,6 +332,70 @@ class KeyboardMenuView @JvmOverloads constructor(
         helper.attachToRecyclerView(list)
         column.addView(list, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         addView(column)
+    }
+
+    // ---- last typed ----
+
+    /** The texts typed last, to put one back or copy it. */
+    private fun showLastTyped() {
+        removeAllViews()
+        val typed = KeyboardSwitcher.getInstance().latinIME?.lastTyped
+        val on = prefs.getBoolean(Settings.PREF_KEEP_LAST_TYPED, Defaults.PREF_KEEP_LAST_TYPED)
+        val texts = if (on) typed?.recent.orEmpty() else emptyList()
+        val column = column()
+        column.addView(header(if (texts.isEmpty()) R.string.menu_last_typed else R.string.last_typed_hint) { showTiles() })
+        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        for (text in texts) list.addView(textRow(text), LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 52.dp).apply { setMargins(5.dp, 5.dp, 5.dp, 0) })
+        if (texts.isEmpty()) {
+            list.addView(label(context.getString(if (on) R.string.last_typed_empty else R.string.last_typed_off), 15f, muted).apply {
+                gravity = Gravity.CENTER
+                maxLines = 5
+                setPadding(24.dp, 28.dp, 24.dp, 16.dp)
+            })
+            if (!on) list.addView(smallButton(R.string.last_typed_turn_on) {
+                prefs.edit { putBoolean(Settings.PREF_KEEP_LAST_TYPED, true) }
+                showLastTyped()
+            }, buttonPlace())
+        } else list.addView(smallButton(R.string.last_typed_clear) {
+            typed?.clear()
+            showLastTyped()
+        }, buttonPlace())
+        column.addView(ScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(column)
+    }
+
+    private fun textRow(text: String) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = pressable(pill(colors.get(ColorType.KEY_BACKGROUND)))
+        setPadding(20.dp, 0, 4.dp, 0)
+        addView(label(text.trim().take(200).replace('\n', ' '), 14f, ink), LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(ImageView(context).apply {
+            setImageDrawable(KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.COPY.name, context))
+            setColorFilter(muted)
+            setPadding(13.dp, 13.dp, 13.dp, 13.dp)
+            contentDescription = context.getString(R.string.last_typed_copy)
+            onTap {
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, text))
+                KeyboardSwitcher.getInstance().closeMenu()
+            }
+        }, LinearLayout.LayoutParams(48.dp, 48.dp))
+        onTap {
+            KeyboardSwitcher.getInstance().closeMenu()
+            KeyboardSwitcher.getInstance().latinIME?.lastTyped?.bringBack(text)
+        }
+    }
+
+    private fun smallButton(@StringRes text: Int, action: () -> Unit) = label(context.getString(text), 15f, ink).apply {
+        gravity = Gravity.CENTER
+        background = pressable(pill(colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND)))
+        setPadding(24.dp, 0, 24.dp, 0)
+        onTap(action)
+    }
+
+    private fun buttonPlace() = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, 44.dp).apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        topMargin = 10.dp
+        bottomMargin = 10.dp
     }
 
     // ---- size ----

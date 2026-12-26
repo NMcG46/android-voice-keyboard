@@ -125,6 +125,8 @@ import helium314.keyboard.latin.utils.mainLayoutName
 import helium314.keyboard.latin.translation.TranslationModelImporter
 import helium314.keyboard.latin.utils.ToolbarMode
 import helium314.keyboard.latin.voice.KeyboardDictation
+import helium314.keyboard.latin.typed.LastTyped
+import helium314.keyboard.latin.typed.LastTypedViews
 import helium314.keyboard.latin.voice.VoiceInputManager
 import helium314.keyboard.settings.SettingsActivity2
 import java.io.FileDescriptor
@@ -210,6 +212,8 @@ class LatinIME : InputMethodService(),
     @Volatile var isCursorGestureActive = false
 
     private var voiceInputManager: VoiceInputManager? = null
+    var lastTyped: LastTyped? = null
+        private set
     private var lastVoiceState = VoiceInputManager.VoiceState.IDLE
     private var lastVoiceKeepScreenOn: Boolean? = null
     private var lastEditorKey: EditorKey? = null
@@ -243,6 +247,7 @@ class LatinIME : InputMethodService(),
         KeyboardSwitcher.init(this)
         floatingKeyboardManager = FloatingKeyboardManager(this, this)
         voiceInputManager = VoiceInputManager(this)
+        lastTyped = LastTyped(this)
         
         setTheme(R.style.platformInputMethodTheme)
         super.onCreate()
@@ -441,6 +446,7 @@ class LatinIME : InputMethodService(),
             optionsDialog = null
         }
         voiceInputManager?.release(); voiceInputManager = null
+        lastTyped?.close(); lastTyped = null
         handler.removeCallbacksAndMessages(null)
         floatingKeyboardManager?.destroy()
         clipboardHistoryManager.onDestroy()
@@ -952,6 +958,7 @@ class LatinIME : InputMethodService(),
             currentSettingsValues = settings.current
             suggestionStripView?.updateVoiceKey()
         }
+        lastTyped?.onBoxOpened(editorInfo, again = !isDifferentTextField && !keyChanged)
         
         val needToCallLoadKeyboardLater: Boolean
         if (!isImeSuppressedByHardwareKeyboard() || currentSettingsValues.mHasHardwareKeyboard) {
@@ -1154,6 +1161,7 @@ class LatinIME : InputMethodService(),
         super.onFinishInputView(finishingInput)
         Log.i(TAG, "onFinishInputView")
         mInputView?.let { FrameMeter.noteScreen(it) }
+        lastTyped?.onBoxLeft()
         Conversation.forget()
         keyboardSwitcher.hideGifPicker()
         if (keyboardSwitcher.isOcrShowing) {
@@ -1216,6 +1224,7 @@ class LatinIME : InputMethodService(),
         }
         inputLogic.connection.onEditorReportedSelection(newSelStart)
         voiceInputManager?.onFieldChanged()
+        lastTyped?.onChanged()
         // between words, so a new message counts from the next word on
         if (isInputViewShown && !inputLogic.isComposingWord) followConversation()
         // after this update has reached the input logic, so Cut and Copy read the new selection
@@ -1711,6 +1720,7 @@ class LatinIME : InputMethodService(),
             return
         }
         
+        if (event.keyCode in DELETING_KEYS) lastTyped?.onDeleting()
         val completeInputTransaction = inputLogic.onCodeInput(settings.current, event, keyboardSwitcher.keyboardShiftMode, handler)
         updateStateAfterInputTransaction(completeInputTransaction)
         keyboardSwitcher.onEvent(event, currentAutoCapsState, currentRecapitalizeState)
@@ -2031,8 +2041,16 @@ class LatinIME : InputMethodService(),
         return false
     }
 
+    /** Offers the text of a box that was just cleared. */
+    private fun tryShowLastTyped(): Boolean {
+        val strip = suggestionStripView ?: return false
+        val lost = lastTyped?.offer ?: return false
+        strip.setExternalSuggestionView(LastTypedViews.chip(this, lost, strip), false)
+        return true
+    }
+
     fun tryShowExternalSuggestion(): Boolean {
-        return tryShowMathSuggestion() || tryShowClipboardSuggestion()
+        return tryShowMathSuggestion() || tryShowLastTyped() || tryShowClipboardSuggestion()
     }
 
     override val isExternalSuggestionVisible: Boolean
@@ -2809,6 +2827,9 @@ class LatinIME : InputMethodService(),
     companion object {
         val TAG = LatinIME::class.java.simpleName
         private const val TRACE = false
+        private val DELETING_KEYS = setOf(
+            KeyCode.DELETE, KeyCode.DELETE_WORD, KeyCode.FORWARD_DELETE, KeyCode.FORWARD_DELETE_WORD, KeyCode.CLIPBOARD_CUT
+        )
         private const val EXTENDED_TOUCHABLE_REGION_HEIGHT = 100
         private const val PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT = 2
         private const val PENDING_IMS_CALLBACK_DURATION_MILLIS = 800

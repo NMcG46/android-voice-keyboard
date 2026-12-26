@@ -94,6 +94,7 @@ fun SuggestionsScreen(
             R.string.settings_category_smart_suggestions,
             Settings.PREF_SUGGEST_EMOJIS,
             Settings.PREF_INLINE_EMOJI_SEARCH,
+            Settings.PREF_KEEP_LAST_TYPED,
             Settings.PREF_SUGGEST_CLIPBOARD_CONTENT,
             Settings.PREF_INLINE_MATH_CALCULATION,
             Settings.PREF_USE_APPS,
@@ -184,6 +185,11 @@ fun createSuggestionsSettings(context: Context) = listOf(
         R.string.follow_conversation, R.string.follow_conversation_summary
     ) {
         SwitchPreference(it, Defaults.PREF_FOLLOW_CONVERSATION)
+    },
+    Setting(context, Settings.PREF_KEEP_LAST_TYPED, R.string.keep_last_typed, R.string.keep_last_typed_summary) {
+        SwitchPreference(it, Defaults.PREF_KEEP_LAST_TYPED) { on ->
+            if (!on) KeyboardSwitcher.getInstance().latinIME?.lastTyped?.clear()
+        }
     },
     Setting(context, Settings.PREF_PRIORITIZE_PERSONAL_SUGGESTIONS,
         R.string.prioritize_personal_suggestions, R.string.prioritize_personal_suggestions_summary
