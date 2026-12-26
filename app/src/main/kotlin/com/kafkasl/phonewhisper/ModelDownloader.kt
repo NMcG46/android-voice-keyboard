@@ -37,8 +37,8 @@ sealed class DownloadState {
 object ModelDownloader {
     private const val BASE_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
-    private val client = OkHttpClient.Builder()
-        .readTimeout(60, TimeUnit.SECONDS).build()
+    private val client by lazy { Net.client.newBuilder()
+        .readTimeout(60, TimeUnit.SECONDS).build() }
 
     fun modelDir(ctx: Context, model: Model) =
         File(ctx.filesDir, "models/${model.archive}")
@@ -83,6 +83,7 @@ object ModelDownloader {
         val body = response.body ?: throw IOException("Empty response")
         val total = body.contentLength()
         var downloaded = 0L
+        var shown = 0
 
         body.byteStream().use { src ->
             FileOutputStream(dest).use { dst ->
@@ -91,8 +92,12 @@ object ModelDownloader {
                 while (src.read(buf).also { n = it } != -1) {
                     dst.write(buf, 0, n)
                     downloaded += n
-                    if (total > 0)
-                        onState(DownloadState.Downloading(downloaded.toFloat() / total))
+                    // Once for each percent, not for each of thousands of small pieces.
+                    val percent = if (total > 0) (downloaded * 100 / total).toInt() else 0
+                    if (percent != shown) {
+                        shown = percent
+                        onState(DownloadState.Downloading(percent / 100f))
+                    }
                 }
             }
         }

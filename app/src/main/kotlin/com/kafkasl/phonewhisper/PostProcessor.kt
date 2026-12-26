@@ -11,12 +11,12 @@ import java.util.concurrent.TimeUnit
 object PostProcessor {
     data class Result(val text: String?, val error: String?)
 
-    private val client = OkHttpClient.Builder()
+    private val client by lazy { Net.client.newBuilder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .writeTimeout(6, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)
-        .build()
+        .build() }
 
     const val DEFAULT_PROMPT = """You tidy up dictated text. You receive a speech-to-text transcript inside <raw_dictation> tags, sometimes with reference tags (<app>, <screen_context>, <text_before_cursor>, <recent_dictations>, <language>).
 
@@ -96,10 +96,12 @@ Rules:
     /** Opens the connection early, while the person is still talking, so cleanup doesn't have to wait for it. */
     fun warmUp(baseUrl: String) {
         val request = try { Request.Builder().url(baseUrl).head().build() } catch (_: IllegalArgumentException) { return }
-        client.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {}
-            override fun onResponse(call: Call, response: Response) = response.close()
-        })
+        Net.later {
+            client.newCall(request).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {}
+                override fun onResponse(call: Call, response: Response) = response.close()
+            })
+        }
     }
 
     fun process(

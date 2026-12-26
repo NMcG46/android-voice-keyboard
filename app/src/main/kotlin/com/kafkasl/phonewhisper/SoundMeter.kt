@@ -17,6 +17,11 @@ class SoundMeter(val bands: Int = 12) {
         private set
 
     private val floors = DoubleArray(bands) { START_FLOOR_DB }
+    /** The measured notes in each band. A narrow band can sit between two of them, so it takes the nearest one. */
+    private val first = IntArray(bands) { edge(it).toInt() }
+    private val last = IntArray(bands) { maxOf(edge(it).toInt(), edge(it + 1).toInt() - 1) }
+    /** High notes carry far less energy in speech, so they are lifted to be seen. */
+    private val lift = DoubleArray(bands) { 3 * ln(maxOf(1.0, (edge(it) + edge(it + 1)) / 2 * HZ / 400)) / ln(2.0) }
     private val re = DoubleArray(SIZE)
     private val im = DoubleArray(SIZE)
 
@@ -27,8 +32,7 @@ class SoundMeter(val bands: Int = 12) {
         val best = FloatArray(bands)
         var at = 0
         while (at < samples) {
-            val out = window(pcm, at, minOf(SIZE, samples - at))
-            for (i in best.indices) best[i] = maxOf(best[i], out[i])
+            window(pcm, at, minOf(SIZE, samples - at), best)
             at += SIZE
         }
         levels = best
@@ -36,7 +40,7 @@ class SoundMeter(val bands: Int = 12) {
 
     fun clear() { levels = FloatArray(bands) }
 
-    private fun window(pcm: ByteArray, from: Int, count: Int): FloatArray {
+    private fun window(pcm: ByteArray, from: Int, count: Int, best: FloatArray) {
         for (i in 0 until SIZE) {
             re[i] = if (i >= count) 0.0 else {
                 val b = (from + i) * 2
@@ -45,18 +49,13 @@ class SoundMeter(val bands: Int = 12) {
             im[i] = 0.0
         }
         fft(re, im)
-        return FloatArray(bands) { band ->
-            val low = edge(band)
-            val high = edge(band + 1)
+        for (band in 0 until bands) {
             var power = 0.0
-            // A narrow band can sit between two measured notes, so it takes the nearest one.
-            for (k in low.toInt()..maxOf(low.toInt(), high.toInt() - 1)) power += re[k] * re[k] + im[k] * im[k]
-            // High notes carry far less energy in speech, so they are lifted to be seen.
-            val lift = 3 * ln(maxOf(1.0, (low + high) / 2 * HZ / 400)) / ln(2.0)
-            val db = 10 * log10(power / (SIZE * SIZE / 16.0) + 1e-12) + lift
+            for (k in first[band]..last[band]) power += re[k] * re[k] + im[k] * im[k]
+            val db = 10 * log10(power / (SIZE * SIZE / 16.0) + 1e-12) + lift[band]
             val room = floors[band]
             floors[band] = if (db < room) room + (db - room) * 0.3 else minOf(db, room + 0.08)
-            ((db - maxOf(room + 9, QUIETEST_DB)) / RANGE_DB).coerceIn(0.0, 1.0).toFloat()
+            best[band] = maxOf(best[band], ((db - maxOf(room + 9, QUIETEST_DB)) / RANGE_DB).coerceIn(0.0, 1.0).toFloat())
         }
     }
 

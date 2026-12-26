@@ -31,7 +31,7 @@ object SelfCorrectionDetector {
      * three" -> keep only the corrected value. Both sides must be values, so prose
      * isn't touched. Worded/multi-word corrections are left for the LLM.
      */
-    private val valueSwap = Regex(
+    private val valueSwap = rx(
         "\\b($VAL)[\\s,.…]*(?:actually|no,?\\s+make that|make that|or rather|i mean|no)\\s+($VAL)(?=\\W|$)",
         RegexOption.IGNORE_CASE,
     )
@@ -87,7 +87,8 @@ object SelfCorrectionDetector {
             var best = -1
             var bestEnd = -1
             for (marker in restartMarkers) {
-                val regex = Regex("\\b${Regex.escape(marker)}\\b", RegexOption.IGNORE_CASE)
+                if (!result.contains(marker, ignoreCase = true)) continue
+                val regex = rx("\\b${Regex.escape(marker)}\\b", RegexOption.IGNORE_CASE)
                 for (m in regex.findAll(result)) {
                     if (!isClauseStart(result, m.range.first)) continue
                     val after = result.substring(m.range.last + 1)
@@ -115,13 +116,13 @@ object SelfCorrectionDetector {
         val lastBreak = prefix.indexOfLast { it in ",.!?;:" }
         val tail = prefix.substring(lastBreak + 1).trim()
         if (tail.isEmpty()) return true
-        return tail.split(Regex("\\s+")).all { leadIns.contains(it.lowercase()) }
+        return tail.split(rx("\\s+")).all { leadIns.contains(it.lowercase()) }
     }
 
     // ---- inline repairs ----
 
     private fun resolveInline(sentence: String): String {
-        val words = sentence.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val words = sentence.split(rx("\\s+")).filter { it.isNotEmpty() }
         if (words.size < 3) return sentence
 
         // Find the last inline marker occurrence as a word span.
@@ -187,6 +188,6 @@ object SelfCorrectionDetector {
     private fun splitIntoSentences(text: String): List<String> {
         // Split only on a terminator followed by whitespace, so mid-token dots stay
         // intact: "fast.ai", "resume.pdf", "3.14" are NOT sentence boundaries.
-        return text.split(Regex("(?<=[.!?])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+        return text.split(rx("(?<=[.!?])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
     }
 }

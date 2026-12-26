@@ -37,17 +37,17 @@ object ElevenLabsLiveClient {
             m.contains("402")
     }
 
-    private val wsClient = OkHttpClient.Builder()
+    private val wsClient by lazy { Net.client.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
-        .build()
+        .build() }
 
-    private val restClient = OkHttpClient.Builder()
+    private val restClient by lazy { Net.client.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
-        .build()
+        .build() }
 
     private val scheduler = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "elevenlabs-live-timer").apply { isDaemon = true }

@@ -8,7 +8,19 @@ object Heard {
     /** A finished text with less than this share of the live words isn't the whole of it. */
     private const val WHOLE = 0.7
 
-    fun wordsOf(text: String) = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    /** By hand, because this goes through everything said so far each time a few more words arrive. */
+    fun wordsOf(text: String): List<String> {
+        val words = ArrayList<String>(text.length / 5 + 1)
+        var from = -1
+        for (i in text.indices) {
+            if (text[i].isWhitespace()) {
+                if (from >= 0) words += text.substring(from, i)
+                from = -1
+            } else if (from < 0) from = i
+        }
+        if (from >= 0) words += text.substring(from)
+        return words
+    }
     private fun plain(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
 
     /**

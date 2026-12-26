@@ -30,7 +30,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
@@ -557,7 +556,7 @@ class SetupActivity : AppCompatActivity() {
 
 /** Checks a pasted Gemini key without spending anything: it only lists the available models. */
 object GeminiKey {
-    private val client = OkHttpClient()
+    private val client get() = Net.client
 
     fun looksValid(key: String) = key.length in 20..200 && key.none { it.isWhitespace() } && "://" !in key
 

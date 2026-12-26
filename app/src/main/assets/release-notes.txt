@@ -3,6 +3,13 @@
 - Deleting a message can no longer teach it half a word.
 - The keyboard's setup and settings now look like the rest of the app, light and dark.
 - The app starts faster when you use only the bubble.
+- It is called "Hold to Talk Keyboard" in your phone's keyboard list.
+
+1.19
+- Your first word is caught, even if you talk right as you tap.
+- The app is smaller, and your phone downloads only what changed in most updates.
+- It uses less battery and data, both while you talk and at rest.
+- Your phone prepares the app as soon as an update goes in, so it opens faster.
 
 1.18
 - A new home screen: one tile for each part of the app, and a strip that says whether everything works and is up to date.

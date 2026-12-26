@@ -74,8 +74,8 @@ object TextProcessor {
             // when the user has turned sentence case off — otherwise this stage would
             // capitalize for them behind the back of the setting that says not to.
             if (!isCodeContext && config.capitalizationEnabled) {
-                val bw = before.split(Regex("\\s+")).count { it.isNotEmpty() }
-                val aw = text.split(Regex("\\s+")).count { it.isNotEmpty() }
+                val bw = before.split(rx("\\s+")).count { it.isNotEmpty() }
+                val aw = text.split(rx("\\s+")).count { it.isNotEmpty() }
                 if (bw > 0 && aw > 0 && aw.toDouble() / bw <= 0.5 &&
                     text.firstOrNull()?.isLowerCase() == true) {
                     text = text.replaceFirstChar { it.uppercase() }

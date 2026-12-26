@@ -37,16 +37,16 @@ object ListFormatter {
 
     private fun convertNewlineMarks(text: String): String {
         var r = text
-        r = Regex("\\bnew\\s+paragraph\\b", RegexOption.IGNORE_CASE).replace(r, "\n\n")
-        r = Regex("\\bnew\\s+lines?\\b|\\bnewline\\b", RegexOption.IGNORE_CASE).replace(r, "\n")
-        r = r.replace(Regex("[ \\t]*\\n[ \\t]*"), "\n") // tidy spaces around inserted breaks
+        r = rx("\\bnew\\s+paragraph\\b", RegexOption.IGNORE_CASE).replace(r, "\n\n")
+        r = rx("\\bnew\\s+lines?\\b|\\bnewline\\b", RegexOption.IGNORE_CASE).replace(r, "\n")
+        r = r.replace(rx("[ \\t]*\\n[ \\t]*"), "\n") // tidy spaces around inserted breaks
         return r.trim()
     }
 
     /** (markerStart, markerEnd, value) for each enumerator found, in text order. */
     private fun formatNumberedList(text: String): String {
         // Digit markers: "1. " / "2) " — separator + following whitespace (so "2.0" / times don't match).
-        val digit = Regex("(?<=^|\\s)(\\d+)\\s*[.)]\\s+").findAll(text)
+        val digit = rx("(?<=^|\\s)(\\d+)\\s*[.)]\\s+").findAll(text)
             .map { Triple(it.range.first, it.range.last + 1, it.groupValues[1].toInt()) }.toList()
         buildList(text, digit, minRun = 2)?.let { return it }
 
@@ -54,7 +54,7 @@ object ListFormatter {
         // (e.g. Parakeet) renders spoken "one, two, three" as digits with NO '.'/')'. Ambiguous
         // (years, counts, durations), so require a consecutive run from 1 with ≥3 small (1-2 digit)
         // markers, each followed by real content — buildList enforces non-empty items.
-        val bareDigit = Regex("(?<=^|\\s)(\\d{1,2})\\s+(?=\\S)").findAll(text)
+        val bareDigit = rx("(?<=^|\\s)(\\d{1,2})\\s+(?=\\S)").findAll(text)
             .map { Triple(it.range.first, it.range.last + 1, it.groupValues[1].toInt()) }.toList()
         buildList(text, bareDigit, minRun = 3)?.let { return it }
 
@@ -63,7 +63,7 @@ object ListFormatter {
         // run starting at 1 with ≥3 items (and non-empty items — buildList enforces that, so
         // "one, two, three of those" with nothing between markers does NOT become a list).
         for (words in listOf(ordinals, cardinals)) {
-            val marks = Regex("(?<=^|\\s)(${words.keys.joinToString("|")})\\b,?\\s+", RegexOption.IGNORE_CASE)
+            val marks = rx("(?<=^|\\s)(${words.keys.joinToString("|")})\\b,?\\s+", RegexOption.IGNORE_CASE)
                 .findAll(text)
                 .mapNotNull { m -> words[m.groupValues[1].lowercase()]?.let { Triple(m.range.first, m.range.last + 1, it) } }
                 .toList()
