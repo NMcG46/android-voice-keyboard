@@ -2431,9 +2431,9 @@ New dictionary:
         <item>cursor_swipe_step|sensitivity speed fast</item>
         <item>space_long_press|language switch long press</item>
         <item>keyboard_height_scale|size big small tall</item>
-        <item>font_scale|text size letters big small</item>
-        <item>suggestion_font_scale|text size prediction words big small</item>
-        <item>vibrate_on|haptic feedback vibration buzz</item>
+        <item>font_scale|text letters big small</item>
+        <item>suggestion_font_scale|text prediction big small</item>
+        <item>vibrate_on|haptic feedback buzz</item>
         <item>vibration_duration_settings|haptic feedback strength</item>
         <item>sound_on|click audio tone noise</item>
         <item>popup_on|preview bubble magnify</item>
