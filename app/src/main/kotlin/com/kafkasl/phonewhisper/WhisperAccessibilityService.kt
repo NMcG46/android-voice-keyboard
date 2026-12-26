@@ -189,7 +189,6 @@ class WhisperAccessibilityService : AccessibilityService() {
     }
 
     // Local transcription engine (lazy)
-    private var localTranscriber: LocalTranscriber? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val timerTicker = object : Runnable {
@@ -382,12 +381,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun initLocalModel() {
-        localTranscriber = PhoneBackup.load(this)
-        Log.i(TAG, if (localTranscriber != null) "Local model ready" else "No local model loaded")
-    }
-
-    fun reloadModel() { thread { initLocalModel() } }
+    fun reloadModel() { thread { PhoneBackup.load(this) } }
 
     // --- Overlays ---
 
@@ -806,15 +800,16 @@ class WhisperAccessibilityService : AccessibilityService() {
             return
         }
 
-        val limited = !prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false) && PhoneBackup.shouldUseNow(this)
+        val limited = !AppPrefs.isOnPhone(prefs()) && PhoneBackup.shouldUseNow(this)
         if (limited) Diag.log(this, "Google's free limit is used up for now, so the phone is writing")
-        val useLocal = limited || prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)
+        val useLocal = limited || AppPrefs.isOnPhone(prefs())
         onPhone = useLocal
         val useElevenLabs = AppPrefs.isElevenLabs(prefs())
         val sttKey = AppPrefs.activeSttApiKey(prefs())
-        if (!useLocal && sttKey.isBlank()) {
-            refuse(if (useElevenLabs) "Your ElevenLabs key isn't saved yet" else "Your Google key isn't saved yet",
-                SetupActivity.Step.KEY)
+        if (useLocal) PhoneBackup.keepReady(this)
+        if (useLocal && !PhoneBackup.canStart(this)) {
+            Diag.log(this, "refused: no speech model yet")
+            showHint(PhoneBackup.NOT_YET.short, "Tap to get it", action = ::offerSpeech)
             return
         }
 
@@ -910,10 +905,10 @@ class WhisperAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(timerTicker)
         handler.postDelayed(timerTicker, DictationPrefs.maxSeconds(prefs()) * 1000L)
 
-        // Start cloud live WebSocket stream when not in local mode
-        if (!useLocal) {
+        // Live words, from Google or from the phone itself.
+        run {
             var reconnects = 0
-            lateinit var connect: () -> LiveStreamSession
+            lateinit var connect: () -> LiveStreamSession?
             val streamListener = object : StreamListener {
                 override fun onReady() = timings.mark(Timings.Step.READY)
 
@@ -947,7 +942,8 @@ class WhisperAccessibilityService : AccessibilityService() {
                             resetToIdle("nothing heard in a short sound")
                         } else if (finalRaw.isEmpty()) {
                             val wavPath = wavRecorder?.wavFile?.absolutePath
-                            if (wavPath != null && File(wavPath).length() > 1000) {
+                            if (onPhone && wavPath != null) transcribeOnPhone(gen, File(wavPath), preset)
+                            else if (wavPath != null && File(wavPath).length() > 1000) {
                                 transcribeSavedWavFallback(gen, wavPath, preset, "")
                             } else {
                                 resetToIdle("I didn't hear any words. Try again a little louder.")
@@ -976,11 +972,13 @@ class WhisperAccessibilityService : AccessibilityService() {
                             // Keep the live words coming. The gap is filled from the recording at the end.
                             liveSession = null
                             wordsBeforeDrop = lastLiveDraftText
-                            if (!quota && Problem.explain(message).fix != Problem.Fix.KEY && !Problem.isLimit(message) && reconnects++ < MOST_RECONNECTS) {
+                            if (!quota && !onPhone && Problem.explain(message).fix != Problem.Fix.KEY && !Problem.isLimit(message) && reconnects++ < MOST_RECONNECTS) {
                                 handler.postDelayed({
                                     if (gen == sessionGen.get() && state == State.RECORDING && liveSession == null) liveSession = connect()
                                 }, 400L * reconnects)
                             }
+                        } else if (state == State.POLISHING && onPhone) {
+                            wavRecorder?.wavFile?.let { transcribeOnPhone(gen, it, preset) }
                         } else if (state == State.POLISHING && !quota && canFillIn()) {
                             onStage1Complete(gen, lastLiveDraftText, preset, wavRecorder?.wavFile?.absolutePath, sure = false)
                         } else if (state == State.POLISHING) {
@@ -1000,7 +998,9 @@ class WhisperAccessibilityService : AccessibilityService() {
                 }
             }
             connect = {
-                if (useElevenLabs) {
+                if (useLocal) {
+                    PhoneBackup.listen(this, preset.toBcp47(), streamListener)
+                } else if (useElevenLabs) {
                     ElevenLabsLiveClient.startStream(
                         apiKey = sttKey,
                         model = AppPrefs.elevenLabsStreamModel(prefs()),
@@ -1018,10 +1018,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                 }
             }
             liveSession = connect()
-            if (preset.postProcess) PostProcessor.warmUp(AppPrefs.cleanupBaseUrl(prefs()))
-        } else {
-            // Loads while the person talks, so nothing has to stay in memory between dictations.
-            thread(name = "pw-local-warm") { initLocalModel() }
+            if (!useLocal && preset.postProcess) PostProcessor.warmUp(AppPrefs.cleanupBaseUrl(prefs()))
         }
 
         thread(name = "pw-audio-capture") {
@@ -1049,9 +1046,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                     if (quiet) focus.process(buf, n)
                     diskRecorder.write(buf, 0, n)
                     if (quiet) meter.feed(buf, n)
-                    if (!useLocal) {
-                        liveSession?.sendPcm(buf, n)
-                    }
+                    liveSession?.sendPcm(buf, n)
                 } else if (n < 0) {
                     break
                 }
@@ -1106,7 +1101,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         state = State.POLISHING
         updateDockVisuals()
 
-        if (onPhone) {
+        if (onPhone && liveSession == null) {
             transcribeOnPhone(gen, wavFile, activePreset)
             return
         }
@@ -1128,16 +1123,18 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     private fun transcribeOnPhone(gen: Long, wavFile: File, preset: ShortcutPreset) {
         onPhone = true
-        thread(name = "pw-local-start") {
-            if (localTranscriber == null) initLocalModel()
-            val local = localTranscriber
-            handler.post {
-                if (gen != sessionGen.get()) return@post
-                if (local != null) transcribeLocalFromWav(gen, wavFile, local, preset)
-                else enterOfflineRetryState(wavFile.absolutePath, preset, "", "on-phone model missing, limit reached")
-            }
-        }
+        if (!PhoneBackup.isReady(this)) return waitForSpeech(gen, wavFile, preset)
+        transcribeLocalFromWav(gen, wavFile, preset)
     }
+
+    /** The speech model is still on its way. The recording waits for it, and the words come by themselves. */
+    private fun waitForSpeech(gen: Long, wavFile: File, preset: ShortcutPreset) {
+        if (canFillIn()) return onStage1Complete(gen, lastLiveDraftText, preset, wavFile.absolutePath, sure = false)
+        enterOfflineRetryState(wavFile.absolutePath, preset, "", Problem.SPEECH_NOT_READY)
+    }
+
+    private fun offerSpeech() = startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        .putExtra(PhoneBackup.EXTRA_OFFER, true))
 
     /** Google couldn't do it. Lets the phone finish the job if it can, else explains and keeps the recording. */
     private fun googleFailed(gen: Long, wavPath: String, preset: ShortcutPreset, partial: String, error: String) {
@@ -1154,7 +1151,6 @@ class WhisperAccessibilityService : AccessibilityService() {
     private fun transcribeLocalFromWav(
         gen: Long,
         wavFile: File,
-        transcriber: LocalTranscriber,
         preset: ShortcutPreset
     ) {
         thread(name = "pw-local-decode") {
@@ -1172,10 +1168,14 @@ class WhisperAccessibilityService : AccessibilityService() {
                     val hi = allBytes[idx + 1].toInt()
                     samples[i] = ((hi shl 8) or lo).toShort().toFloat() / 32768f
                 }
-                val text = transcriber.transcribe(samples, SAMPLE_RATE)
+                val text = PhoneBackup.transcribe(this, samples)
                 handler.post {
                     if (gen != sessionGen.get()) return@post
-                    if (text.isBlank()) {
+                    if (text == null) {
+                        enterOfflineRetryState(wavFile.absolutePath, preset, "", "on-phone model didn't load")
+                    } else if (text.isBlank() && lastLiveDraftText.isNotBlank()) {
+                        onStage1Complete(gen, lastLiveDraftText, preset, wavFile.absolutePath)
+                    } else if (text.isBlank()) {
                         resetToIdle("I didn't hear any words. Try again a little louder.")
                     } else {
                         onStage1Complete(gen, text.trim(), preset, wavFile.absolutePath)
@@ -1185,7 +1185,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                 Log.e(TAG, "Local transcription failed", e)
                 handler.post {
                     if (gen != sessionGen.get()) return@post
-                    resetToIdle("Local error: ${e.message}")
+                    enterOfflineRetryState(wavFile.absolutePath, preset, "", "on-phone error: ${e.javaClass.simpleName}")
                 }
             }
         }
@@ -1199,6 +1199,7 @@ class WhisperAccessibilityService : AccessibilityService() {
     ) {
         val useElevenLabs = AppPrefs.isElevenLabs(prefs())
         val apiKey = AppPrefs.activeSttApiKey(prefs())
+        if (AppPrefs.isOnPhone(prefs()) && File(wavPath).exists()) return transcribeOnPhone(gen, File(wavPath), preset)
         if (apiKey.isBlank()) {
             val missing = if (useElevenLabs) "ElevenLabs API key missing" else "Gemini API key missing"
             enterOfflineRetryState(wavPath, preset, partialSoFar, missing)
@@ -1282,7 +1283,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
 
         val words = DictationPrefs.words(prefs())
-        val offlineText = Cleanup.offline(rawText, words)
+        val offlineText = Cleanup.offline(rawText, words, punctuate = onPhone)
         val cleanupKey = AppPrefs.effectiveCleanupApiKey(prefs())
         // On-phone mode keeps everything on the phone, cleanup included.
         val style = DictationPrefs.style(prefs())
@@ -1386,7 +1387,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         liveSession = null
         timings.mark(Timings.Step.WORDS)
         saveClipRecord(wavPath, wavRecorder?.durationSeconds() ?: 1, preset, raw, null, RecordingStore.STATUS_FAILED)
-        finishAndInject(Cleanup.offline(raw, DictationPrefs.words(prefs())), badge = preset.badge, polished = false)
+        finishAndInject(Cleanup.offline(raw, DictationPrefs.words(prefs()), punctuate = onPhone), badge = preset.badge, polished = false)
         repair(typer, raw, preset, activeClipId, wavPath)
     }
 
@@ -1397,7 +1398,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         repairs[clipId] = Repair(this, preset, raw, { File(wavPath).takeIf { it.exists() }?.readBytes() }) { whole ->
             repairs.remove(clipId)
             if (failedClip?.id == clipId) { closeHint(); leaveFailedClip() }
-            var best = Cleanup.offline(whole, words)
+            var best = Cleanup.offline(whole, words, punctuate = AppPrefs.isOnPhone(prefs()))
             fun use() {
                 RecordingStore.listClips(this).firstOrNull { it.id == clipId }?.let {
                     RecordingStore.upsertClip(this, it.copy(partialText = whole, finalText = best, status = RecordingStore.STATUS_COMPLETED))
@@ -1406,7 +1407,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             }
             use()
             val key = AppPrefs.effectiveCleanupApiKey(prefs())
-            if (preset.postProcess && key.isNotBlank()) cleanUp(whole, words, DictationPrefs.style(prefs()), key, preset, context = null) { result ->
+            if (preset.postProcess && key.isNotBlank() && !AppPrefs.isOnPhone(prefs())) cleanUp(whole, words, DictationPrefs.style(prefs()), key, preset, context = null) { result ->
                 best = result.text?.takeIf { it.isNotBlank() } ?: return@cleanUp
                 RecentWords.add(app, best)
                 use()
@@ -1471,8 +1472,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         errorReason: String
     ) {
         val wavFile = File(wavPath)
-        val installedModels = LocalTranscriber.availableModels(this)
-        if (localTranscriber == null && installedModels.isEmpty()) {
+        if (!PhoneBackup.isReady(this)) {
             enterOfflineRetryState(
                 wavPath, preset, partialSoFar,
                 "Out of credits — download a local model or switch provider in Settings"
@@ -1483,29 +1483,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         // Persist local mode until the user manually re-enables cloud in Settings
         prefs().edit().putBoolean(AppPrefs.KEY_USE_LOCAL, true).apply()
 
-        val readyLocal = localTranscriber
-        if (readyLocal != null) {
-            transcribeLocalFromWav(gen, wavFile, readyLocal, preset)
-        } else {
-            thread(name = "pw-local-fallback-load") {
-                val chosen = prefs().getString(AppPrefs.KEY_LOCAL_MODEL, "")
-                    ?.takeIf { it.isNotBlank() && it in installedModels }
-                    ?: installedModels.first()
-                prefs().edit().putString(AppPrefs.KEY_LOCAL_MODEL, chosen).apply()
-                val loaded = PhoneBackup.load(this)
-                localTranscriber = loaded
-                handler.post {
-                    if (gen != sessionGen.get()) return@post
-                    if (loaded != null) {
-                        transcribeLocalFromWav(gen, wavFile, loaded, preset)
-                    } else {
-                        enterOfflineRetryState(
-                            wavPath, preset, partialSoFar, errorReason
-                        )
-                    }
-                }
-            }
-        }
+        transcribeLocalFromWav(gen, wavFile, preset)
     }
 
     private fun nobodySpoke() = latestCommittedText.isBlank() && lastLiveDraftText.isBlank() &&
@@ -1556,16 +1534,12 @@ class WhisperAccessibilityService : AccessibilityService() {
         val typer = liveTyper
         if (typer != null && problem.fix != Problem.Fix.KEY) repair(typer, "", preset, clip.id, wavPath)
         val limit = Problem.isLimit(errorReason)
-        val offer = problem.fix == Problem.Fix.BACKUP && limit && !PhoneBackup.isReady(this)
+        val offer = problem.fix == Problem.Fix.BACKUP && (limit || errorReason == Problem.SPEECH_NOT_READY) && !PhoneBackup.downloading && !PhoneBackup.isReady(this)
         // The words would be lost if nothing were said. Left alone, the recording waits under Saved recordings.
         showHint(problem.short, if (problem.fix == Problem.Fix.KEY || offer) "Tap to fix" else "Tap to retry", then = ::leaveFailedClip) {
             when {
                 problem.fix == Problem.Fix.KEY -> { leaveFailedClip(); openSetup(SetupActivity.Step.KEY) }
-                offer -> {
-                    leaveFailedClip()
-                    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        .putExtra(PhoneBackup.EXTRA_OFFER, true))
-                }
+                offer -> { leaveFailedClip(); offerSpeech() }
                 else -> onRetryFailedClip()
             }
         }

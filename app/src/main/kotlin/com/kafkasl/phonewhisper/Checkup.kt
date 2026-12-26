@@ -26,9 +26,8 @@ enum class Checkup(val icon: Look.Icon, val title: String) {
             MICROPHONE -> if (SelfCheck.micAllowed(ctx)) Result(true, "Allowed") else Result(false, "Not allowed yet. Tap to fix.")
             BUBBLE -> if (WhisperAccessibilityService.instance != null) Result(true, "On") else Result(false, "Off. Tap to turn it on.")
             SPEECH -> when {
-                prefs.getBoolean(AppPrefs.KEY_USE_LOCAL, false) ->
-                    if (PhoneBackup.isReady(ctx)) Result(true, "Your phone writes your words itself") else Result(false, "No speech model yet. Tap to get one.")
-                AppPrefs.activeSttApiKey(prefs).isBlank() -> Result(false, "Your key is missing. Tap to add it.")
+                AppPrefs.isOnPhone(prefs) ->
+                    if (PhoneBackup.isReady(ctx)) Result(true, "Your phone writes your words itself") else if (PhoneBackup.downloading) Result(null, PhoneBackup.status) else Result(false, "Your phone needs a download. Tap to get it.")
                 AppPrefs.isElevenLabs(prefs) -> Result(true, "Your ElevenLabs key is saved")
                 else -> Health.keyProblem.let {
                     when {
@@ -55,7 +54,7 @@ enum class Checkup(val icon: Look.Icon, val title: String) {
                 }
             }
             BACKUP -> when {
-                PhoneBackup.isReady(ctx) -> Result(true, "Ready for when you're offline")
+                PhoneBackup.isReady(ctx) -> Result(true, if (AppPrefs.isOnPhone(prefs)) "Works with and without internet" else "Ready for when you're offline")
                 PhoneBackup.downloading -> Result(null, PhoneBackup.status)
                 else -> Result(null, "Not set up. Tap for dictation without internet.")
             }

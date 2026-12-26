@@ -26,6 +26,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class DictationSessionTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
+    init { PhoneBackup.isFree = { false }; org.robolectric.shadows.ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(false) }
     private val prefs = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
     private val server = MockWebServer()
     private val realLive = GeminiLiveClient.wsEndpoint
@@ -247,10 +248,10 @@ class DictationSessionTest {
         assertTrue(released)
     }
 
-    @Test fun `a missing key is refused up front`() {
+    @Test fun `with neither a key nor a speech download it says so before anyone talks`() {
         prefs.edit().remove(AppPrefs.KEY_GEMINI_API_KEY).commit()
         assertFalse(session().start())
-        assertEquals(listOf("error Your speech key isn't saved yet false"), log.toList())
+        assertEquals(listOf("error The speech download isn't done yet. false"), log.toList())
     }
 
     /**

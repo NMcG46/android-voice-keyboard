@@ -1,6 +1,7 @@
 package com.kafkasl.phonewhisper
 
 import android.content.SharedPreferences
+import com.voicerewriter.textproc.EndMark
 import com.voicerewriter.textproc.TextProcessor
 import com.voicerewriter.textproc.VocabCorrector
 import com.voicerewriter.textproc.VocabEntry
@@ -94,10 +95,11 @@ object Cleanup {
             !cues.containsMatchIn(text) && !repeated.containsMatchIn(text)
     }
 
-    /** Rule-based cleanup that never leaves the phone. */
-    fun offline(raw: String, words: List<VocabEntry>): String {
+    /** Rule-based cleanup that never leaves the phone. [punctuate] is for the speech model on the phone, which often leaves the last mark out. */
+    fun offline(raw: String, words: List<VocabEntry>, punctuate: Boolean = false): String {
         val cleaned = TextProcessor.process(VocabCorrector.correct(raw, words))
-        return VocabCorrector.correct(cleaned, words).ifBlank { raw }
+        val fixed = VocabCorrector.correct(cleaned, words).ifBlank { raw }
+        return if (punctuate) EndMark.add(fixed) else fixed
     }
 
     fun prompt(base: String, words: List<VocabEntry>, style: String): String = buildString {

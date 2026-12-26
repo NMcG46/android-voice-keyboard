@@ -91,6 +91,13 @@ object TextProcessor {
             stages.add(StageResult("filler removal", before, text))
         }
 
+        // Fillers often sit between the two halves of a stutter, so this comes after them.
+        if (!isCodeContext) {
+            val before = text
+            text = Stutter.remove(text)
+            stages.add(StageResult("said twice", before, text))
+        }
+
         // 3. Spoken forms (unambiguous-only in code/terminal).
         run {
             val before = text

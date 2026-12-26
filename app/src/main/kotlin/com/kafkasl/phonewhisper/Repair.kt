@@ -24,12 +24,14 @@ class Repair(
     private var call: Call? = null
     private var tries = 0
     private var over = false
+    private var stopWaiting: () -> Unit = {}
 
     fun start() = main.post(::attempt)
 
     fun stop() {
         over = true
         call?.cancel()
+        stopWaiting()
         main.removeCallbacksAndMessages(null)
     }
 
@@ -41,6 +43,8 @@ class Repair(
                 when {
                     over -> {}
                     bytes == null || bytes.size <= 44 -> stop()
+                    // Without a key, the recording waits for the speech model if that is still on its way.
+                    AppPrefs.isOnPhone(prefs) -> if (PhoneBackup.isReady(app)) onPhone(bytes) else stopWaiting = PhoneBackup.whenReady(app, ::attempt)
                     else -> send(bytes)
                 }
             }
@@ -72,7 +76,7 @@ class Repair(
     private fun onPhone(bytes: ByteArray) {
         thread(name = "dictation-repair") {
             val text = try {
-                PhoneBackup.load(app)?.transcribe(FloatArray((bytes.size - 44) / 2) { i ->
+                PhoneBackup.transcribe(app, FloatArray((bytes.size - 44) / 2) { i ->
                     val at = 44 + i * 2
                     ((bytes[at + 1].toInt() shl 8) or (bytes[at].toInt() and 0xFF)).toShort() / 32768f
                 })

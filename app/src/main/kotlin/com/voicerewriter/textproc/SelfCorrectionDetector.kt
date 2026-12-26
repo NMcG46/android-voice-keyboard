@@ -36,6 +36,17 @@ object SelfCorrectionDetector {
         RegexOption.IGNORE_CASE,
     )
 
+    private const val DAY = "(?:(?:next |this |on )?(?:mon|tues|wednes|thurs|fri|satur|sun)day(?: (?:morning|afternoon|evening|night))?|today|tonight|tomorrow(?: (?:morning|afternoon|evening|night))?)"
+    private const val MONTH = "(?:january|february|april|june|july|august|september|october|november|december)"
+    private const val PART = "(?:the )?(?:morning|afternoon|evening)"
+    private const val CHANGED = "(?:oh |uh,? |um,? )*(?:no,? wait|wait,? no|no,? actually|actually,? no|no,? sorry|sorry,? no|or actually|well,? actually|no,? i mean|no,? make (?:that|it)|" +
+        "make (?:that|it)|or rather|i mean|i meant|actually|sorry|scratch that|no)"
+
+    /** A day, month or part of the day that was changed for another: "Tuesday, no wait, Thursday". Both sides have to be of a kind. */
+    private val kindSwaps = listOf(DAY, MONTH, PART, "$VAL(?: ?o'clock)?").map {
+        rx("\\b($it)[\\s,.…]+$CHANGED[\\s,.…]+(?:(?:on|at|in|to|it's) )?($it)(?=\\W|$)", RegexOption.IGNORE_CASE)
+    }
+
     /**
      * Inline repair markers: the text after them replaces a just-spoken fragment.
      * `gated` markers (bare common words) only fire after a comma/clause break to
@@ -66,9 +77,20 @@ object SelfCorrectionDetector {
     fun detectAndResolve(text: String): String {
         if (text.isEmpty()) return text
         var t = valueSwap.replace(text) { it.groupValues[2] }  // "2 actually 3" -> "3"
+        for (swap in kindSwaps) while (true) {
+            val next = swap.replace(t) { keepCase(it.groupValues[1], it.groupValues[2]) }
+            if (next == t) break
+            t = next
+        }
         t = resolveStandaloneRestarts(t)
         t = splitIntoSentences(t).joinToString(" ") { resolveInline(it) }
         return t.trim()
+    }
+
+    /** "On Tuesday no Thursday" keeps the "on" that only the first one had. */
+    private fun keepCase(was: String, now: String): String {
+        val lead = listOf("next ", "this ", "on ", "the ").firstOrNull { was.startsWith(it, true) } ?: return now
+        return if (listOf("next ", "this ", "on ", "the ", "to").any { now.startsWith(it, true) }) now else was.take(lead.length) + now
     }
 
     // ---- standalone restarts ----
