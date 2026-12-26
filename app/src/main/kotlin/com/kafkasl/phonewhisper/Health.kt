@@ -23,15 +23,15 @@ object Health {
 
     fun now(ctx: Context): Now {
         val prefs = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
-        val onPhone = prefs.getBoolean(AppPrefs.KEY_USE_LOCAL, false)
+        val onPhone = AppPrefs.isOnPhone(prefs)
         val version = "version ${BuildConfig.VERSION_NAME}"
         val update = Updater.state
         val said = answer
         return when {
             !SelfCheck.micAllowed(ctx) -> Now(false, "The microphone is off", "Tap to fix", Fix.MICROPHONE)
             WhisperAccessibilityService.instance == null -> Now(false, "The bubble is off", "Tap to fix", Fix.BUBBLE)
-            onPhone && !PhoneBackup.isReady(ctx) -> Now(false, "No speech model yet", "Tap to download one", Fix.MODEL)
-            !onPhone && AppPrefs.activeSttApiKey(prefs).isBlank() -> Now(false, "Your speech key is missing", "Tap to add it", Fix.KEY)
+            onPhone && !PhoneBackup.isReady(ctx) -> if (PhoneBackup.downloading) Now(null, "Getting ready to listen", PhoneBackup.status)
+                else Now(false, "One download left", "Tap to get speech for your phone, ${PhoneBackup.MODEL.sizeMb} MB", Fix.MODEL)
             !onPhone && !said.isNullOrEmpty() -> when {
                 !said.startsWith(OFFLINE) -> Now(false, "Google has a problem with your key", said, if ("key" in said) Fix.KEY else Fix.CHECK)
                 PhoneBackup.isReady(ctx) -> Now(true, "Working without internet", "Your phone writes your words itself")

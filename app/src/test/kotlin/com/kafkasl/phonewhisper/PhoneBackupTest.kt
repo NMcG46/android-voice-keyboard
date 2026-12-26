@@ -16,11 +16,18 @@ import java.io.File
 @Config(sdk = [34])
 class PhoneBackupTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
+    init { PhoneBackup.isFree = { false } }
     private val dir = File(ctx.filesDir, "models/${PhoneBackup.MODEL.archive}")
 
     @After fun tearDown() { File(ctx.filesDir, "models").deleteRecursively() }
 
     @Test fun `the backup's real file names are recognised`() {
+        dir.mkdirs()
+        for (name in listOf("model.int8.onnx", "tokens.txt")) File(dir, name).writeText("x")
+        assertTrue(LocalTranscriber.detectModelConfig(dir)!!.modelConfig.nemo.model.endsWith("model.int8.onnx"))
+    }
+
+    @Test fun `the backup from before still works`() {
         dir.mkdirs()
         for (name in listOf("encoder_model.ort", "decoder_model_merged.ort", "tokens.txt")) File(dir, name).writeText("x")
         val moonshine = LocalTranscriber.detectModelConfig(dir)!!.modelConfig.moonshine

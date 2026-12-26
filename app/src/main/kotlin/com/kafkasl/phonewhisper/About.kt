@@ -26,6 +26,7 @@ object About {
         Credit("Phone Whisper", "By kafkasl. The bubble and dictation started from it. Apache 2.0.", "https://github.com/kafkasl/phone-whisper"),
         Credit("OpenWispr", "Rules for cleaning up words on the phone. MIT.", "https://github.com/RohitAg13/openWispr"),
         Credit("sherpa-onnx", "Speech to text on the phone. Apache 2.0.", "https://github.com/k2-fsa/sherpa-onnx"),
+        Credit("Parakeet 110M", "Reads your voice on the phone. By NVIDIA. CC BY 4.0.", "https://huggingface.co/nvidia/parakeet-tdt_ctc-110m"),
         Credit("Manrope", "The typeface. Open Font License.", "https://github.com/sharanda/manrope"),
     )
 

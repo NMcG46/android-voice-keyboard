@@ -118,7 +118,8 @@ object RestrictedSettings {
 /** Walks a new user through setup, one task per screen. Each task has a button that opens the right place. */
 class SetupActivity : AppCompatActivity() {
 
-    enum class Step { WELCOME, MICROPHONE, BUBBLE, KEY, UPDATES, KEYBOARD, TRY }
+    /** [KEY] comes after the end because setup never asks for it. It is a page of its own, opened from the settings. */
+    enum class Step { WELCOME, MICROPHONE, BUBBLE, UPDATES, KEYBOARD, TRY, KEY }
 
     companion object {
         const val KEY_DONE = "setup_done"
@@ -143,7 +144,7 @@ class SetupActivity : AppCompatActivity() {
     private var waitingForReturn = false
     private var triedSwitch = false
     private val phone get() = Phone.current
-    private val only get() = intent.getBooleanExtra(EXTRA_ONLY, false)
+    private val only get() = intent.getBooleanExtra(EXTRA_ONLY, false) || step == Step.KEY
     private var shownKeyboard: Checkup.Keyboard? = null
     private val keyboardWatch = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -165,6 +166,8 @@ class SetupActivity : AppCompatActivity() {
         triedAllow = savedInstanceState?.getBoolean(STATE_TRIED_ALLOW) ?: false
         onBackPressedDispatcher.addCallback(this, goBack)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        // Runs behind the other steps, so nobody waits for it.
+        PhoneBackup.keepReady(this)
         render()
     }
 
@@ -180,6 +183,9 @@ class SetupActivity : AppCompatActivity() {
         // Setup can take a while, so an update that fixes something here should be reachable from here.
         Updater.onChange = { runOnUiThread { banner?.refresh() } }
         Updater.onScreenShown(this)
+        PhoneBackup.onChange = { runOnUiThread { showDownload() } }
+        PhoneBackup.keepReady(this)
+        showDownload()
         contentResolver.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, keyboardWatch)
         Return.stop()
         if (waitingForReturn) {
@@ -204,6 +210,7 @@ class SetupActivity : AppCompatActivity() {
     override fun onPause() {
         contentResolver.unregisterContentObserver(keyboardWatch)
         Updater.onChange = null
+        PhoneBackup.onChange = null
         Updater.visibleScreen = null
         super.onPause()
     }
@@ -311,14 +318,14 @@ class SetupActivity : AppCompatActivity() {
         }
         if (step != Step.WELCOME && !only) {
             page.addView(LinearProgressIndicator(this).apply {
-                max = Step.entries.size - 1
+                max = Step.TRY.ordinal
                 progress = step.ordinal
                 trackCornerRadius = dp(4)
                 trackThickness = dp(6)
                 trackColor = Look.LINE
                 setIndicatorColor(*Look.FILL.take(1).toIntArray())
             })
-            page.addView(body("Step ${step.ordinal} of ${Step.entries.size - 1}", muted = true, top = 12))
+            page.addView(body("Step ${step.ordinal} of ${Step.TRY.ordinal}", muted = true, top = 12))
         }
         when (step) {
             Step.WELCOME -> welcome(page, footer)
@@ -330,6 +337,9 @@ class SetupActivity : AppCompatActivity() {
             Step.TRY -> tryIt(page, footer)
         }
         cardSteps(page)
+        downloadLine = null
+        if (!only && step != Step.WELCOME && step != Step.TRY) downloadLine = body("", muted = true, top = 20).also(page::addView)
+        showDownload()
         if (step != shownStep && ValueAnimator.areAnimatorsEnabled()) {
             // Each step slides in from the way the person is going.
             page.translationX = dp(if (shownStep == null || step > shownStep!!) 28 else -28).toFloat()
@@ -355,6 +365,13 @@ class SetupActivity : AppCompatActivity() {
         })
         page.addView(title("Talk instead of typing"))
         page.addView(body("A mic bubble appears next to your keyboard in any app, and hides when the keyboard closes."))
+        if (AppPrefs.isOnPhone(prefs()) && !PhoneBackup.isReady(this)) {
+            if (PhoneBackup.downloading) page.addView(body("Your phone is getting its speech model, a free download of ${PhoneBackup.MODEL.sizeMb} MB. It carries on while you set up.", muted = true, top = 16))
+            else {
+                page.addView(note("Your phone needs one free download of ${PhoneBackup.MODEL.sizeMb} MB to turn your voice into text. It starts by itself on Wi-Fi."))
+                page.addView(secondary("Download now on mobile data") { PhoneBackup.download(this); render() })
+            }
+        }
         page.addView(numbered(1, "Hold the bubble and talk."))
         page.addView(numbered(2, "Let go."))
         page.addView(numbered(3, "Your message appears in the text box, cleaned up. You press Send."))
@@ -447,6 +464,24 @@ class SetupActivity : AppCompatActivity() {
         footer.addView(quiet(if (only) "Not now" else "Keep my own keyboard") { next() })
     }
 
+    private var downloadLine: TextView? = null
+    private var wasReady: Boolean? = null
+
+    /** Says how far the speech download is, and moves the last step along when it's done. */
+    private fun showDownload() {
+        val ready = PhoneBackup.isReady(this)
+        downloadLine?.let {
+            it.text = if (ready) "" else if (PhoneBackup.status.isEmpty()) "" else "Speech for your phone. ${PhoneBackup.status}"
+            it.visibility = if (it.text.isEmpty()) View.GONE else View.VISIBLE
+        }
+        speechNote?.text = speechStatus()
+        if (wasReady == false && ready && (step == Step.TRY || step == Step.WELCOME)) render()
+        wasReady = ready
+    }
+
+    private var speechNote: TextView? = null
+    private fun speechStatus() = PhoneBackup.status.ifEmpty { "It's a one-time, free download of ${PhoneBackup.MODEL.sizeMb} MB, so your phone can turn your voice into text by itself." }
+
     private fun openSwitch() {
         triedSwitch = true
         triedAllow = false
@@ -454,10 +489,11 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun key(page: LinearLayout, footer: LinearLayout) {
-        page.addView(title("Get your free Google key"))
-        page.addView(body("Google Gemini turns your speech into text. The key connects the app to your own Google account."))
+        page.addView(title(if (AppPrefs.geminiApiKey(prefs()).isBlank()) "Add your free Google key" else "Your Google key"))
+        page.addView(body("Recommended, not required. With a key, Google Gemini writes your words. It gets more of them right, tidies messy sentences better, and knows other languages."))
         val saved = AppPrefs.geminiApiKey(prefs())
         if (saved.isNotBlank() && keyMessage.isEmpty()) {
+            page.addView(body(if (prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)) "Your key is saved, but speech is set to stay on this phone." else "Google writes your words now. Offline, your phone takes over.", top = 12))
             done(page, footer)
             page.addView(secondary("Use a different key") {
                 prefs().edit().remove(AppPrefs.KEY_GEMINI_API_KEY).apply()
@@ -465,9 +501,12 @@ class SetupActivity : AppCompatActivity() {
             })
             return
         }
-        page.addView(numbered(1, "Tap \"Get my free key\" and sign in with Google."))
-        page.addView(numbered(2, "Tap \"Create API key\", then copy the key."))
-        page.addView(numbered(3, "Come back here. The key goes in by itself."))
+        page.addView(body("It takes about 2 minutes and you don't need a credit card.", muted = true, top = 12))
+        page.addView(numbered(1, "Tap \"Get my free key\" below and sign in with your Google account."))
+        page.addView(numbered(2, "First time there? Accept Google's terms. Google then often makes a key for you."))
+        page.addView(numbered(3, "See a key in the list? Tap it. If not, tap \"Create API key\"."))
+        page.addView(numbered(4, "Tap the copy button next to the key. It starts with AQ. or AIza."))
+        page.addView(numbered(5, "Come back to this app. The key goes in and gets checked by itself."))
         if (keyMessage.isNotEmpty()) page.addView(note(keyMessage))
         page.addView(body("Don't turn on billing if you want it to stay free. On the free plan, Google may use what you say to improve its products, so avoid private customer details.", muted = true, top = 16))
         val beenThere = keyMessage.isNotEmpty() || GeminiKey.visited
@@ -483,7 +522,7 @@ class SetupActivity : AppCompatActivity() {
                 footer.addView(quiet("I already copied one") { pasteKey() })
             }
         }
-        footer.addView(quiet("Skip for now") { keyMessage = ""; next() })
+        footer.addView(quiet("Not now") { keyMessage = ""; next() })
     }
 
     private fun updates(page: LinearLayout, footer: LinearLayout) {
@@ -499,15 +538,20 @@ class SetupActivity : AppCompatActivity() {
 
     private fun tryIt(page: LinearLayout, footer: LinearLayout) {
         page.addView(title("Try it"))
-        val missing = listOf(Step.MICROPHONE, Step.BUBBLE, Step.KEY).firstOrNull { !isComplete(it) }
+        speechNote = null
+        val missing = listOf(Step.MICROPHONE, Step.BUBBLE).firstOrNull { !isComplete(it) }
         if (missing != null) {
             val what = when (missing) {
                 Step.MICROPHONE -> "the microphone is off"
-                Step.BUBBLE -> "the bubble is off"
-                else -> "your Google key is missing"
+                else -> "the bubble is off"
             }
             page.addView(note("It won't work yet because $what."))
             page.addView(secondary("Fix this") { go(missing) })
+        } else if (AppPrefs.isOnPhone(prefs()) && !PhoneBackup.isReady(this)) {
+            page.addView(body(if (PhoneBackup.downloading) "Almost there. Your phone is getting its speech model, and this page moves on by itself."
+                else "One thing left: your phone needs its speech model."))
+            page.addView(note(speechStatus()).also { speechNote = it as TextView })
+            if (!PhoneBackup.downloading) page.addView(secondary("Download, ${PhoneBackup.MODEL.sizeMb} MB") { PhoneBackup.download(this); render() })
         } else {
             page.addView(numbered(1, "Tap the box below so your keyboard opens."))
             val ours = Checkup.keyboard(this) == Checkup.Keyboard.IN_USE
@@ -563,8 +607,9 @@ class SetupActivity : AppCompatActivity() {
                     prefs().edit()
                         .putString(AppPrefs.KEY_GEMINI_API_KEY, key)
                         .putString(AppPrefs.KEY_STT_PROVIDER, AppPrefs.PROVIDER_GEMINI)
+                        .putBoolean(AppPrefs.KEY_USE_LOCAL, false)
                         .apply()
-                    if (step == Step.KEY) next()
+                    if (step == Step.KEY) render()
                 } else {
                     keyMessage = problem
                     if (step == Step.KEY) render()

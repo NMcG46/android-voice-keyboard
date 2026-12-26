@@ -9,6 +9,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34])
 class ModelDownloaderTest {
 
     @Test fun `extracts tar bz2 with nested files`() {
@@ -45,6 +47,46 @@ class ModelDownloaderTest {
         assertTrue(MODEL_CATALOG.any { it.recommended })
         assertTrue(MODEL_CATALOG.all { it.archive.startsWith("sherpa-onnx-") })
         assertTrue(MODEL_CATALOG.all { it.sizeMb > 0 })
+    }
+
+    @Test fun `a download that was cut off goes on where it stopped`() {
+        val ctx: android.content.Context = androidx.test.core.app.ApplicationProvider.getApplicationContext()
+        val model = PhoneBackup.MODEL
+        val packed = File(ctx.cacheDir, "source").also { writeTarBz2(it, mapOf("${model.archive}/tokens.txt" to "a b c", "${model.archive}/model.int8.onnx" to "x".repeat(500))) }.readBytes()
+        val half = packed.size / 2
+        val asked = mutableListOf<String?>()
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                val range = request.getHeader("Range").also(asked::add)
+                val from = range?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+                if (from >= packed.size) return okhttp3.mockwebserver.MockResponse().setResponseCode(416)
+                val body = okio.Buffer().write(packed, from, packed.size - from)
+                return okhttp3.mockwebserver.MockResponse().setBody(body).setResponseCode(if (from > 0) 206 else 200)
+            }
+        }
+        val real = ModelDownloader.baseUrl
+        ModelDownloader.baseUrl = server.url("/m").toString()
+        try {
+            fun get(): DownloadState {
+                val end = java.util.concurrent.LinkedBlockingQueue<DownloadState>()
+                ModelDownloader.download(ctx, model) { if (it is DownloadState.Done || it is DownloadState.Error) end.put(it) }
+                return end.poll(20, java.util.concurrent.TimeUnit.SECONDS)!!
+            }
+            File(ctx.cacheDir, "${model.archive}.tar.bz2").writeBytes(packed.copyOf(half))
+            assertEquals(DownloadState.Done, get())
+            assertEquals(listOf<String?>("bytes=$half-"), asked)
+            assertEquals("a b c", File(ModelDownloader.modelDir(ctx, model), "tokens.txt").readText())
+            // A broken file isn't kept, or every later try would fail on it too.
+            ModelDownloader.delete(ctx, model)
+            File(ctx.cacheDir, "${model.archive}.tar.bz2").writeBytes(ByteArray(packed.size + 9))
+            get()
+            assertFalse(File(ctx.cacheDir, "${model.archive}.tar.bz2").exists())
+        } finally {
+            ModelDownloader.baseUrl = real
+            ModelDownloader.delete(ctx, model)
+            server.shutdown()
+        }
     }
 
     // -- helpers --

@@ -58,6 +58,11 @@ class LocalTranscriber private constructor(private val config: OfflineRecognizer
         private const val TAG = "LocalTranscriber"
         private const val IDLE_MS = 3 * 60 * 1000L
         private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "speech-model-idle").apply { isDaemon = true } }
+        /**
+         * The most sound to read at once. Memory grows quickly with length: a whole minute takes 1.5 GB, and pieces of
+         * this length 0.65 GB with nearly the same words.
+         */
+        const val PIECE_SECONDS = 12.0
         /** Moonshine returns nothing at all for anything longer than about nine seconds. */
         private const val MOONSHINE_SECONDS = 8.5
 
@@ -78,15 +83,26 @@ class LocalTranscriber private constructor(private val config: OfflineRecognizer
             val most = (maxSeconds * rate).toInt()
             return buildList {
                 while (end - at > most) {
-                    val from = (at + most / 2) / step
-                    val to = (at + most) / step - 5
-                    val quietest = (from until to).minByOrNull { i -> (i until i + 5).sumOf { loud[it].toDouble() } } ?: to
-                    val cut = (quietest + 2) * step
+                    val cut = quietest(samples, at + most / 2, at + most, rate)
                     add(at until cut)
                     at = cut
                 }
                 if (end > at) add(at until end)
             }
+        }
+
+        /** The middle of the quietest tenth of a second between [from] and [to]. */
+        internal fun quietest(samples: FloatArray, from: Int, to: Int, rate: Int): Int {
+            val step = rate / 50
+            val steps = from / step until to / step - 5
+            val loud = DoubleArray(steps.last + 6 - steps.first) { n ->
+                val i = (n + steps.first) * step
+                var sum = 0.0
+                for (k in i until minOf(i + step, samples.size)) sum += samples[k] * samples[k]
+                sum
+            }
+            val best = steps.minByOrNull { i -> (0 until 5).sumOf { loud[i - steps.first + it] } } ?: steps.last
+            return (best + 2) * step
         }
 
         /** Each piece comes back as its own sentence, so a full stop before a small letter was only the cut. */
@@ -123,7 +139,11 @@ class LocalTranscriber private constructor(private val config: OfflineRecognizer
             }
 
             return try {
-                LocalTranscriber(config, MOONSHINE_SECONDS.takeIf { config.modelConfig.moonshine.encoder.isNotEmpty() }).also {
+                LocalTranscriber(config, when {
+                    config.modelConfig.moonshine.encoder.isNotEmpty() -> MOONSHINE_SECONDS
+                    config.modelConfig.nemo.model.isNotEmpty() -> PIECE_SECONDS
+                    else -> null
+                }).also {
                     it.prepare()
                     Log.i(TAG, "Loaded model: $modelName on ${Cores.fast} cores")
                 }
