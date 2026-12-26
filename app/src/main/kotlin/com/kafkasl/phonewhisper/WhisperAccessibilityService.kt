@@ -1111,6 +1111,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         voiceFocus = null
         partialCount = 0
         liveWords = ""
+        endFixWatch()
         liveTyper = if (DictationPrefs.liveTyping(prefs())) {
             findFocusedEditableNode()?.takeIf { it.isEditable && !it.isPassword }?.let { box ->
                 val app = box.packageName
@@ -1923,6 +1924,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             LiveTyper.Result.DONE -> {
                 Diag.log(this, "live words replaced with ${text.length} characters")
                 lastInserted = text.trim()
+                watchForFixes(text)
                 feedback?.let { showFeedback(it, allowUndoRaw = allowUndoRaw, allowFlag = allowFlag) }
                 scheduleDockRefresh()
                 return
@@ -1952,6 +1954,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             if (node == null) "no text box, copied" else if (injected) "accepted" else "refused, copied")
         if (injected) {
             confirmPaste(node!!, insert)
+            watchForFixes(insert)
             feedback?.let { showFeedback(it, allowUndoRaw = allowUndoRaw, allowFlag = allowFlag) }
         } else {
             val where = if (node == null) "Copied. Paste it wherever you like." else "Copied. Long-press the text box to paste."
@@ -1959,6 +1962,47 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
         scheduleDockRefresh()
         Log.i(TAG, if (injected) "Text injected" else "Clipboard fallback only")
+    }
+
+    private var fixWatcher: FixWatcher? = null
+    private var startingFixWatch: Runnable? = null
+    private val checkFixes = object : Runnable {
+        override fun run() {
+            if (fixWatcher?.check() == true) handler.postDelayed(this, 1000L) else fixWatcher = null
+        }
+    }
+
+    /** Looks at the box for a while after dictation, to learn a name the person spells differently. */
+    private fun watchForFixes(said: String) {
+        endFixWatch()
+        if (!Learner.isOn(prefs()) || said.isBlank()) return
+        // The box needs a moment to show the finished words.
+        val start = startFixWatch(said).also { startingFixWatch = it }
+        handler.postDelayed(start, 900L)
+    }
+
+    private fun startFixWatch(said: String) = Runnable {
+        if (state != State.IDLE || fixWatcher != null) return@Runnable
+        val node = findFocusedEditableNode()?.takeIf { it.isEditable && !it.isPassword } ?: return@Runnable
+        fixWatcher = FixWatcher({
+            if (!node.refresh() || node.isShowingHintText) null else node.text?.toString()
+        }, said) { fixes ->
+            val used = fixes.filter { Learner.learn(prefs(), it) }.map { it.meant }
+            Diag.log(this, "learned ${used.size} of ${fixes.size} fixes")
+            if (used.isNotEmpty() && state == State.IDLE) {
+                showFeedback("Learned ${used.joinToString(", ")}", actionLabel = "Undo", durationMs = 4000L) {
+                    used.forEach { Learner.forget(prefs(), it) }
+                }
+            }
+        }
+        handler.postDelayed(checkFixes, 1000L)
+    }
+
+    private fun endFixWatch() {
+        startingFixWatch?.let(handler::removeCallbacks)
+        handler.removeCallbacks(checkFixes)
+        fixWatcher?.finish()
+        fixWatcher = null
     }
 
     /** Some apps accept a paste and then ignore it. If the box hasn't changed shortly after, set the text directly. */

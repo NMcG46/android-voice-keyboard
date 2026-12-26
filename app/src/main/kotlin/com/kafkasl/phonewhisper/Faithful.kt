@@ -59,7 +59,7 @@ object Faithful {
     /** Looser, for a word that is on the person's list or already part of the conversation. */
     private fun close(a: String, b: String) = a.first() == b.first() || distance(a, b) <= maxOf(a.length, b.length) / 2
 
-    private fun distance(a: String, b: String): Int {
+    internal fun distance(a: String, b: String): Int {
         val row = IntArray(b.length + 1) { it }
         for (i in 1..a.length) {
             var corner = row[0]
