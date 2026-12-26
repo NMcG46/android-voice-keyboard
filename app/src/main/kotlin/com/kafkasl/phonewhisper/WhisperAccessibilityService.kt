@@ -249,6 +249,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         if (ime != null && imeTop > 0 && !placedByHand) findSpot(ime, bounds)
         placeDock()
         if (dock.visibility != View.VISIBLE) {
+            StartTone.ready(this)
             dock.visibility = View.VISIBLE
             dockView?.getChildAt(0)?.let(::popIn)
             Updater.checkIfDue(this)
@@ -528,6 +529,8 @@ class WhisperAccessibilityService : AccessibilityService() {
                     gestureMode = 1
                     startedByPress = false
                     trigger = DictationPrefs.trigger(prefs())
+                    // Before anything else: getting ready to record takes long enough to hear.
+                    if (state == State.IDLE) StartTone.touched(this)
                     if (state == State.IDLE && trigger != DictationPrefs.Trigger.TAP) {
                         // Listen from the first touch so the opening word is never clipped.
                         startRecording(ShortcutStore.defaultPreset(prefs()))

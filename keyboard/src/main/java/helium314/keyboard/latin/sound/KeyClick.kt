@@ -8,9 +8,9 @@ import android.os.SystemClock
 import androidx.annotation.StringRes
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.Log
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 
 /**
  * The keyboard's own key sounds (keyclick.cpp). They are ready before the first key and play with the touch, where
@@ -36,11 +36,14 @@ object KeyClick {
     const val DELETE = 2
     const val ENTER = 3
 
-    private const val VARIANTS = 4
     private const val REST_AFTER_MS = 20_000L
+    /** A click later than this belongs to no key any more. */
+    private const val TOO_LATE_MS = 200L
+    /** While sound moves between speaker, headphones and microphone, Android may refuse to open for a moment. */
+    private val TRY_AGAIN_MS = longArrayOf(60, 150, 400, 1000)
     private const val TAG = "KeyClick"
 
-    private enum class State { CLOSED, RESTING, RUNNING, BROKEN }
+    private enum class State { CLOSED, RESTING, RUNNING }
 
     // opening and starting takes a moment, so it never happens on the thread that handles touches
     private val worker = ScheduledThreadPoolExecutor(1) { Thread(it, "KeyClick").apply { priority = Thread.MAX_PRIORITY } }.apply {
@@ -60,65 +63,92 @@ object KeyClick {
     @Volatile private var state = State.CLOSED
     @Volatile private var lastPress = 0L
     @Volatile private var quiet = false
-    private var openedStyle: Style? = null // only used by the worker
-    private var lastVariant = 0
+    @Volatile private var broken = false
+    /** What should be playing, null while the keyboard is closed. Only used by the worker, as is [openedStyle]. */
+    private var wanted: Style? = null
+    private var openedStyle: Style? = null
 
-    /** Gets the sound going, called when the keyboard opens and when the style changes. */
+    /** Gets the sound going, called when the keyboard opens and when a setting changes. Does nothing if it already goes. */
     fun prepare(context: Context, style: Style, inHeadphones: Boolean) {
         val appContext = context.applicationContext
         lastPress = SystemClock.uptimeMillis()
         worker.execute {
             quiet = !inHeadphones && headphonesConnected(appContext)
-            if (quiet) shut() else run(style)
+            wanted = if (quiet) null else style
+            if (quiet) shut() else run()
         }
     }
 
     /**
-     * Plays the sound of a key, [x] is where it is from left (0) to right (1).
-     * @return false if this phone can't play our sounds, so another one is needed
+     * Plays the sound of a key, [x] is where it is from left (0) to right (1). A key always sounds the same.
+     * @return false only if this phone can't play our sounds at all. When Android refuses for a moment that is no reason
+     * to use its own click instead: it sounds different, and skips keys in fast typing.
      */
     fun press(context: Context, style: Style, kind: Int, volume: Float, x: Float, inHeadphones: Boolean): Boolean {
-        if (state == State.BROKEN) return false
+        if (broken) return false
         if (quiet) return true
-        lastPress = SystemClock.uptimeMillis()
-        lastVariant = (lastVariant + 1 + Random.nextInt(VARIANTS - 1)) % VARIANTS // never the same one twice
-        val variant = lastVariant
+        val now = SystemClock.uptimeMillis()
+        lastPress = now
         val pan = (x.coerceIn(0f, 1f) - 0.5f) * 0.5f
         val left = volume * (1f - pan.coerceAtLeast(0f))
         val right = volume * (1f + pan.coerceAtMost(0f))
-        if (state == State.RUNNING && press(kind, variant, left, right)) return true
+        if (state == State.RUNNING && send(kind, left, right)) return true
         prepare(context, style, inHeadphones)
-        worker.execute { if (state == State.RUNNING) press(kind, variant, left, right) }
+        worker.execute { play(kind, left, right, now) }
         return true
     }
 
+    private fun play(kind: Int, left: Float, right: Float, pressedAt: Long) {
+        if (wanted == null || SystemClock.uptimeMillis() - pressedAt > TOO_LATE_MS) return
+        if (state == State.RUNNING && send(kind, left, right)) return
+        worker.schedule({ play(kind, left, right, pressedAt) }, 20, TimeUnit.MILLISECONDS)
+    }
+
+    /** Keys come from the touch and, when the sound was asleep, from the worker. Two at once would overwrite each other. */
+    private fun send(kind: Int, left: Float, right: Float) = synchronized(this) { press(kind, left, right) }
+
     /** Nothing plays or waits while the keyboard is closed. */
     fun close() {
-        if (state != State.CLOSED) worker.execute { shut() }
+        worker.execute {
+            wanted = null
+            shut()
+        }
     }
 
-    private fun run(style: Style) {
-        if (state == State.BROKEN) return
+    private fun run(attempt: Int = 0) {
+        val style = wanted ?: return
+        if (broken) return
         if (!libraryLoaded) {
-            state = State.BROKEN
+            broken = true
             return
         }
-        if (state == State.CLOSED || openedStyle != style || !start()) {
-            if (!open(style.ordinal) || !start()) {
-                Log.w(TAG, "could not open the key sounds")
-                shut()
-                state = State.BROKEN
-                return
-            }
-            openedStyle = style
+        if (openedStyle == style && isAlive()) {
+            if (state == State.RUNNING) return
+            if (state == State.RESTING && start()) return running()
         }
-        val wasRunning = state == State.RUNNING
-        state = State.RUNNING
-        if (!wasRunning) restLater(REST_AFTER_MS)
+        state = State.CLOSED
+        // the fast way first, else the ordinary one, which has the same sound
+        if (open(style.ordinal, true) && start() || open(style.ordinal, false) && start()) {
+            openedStyle = style
+            return running()
+        }
+        Log.w(TAG, "could not open the key sounds, attempt $attempt")
+        shut()
+        if (attempt < TRY_AGAIN_MS.size) {
+            worker.schedule({ if (state == State.CLOSED) run(attempt + 1) }, TRY_AGAIN_MS[attempt], TimeUnit.MILLISECONDS)
+        }
     }
 
+    private fun running() {
+        state = State.RUNNING
+        restLater(REST_AFTER_MS)
+    }
+
+    private var rest: ScheduledFuture<*>? = null
+
     private fun restLater(inMs: Long) {
-        worker.schedule({
+        rest?.cancel(false)
+        rest = worker.schedule({
             if (state == State.RUNNING) {
                 val left = lastPress + REST_AFTER_MS - SystemClock.uptimeMillis()
                 if (left > 0) restLater(left)
@@ -131,9 +161,10 @@ object KeyClick {
     }
 
     private fun shut() {
-        if (state == State.CLOSED || !libraryLoaded) return
         state = State.CLOSED
-        nativeClose()
+        openedStyle = null
+        rest?.cancel(false)
+        if (!broken && libraryLoaded) nativeClose()
     }
 
     fun headphonesConnected(context: Context): Boolean = try {
@@ -148,9 +179,10 @@ object KeyClick {
         AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_BLE_BROADCAST,
     )
 
-    private external fun open(style: Int): Boolean
+    private external fun open(style: Int, fast: Boolean): Boolean
+    private external fun isAlive(): Boolean
     private external fun start(): Boolean
     private external fun pause()
     private external fun nativeClose()
-    private external fun press(kind: Int, variant: Int, left: Float, right: Float): Boolean
+    private external fun press(kind: Int, left: Float, right: Float): Boolean
 }

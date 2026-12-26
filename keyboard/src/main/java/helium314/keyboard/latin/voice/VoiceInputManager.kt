@@ -2,10 +2,8 @@
 package helium314.keyboard.latin.voice
 
 import androidx.annotation.VisibleForTesting
-import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import helium314.keyboard.latin.LatinIME
@@ -22,6 +20,7 @@ class VoiceInputManager(private val ims: LatinIME) {
 
     interface VoiceInputListener {
         fun onStateChanged(state: VoiceState)
+        fun onHearing(hearing: KeyboardDictation.Hearing)
         fun onError(message: String, retry: Runnable?, fix: Runnable?)
     }
 
@@ -50,8 +49,10 @@ class VoiceInputManager(private val ims: LatinIME) {
 
     fun isRecording(): Boolean = state == VoiceState.RECORDING || state == VoiceState.STARTING_SESSION
 
-    /** Live bars for the running dictation. */
-    fun waves(context: Context): View? = session?.waves(context)
+    /** A finger is on the mic key. The key makes no key sound: starting has its own, and stopping is quiet. */
+    fun onMicTouched() {
+        if (voiceKeyActionFor(state, isRecording()) == VoiceKeyAction.START) KeyboardDictation.onMicTouched?.invoke()
+    }
 
     fun startVoice() {
         if (isRecording()) return stopVoice()
@@ -125,6 +126,10 @@ class VoiceInputManager(private val ims: LatinIME) {
 
         override fun onListening() {
             if (current && state == VoiceState.STARTING_SESSION) updateState(VoiceState.RECORDING)
+        }
+
+        override fun onHearing(hearing: KeyboardDictation.Hearing) {
+            if (current && state == VoiceState.RECORDING) listener?.onHearing(hearing)
         }
 
         override fun onPartial(text: String) {

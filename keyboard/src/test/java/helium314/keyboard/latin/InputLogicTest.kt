@@ -3191,7 +3191,38 @@ class InputLogicTest {
         override fun stop() = listener.onWorking()
         override fun cancel() { cancelled = true }
         override fun retry() { retried = true; listener.onWorking() }
-        override fun waves(context: android.content.Context): android.view.View? = null
+    }
+
+    @Test fun `the mic sounds only when a touch will start a dictation`() {
+        reset()
+        var sounds = 0
+        KeyboardDictation.onMicTouched = { sounds++ }
+        try {
+            VoiceInputManager(latinIME).onMicTouched()
+            assertEquals(1, sounds)
+            val (voice, dictation) = startDictation()
+            voice.onMicTouched() // this touch stops it
+            dictation.listener.onWorking()
+            voice.onMicTouched()
+            assertEquals(1, sounds)
+        } finally {
+            KeyboardDictation.onMicTouched = null
+        }
+    }
+
+    @Test fun `what the microphone hears is told only while it listens`() {
+        reset()
+        val (voice, dictation) = startDictation()
+        val told = mutableListOf<KeyboardDictation.Hearing>()
+        voice.setListener(object : VoiceInputManager.VoiceInputListener {
+            override fun onStateChanged(state: VoiceInputManager.VoiceState) {}
+            override fun onHearing(hearing: KeyboardDictation.Hearing) { told += hearing }
+            override fun onError(message: String, retry: Runnable?, fix: Runnable?) {}
+        })
+        dictation.listener.onHearing(KeyboardDictation.Hearing.HEARD)
+        voice.stopVoice()
+        dictation.listener.onHearing(KeyboardDictation.Hearing.NOTHING)
+        assertEquals(listOf(KeyboardDictation.Hearing.HEARD), told)
     }
 
     @Test fun `a fuller result replaces the first one`() {
@@ -3337,6 +3368,7 @@ class InputLogicTest {
         var errors = 0
         voice.setListener(object : VoiceInputManager.VoiceInputListener {
             override fun onStateChanged(state: VoiceInputManager.VoiceState) {}
+            override fun onHearing(hearing: KeyboardDictation.Hearing) {}
             override fun onError(message: String, retry: Runnable?, fix: Runnable?) { errors++ }
         })
         voice.stopVoice()
@@ -3353,6 +3385,7 @@ class InputLogicTest {
         var retry: Runnable? = null
         voice.setListener(object : VoiceInputManager.VoiceInputListener {
             override fun onStateChanged(state: VoiceInputManager.VoiceState) {}
+            override fun onHearing(hearing: KeyboardDictation.Hearing) {}
             override fun onError(message: String, retryAction: Runnable?, fix: Runnable?) { retry = retryAction }
         })
         dictation.listener.onPartial("see you soon")

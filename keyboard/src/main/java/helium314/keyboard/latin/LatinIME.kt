@@ -123,6 +123,7 @@ import helium314.keyboard.latin.utils.locale
 import helium314.keyboard.latin.utils.mainLayoutName
 import helium314.keyboard.latin.translation.TranslationModelImporter
 import helium314.keyboard.latin.utils.ToolbarMode
+import helium314.keyboard.latin.voice.KeyboardDictation
 import helium314.keyboard.latin.voice.VoiceInputManager
 import helium314.keyboard.settings.SettingsActivity2
 import java.io.FileDescriptor
@@ -609,6 +610,14 @@ class LatinIME : InputMethodService(),
         
         voiceInputManager?.setListener(object : VoiceInputManager.VoiceInputListener {
             override fun onStateChanged(state: VoiceInputManager.VoiceState) { onVoiceStateChanged(state) }
+            override fun onHearing(hearing: KeyboardDictation.Hearing) {
+                suggestionStripView?.updateVoiceStatus(getString(when (hearing) {
+                    KeyboardDictation.Hearing.LISTENING -> R.string.voice_status_listening
+                    KeyboardDictation.Hearing.HEARD -> R.string.voice_status_heard
+                    KeyboardDictation.Hearing.FAINT -> R.string.voice_status_faint
+                    KeyboardDictation.Hearing.NOTHING -> R.string.voice_status_not_heard
+                }))
+            }
             override fun onError(message: String, retry: Runnable?, fix: Runnable?) {
                 suggestionStripView?.showVoiceErrorWithRetry(
                     message = message,
@@ -632,15 +641,19 @@ class LatinIME : InputMethodService(),
         updateVoiceKeepScreenOn(state)
         suggestionStripView?.let { strip ->
             when (state) {
-                // flat bars until the mic is open
-                VoiceInputManager.VoiceState.CONNECTING_PLUGIN, VoiceInputManager.VoiceState.STARTING_SESSION,
-                VoiceInputManager.VoiceState.RECORDING -> strip.showVoiceStatus(
-                    getString(R.string.voice_status_listening), voiceInputManager?.waves(this),
-                    { voiceInputManager?.stopVoice() }, { voiceInputManager?.cancelVoice() }
+                // it says "Listening" only once the mic is open
+                VoiceInputManager.VoiceState.CONNECTING_PLUGIN, VoiceInputManager.VoiceState.STARTING_SESSION -> strip.showVoiceStatus(
+                    getString(R.string.voice_status_connecting), { voiceInputManager?.stopVoice() }, { voiceInputManager?.cancelVoice() }
                 )
+                VoiceInputManager.VoiceState.RECORDING -> {
+                    val status = getString(R.string.voice_status_listening)
+                    if (!strip.updateVoiceStatus(status)) strip.showVoiceStatus(
+                        status, { voiceInputManager?.stopVoice() }, { voiceInputManager?.cancelVoice() }
+                    )
+                }
                 VoiceInputManager.VoiceState.PROCESSING_FINAL -> {
                     val status = getString(R.string.voice_status_processing)
-                    if (!strip.finishVoiceStatus(status)) strip.showVoiceStatus(status, null, null, { voiceInputManager?.cancelVoice() })
+                    if (!strip.finishVoiceStatus(status)) strip.showVoiceStatus(status, null, { voiceInputManager?.cancelVoice() })
                 }
                 VoiceInputManager.VoiceState.ERROR -> {} // keep the error strip shown by onError
                 VoiceInputManager.VoiceState.IDLE -> strip.hideVoiceStatus()
@@ -859,6 +872,7 @@ class LatinIME : InputMethodService(),
 
         clipboardHistoryManager.onStartInputView()
         AudioAndHapticFeedbackManager.getInstance().onStartInputView()
+        KeyboardDictation.onKeyboardOpen?.invoke()
         CjkInputManager.getInstance(this).onStartInputView(editorInfo, restarting)
         dictionaryFacilitator.onStartInput()
         gestureConsumer = GestureConsumer.NULL_GESTURE_CONSUMER
@@ -2181,9 +2195,11 @@ class LatinIME : InputMethodService(),
         }
     }
 
+    override fun onMicTouched() { voiceInputManager?.onMicTouched() }
+
     fun hapticAndAudioFeedback(code: Int, repeatCount: Int, hapticEvent: HapticEvent) {
         val keyboardView = keyboardSwitcher.mainKeyboardView
-        if (keyboardView != null && keyboardView.isInDraggingFinger()) return
+        if (keyboardView != null && keyboardView.isShowingPopupKeysPanel()) return
         
         // holding delete removes whole words: feedback comes per word, see feedbackForDeletedWord
         if (repeatCount > 0 && code == KeyCode.DELETE && inputLogic.isBackspaceWordModeActive(mSettings.current)) return
@@ -2208,7 +2224,8 @@ class LatinIME : InputMethodService(),
         }
         
         val feedbackManager = AudioAndHapticFeedbackManager.getInstance()
-        feedbackManager.performAudioFeedback(code, hapticEvent, keyXRatio)
+        if (code == KeyCode.VOICE_INPUT) onMicTouched()
+        else feedbackManager.performAudioFeedback(code, hapticEvent, keyXRatio)
         feedbackManager.performHapticFeedback(keyboardView, hapticEvent)
     }
 

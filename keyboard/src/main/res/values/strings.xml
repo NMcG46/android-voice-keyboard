@@ -693,7 +693,10 @@
     <string name="voice_lang_auto_detect">Auto-detect spoken language</string>
     <string name="voice_command_executed">Voice command executed</string>
     <string name="voice_status_connecting">Getting ready…</string>
-    <string name="voice_status_listening">Listening… speak now</string>
+    <string name="voice_status_listening">Listening</string>
+    <string name="voice_status_heard">I hear you</string>
+    <string name="voice_status_faint">Speak up a little</string>
+    <string name="voice_status_not_heard">I can\'t hear you</string>
     <string name="voice_status_processing">Cleaning up…</string>
     <string name="voice_action_done">Done</string>
     <string name="pref_voice_auto_retry_title">Auto-retry failed voice typing</string>

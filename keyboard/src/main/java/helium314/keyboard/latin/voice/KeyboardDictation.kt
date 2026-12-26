@@ -2,13 +2,14 @@
 package helium314.keyboard.latin.voice
 
 import android.content.Context
-import android.view.View
 
 /** One dictation, from microphone to finished text. The app provides it through [factory]. Main thread only. */
 interface KeyboardDictation {
     /** Every call arrives on the main thread. */
     interface Listener {
         fun onListening()
+        /** Comes each time it changes, from [Hearing.LISTENING] on */
+        fun onHearing(hearing: Hearing)
         fun onPartial(text: String)
         fun onWorking()
         fun onFinal(text: String)
@@ -25,8 +26,9 @@ interface KeyboardDictation {
     fun stop()
     fun cancel()
     fun retry()
-    /** bars that follow the sound, null if there are none */
-    fun waves(context: Context): View?
+
+    /** What the microphone really picks up: nothing yet or a pause, a voice, a voice too soft to be sure of, no voice for long. */
+    enum class Hearing { LISTENING, HEARD, FAINT, NOTHING }
 
     /** What the message box holds before the cursor and the app it is in. Both are empty for private boxes. */
     class Field(val textBefore: String = "", val appPackage: String = "")
@@ -42,6 +44,12 @@ interface KeyboardDictation {
         /** Starts following the box: takes the words said and a way to read the box. Null if learning is off. */
         @Volatile
         var corrections: ((Context, String, () -> String?) -> Corrections?)? = null
+
+        /** The mic's own sound: loaded when the keyboard opens, played the moment a finger lands on a mic that starts a dictation. */
+        @Volatile
+        var onKeyboardOpen: (() -> Unit)? = null
+        @Volatile
+        var onMicTouched: (() -> Unit)? = null
 
         @Volatile
         var factory: ((Context, Field, Listener) -> KeyboardDictation)? = null

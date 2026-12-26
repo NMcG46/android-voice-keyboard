@@ -1,5 +1,6 @@
 package com.kafkasl.phonewhisper
 
+import helium314.keyboard.latin.voice.KeyboardDictation.Hearing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,6 +68,42 @@ class VoiceFocusTest {
         val empty = ByteArray(6400)
         VoiceFocus().process(empty, empty.size)
         assertEquals(0, empty.count { it != 0.toByte() })
+    }
+
+    /** What the sign says at the end of each piece of [sound], and every change on the way. */
+    private fun signs(vararg sound: ByteArray, remembered: Double = Double.NaN, words: (Int) -> Boolean = { false }): Pair<List<Hearing>, List<Hearing>> {
+        val f = VoiceFocus(rememberedDb = remembered)
+        val sign = HearingSign()
+        val all = mutableListOf(Hearing.LISTENING)
+        var ms = 0
+        val ends = sound.map { pcm ->
+            for (at in 0 until pcm.size - 1023 step 1024) {
+                val part = pcm.copyOfRange(at, at + 1024)
+                val dead = part.all { it == 0.toByte() }
+                f.process(part, part.size)
+                ms += 32
+                val now = sign.feed(32, f.voicedMs, f.faintMs, words(ms), dead)
+                if (now != all.last()) all += now
+            }
+            all.last()
+        }
+        return ends to all
+    }
+
+    @Test fun `the keyboard says what the microphone really hears`() {
+        assertEquals(listOf(Hearing.HEARD), signs(talk(3.0, -35.0)).first)
+        val soft = signs(talk(5.0, -58.0, -90.0)).first
+        assertEquals(listOf(Hearing.FAINT), soft)
+        assertEquals("far below the usual voice", listOf(Hearing.FAINT), signs(talk(5.0, -50.0), remembered = -28.0).first)
+        assertEquals(listOf(Hearing.LISTENING, Hearing.NOTHING), signs(talk(3.0, -120.0), talk(3.0, -120.0)).first)
+        assertEquals("a dead microphone", listOf(Hearing.NOTHING), signs(ByteArray(32000 * 5 / 2)).first)
+    }
+
+    @Test fun `a pause to think is not a complaint, and words count as heard`() {
+        val (ends, all) = signs(talk(3.0, -35.0), talk(6.0, -120.0), talk(6.0, -120.0), talk(1.0, -35.0))
+        assertEquals(listOf(Hearing.LISTENING, Hearing.NOTHING, Hearing.HEARD), ends.drop(1))
+        assertEquals("no flicker: $all", listOf(Hearing.LISTENING, Hearing.HEARD, Hearing.LISTENING, Hearing.NOTHING, Hearing.HEARD), all)
+        assertFalse(Hearing.FAINT in signs(talk(6.0, -58.0, -90.0), words = { it % 960 == 0 }).second)
     }
 
     /** With FOCUS_DIR set, runs every *.pcm there through the real thing, for listening and scoring elsewhere. */
