@@ -33,6 +33,7 @@ import helium314.keyboard.latin.handwriting.HandwritingLoader
 import helium314.keyboard.latin.settings.DebugSettings
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.sound.KeyClick
 import helium314.keyboard.latin.utils.*
 import java.util.Locale
 import java.util.WeakHashMap
@@ -381,7 +382,10 @@ class MainKeyboardView @JvmOverloads constructor(
                 onCancelPopupKeysPanel()
             }
         }
+        // the sound tells "Copy report" how long after the finger it came
+        KeyClick.touchedAt = if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) event.eventTime else 0
         tracker.processMotionEvent(event, mKeyDetector)
+        KeyClick.touchedAt = 0
         return true
     }
 

@@ -3,11 +3,17 @@ package helium314.keyboard.latin
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import androidx.test.core.app.ApplicationProvider
+import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.ScriptUtils
+import helium314.keyboard.latin.utils.WordBoxes
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 class InputAttributesTest {
@@ -72,6 +78,55 @@ class InputAttributesTest {
     fun testNoSuggestionsFlagShouldNotAutoCorrect() {
         val attrs = createAttributes(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         assertFalse(attrs.mInputTypeShouldAutoCorrect)
+    }
+
+    private fun offersWords(inputType: Int, packageName: String = "com.facebook.katana"): Boolean {
+        val attributes = createAttributes(inputType, packageName)
+        val settings = Settings.getInstance()
+        settings.loadSettings(ApplicationProvider.getApplicationContext(), Locale.US, attributes, ScriptUtils.SCRIPT_LATIN)
+        assertEquals(settings.current.needsToLookupSuggestions(), settings.current.isSuggestionsEnabledPerUserSettings())
+        return settings.current.needsToLookupSuggestions()
+    }
+
+    @Test
+    fun wordsAreOfferedAlsoWhereTheAppAsksForNone() {
+        val none = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        assertTrue(offersWords(none))
+        assertTrue(offersWords(none or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES))
+        assertTrue(offersWords(none or InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE))
+        for (variation in listOf(InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI,
+            InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT)) // web pages can mix up the text when they ask for none
+            assertFalse("0x%x".format(variation), offersWords(none or variation))
+    }
+
+    @Test
+    fun nothingIsLearnedWhereUserNamesMayBeTyped() {
+        val none = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        assertTrue(createAttributes(none).mMayHoldNonWords)
+        assertFalse(createAttributes(none or InputType.TYPE_TEXT_FLAG_MULTI_LINE).mMayHoldNonWords)
+        assertFalse(createAttributes(none or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).mMayHoldNonWords)
+        assertFalse(createAttributes(InputType.TYPE_CLASS_TEXT).mMayHoldNonWords)
+    }
+
+    @Test
+    fun theReportSaysWhyWithoutTheWords() {
+        WordBoxes.clear()
+        val none = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        fun open(type: Int) {
+            offersWords(type)
+            WordBoxes.opened(EditorInfo().apply { inputType = type; packageName = "com.facebook.katana" }, Settings.getValues(), true)
+        }
+        open(none)
+        WordBoxes.offered(true)
+        open(none or InputType.TYPE_TEXT_VARIATION_URI)
+        open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        WordBoxes.offered(true) // not counted for a password
+        val lines = WordBoxes.summary(true)
+        assertEquals(2, lines.size)
+        assertTrue(lines[0], "asks for none" in lines[0] && "no words" in lines[0])
+        assertTrue(lines[1], "words on" in lines[1] && "offered 1 times" in lines[1] && "facebook" in lines[1])
+        assertFalse(WordBoxes.summary(false).any { "facebook" in it })
     }
 
     @Test

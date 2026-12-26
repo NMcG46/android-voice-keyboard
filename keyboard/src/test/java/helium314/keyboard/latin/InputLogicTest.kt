@@ -2831,6 +2831,27 @@ class InputLogicTest {
         }
     }
 
+    @Test fun `only an empty box keeps the tools, a later sentence gets guesses`() {
+        for ((written, first) in listOf("" to true, "  " to true, "Hello there. " to false, "Hello\n" to false, "Hello " to false)) {
+            reset()
+            setText(written)
+            val context = inputLogic.getNgramContextFromNthPreviousWordForSuggestion(settingsValues.mSpacingAndPunctuations, 1)
+            assertEquals(first, inputLogic.isFirstWordOfText(context), "[$written]")
+        }
+    }
+
+    @Test fun `user names are not learned, messages are, where an app wants no suggestions`() {
+        val none = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        for ((type, learned) in listOf(none to "", (none or InputType.TYPE_TEXT_FLAG_MULTI_LINE) to "hello")) {
+            reset()
+            setInputType(type)
+            setText("")
+            chainInput("hello ")
+            handleMessages()
+            assertEquals(learned, lastAddedWord, "input type $type")
+        }
+    }
+
     // terminals declare no input class and report no text around the cursor, the swipe must still move (#1038)
     @Test fun spaceSwipeSendsArrowsToTerminalAndStopsAtEdgeOfTextField() {
         for ((inputType, arrows) in listOf(InputType.TYPE_NULL to 4,
