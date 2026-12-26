@@ -445,7 +445,8 @@ open class KeyboardView @JvmOverloads constructor(
                 key.backgroundType == Key.BACKGROUND_TYPE_SPACEBAR -> ColorType.SPACE_BAR_BACKGROUND
                 else -> ColorType.KEY_BACKGROUND
             }
-            customColor = mColors.getPressedColor(pressedType)
+            // the themes' own pressed color is hard to see, and without a popup it is the only sign of a touch
+            customColor = ColorUtils.blendARGB(mColors.getPressedColor(pressedType), mColors.get(ColorType.KEY_TEXT), PRESSED_TINT)
         }
 
         val editBg = if (isTextEditMode) mEditModeKeyBackground else null
@@ -894,6 +895,7 @@ open class KeyboardView @JvmOverloads constructor(
         /** corners of the key drawables themselves, in dp */
         private const val DRAWN_KEY_RADIUS = 10f
         private const val PILL_KEY_RADIUS = 500f
+        private const val PRESSED_TINT = 0.18f
 
         private fun blendAlpha(paint: Paint, alpha: Int) {
             val color = paint.color

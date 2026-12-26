@@ -1,7 +1,7 @@
 1.27
 - Resize the keyboard by dragging its top edge. The keys follow your finger, and there are no percentages to think about. Tap Reset if you want the usual size back.
 - Pressing a key is lighter work now. The keyboard used to redraw every key on each touch. Now it redraws only what changed.
-- The letter that popped up above each key is off now, for a calmer feel. Want it back? Turn on "Popup on keypress" in the keyboard's settings. Holding a key for accents and symbols works as before.
+- The letter that popped up above each key is off now, for a calmer feel. The key itself lights up more clearly instead. Want it back? Turn on "Popup on keypress" in the keyboard's settings. Holding a key for accents and symbols works as before.
 - The sliders under "Make it yours" lost their numbers too. Your keyboard shows you the result while you slide.
 - "Copy report" now says how fast and how smoothly the keyboard really runs on your phone.
 - Moving the bubble no longer plays the whole mic sound.
