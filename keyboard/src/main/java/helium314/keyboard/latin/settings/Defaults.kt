@@ -164,6 +164,7 @@ object Defaults {
     const val PREF_PRESERVE_SPACE_BEFORE_PUNCTUATION = false
     const val PREF_ALWAYS_INCOGNITO_MODE = false
     const val PREF_BIGRAM_PREDICTIONS = true
+    const val PREF_FOLLOW_CONVERSATION = true
     const val PREF_PRIORITIZE_PERSONAL_SUGGESTIONS = false
     const val PREF_SUGGESTION_BALANCE = 3
     const val PREF_NEXT_WORD_BOOST_LEVEL = "500"

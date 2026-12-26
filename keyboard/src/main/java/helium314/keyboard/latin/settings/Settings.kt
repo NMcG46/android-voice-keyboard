@@ -432,6 +432,7 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         const val PREF_PRESERVE_SPACE_BEFORE_PUNCTUATION = "preserve_space_before_punctuation"
         const val PREF_ALWAYS_INCOGNITO_MODE = "always_incognito_mode"
         const val PREF_BIGRAM_PREDICTIONS = "next_word_prediction"
+        const val PREF_FOLLOW_CONVERSATION = "follow_conversation"
         const val PREF_PRIORITIZE_PERSONAL_SUGGESTIONS = "prioritize_personal_suggestions"
         const val PREF_SUGGESTION_BALANCE = "suggestion_balance"
         const val SUGGESTION_BALANCE_DICTIONARY_FOCUSED = 1

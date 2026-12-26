@@ -40,6 +40,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.SubtypeSettings
+import helium314.keyboard.latin.suggestions.Conversation
 import helium314.keyboard.latin.utils.SuggestionResults
 import helium314.keyboard.latin.utils.getSecondaryLocales
 import helium314.keyboard.latin.utils.locale
@@ -695,6 +696,10 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         } else if (composedData.mTypedWord.isNotEmpty()) {
             sessionWordBoost?.takeIf { usesPersonalizedDicts }?.let { applySessionBoost(suggestionResults, it, ngramContext.isBeginningOfSentenceContext) }
         }
+        if (!composedData.mIsBatchMode) {
+            Conversation.talk.adjust(suggestionResults, composedData.mTypedWord,
+                ngramContext.getNthPrevWord(1)?.toString(), mainLocale, ::isValidSpellingWord)
+        }
 
         includeAtLeastTwoWordSuggestions(suggestionResults, suggestionsArray, composedData.mTypedWord)
 
@@ -936,6 +941,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     }
 
     override fun personalizeGestureResults(results: SuggestionResults, isBeginningOfSentence: Boolean) {
+        Conversation.talk.adjustSwipe(results)
         if (!usesPersonalizedDicts) return // "Personalized suggestions" is off: rank without learned preferences
         sessionWordBoost?.let { applySessionBoost(results, it, isBeginningOfSentence) }
         // Learn from corrections after swipes: close calls go to the word the user picked before, see GestureWordBias

@@ -88,6 +88,7 @@ import helium314.keyboard.latin.personalization.PersonalizationHelper
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
+import helium314.keyboard.latin.suggestions.Conversation
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
 import helium314.keyboard.latin.touchinputconsumer.GestureConsumer
@@ -984,6 +985,7 @@ class LatinIME : InputMethodService(),
             }
         }
         
+        followConversation()
         keyboardSwitcher.updateStripVisibility(currentSettingsValues)
         if (currentSettingsValues.mToolbarMode != ToolbarMode.HIDDEN) {
             suggestionStripView?.onStartInputView()
@@ -1134,6 +1136,7 @@ class LatinIME : InputMethodService(),
     fun onFinishInputViewInternal(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         Log.i(TAG, "onFinishInputView")
+        Conversation.forget()
         keyboardSwitcher.hideGifPicker()
         if (keyboardSwitcher.isOcrShowing) {
             keyboardSwitcher.hideOcrPanels()
@@ -1152,6 +1155,18 @@ class LatinIME : InputMethodService(),
             keyboardSwitcher.resetToMainKeyboard()
         }
         cleanupInternalStateForFinishInput()
+    }
+
+    /** Lets the suggestions fit the conversation on screen, except where nothing may be read. */
+    private fun followConversation() {
+        val values = settings.current
+        val app = currentInputEditorInfo?.packageName
+        if (!values.mFollowConversation || values.mIncognitoModeEnabled || values.mInputAttributes.mIsPasswordField
+            || app == null || app == packageName || !values.needsToLookupSuggestions()) return Conversation.forget()
+        Conversation.follow(app) {
+            inputLogic.suggest.clearNextWordSuggestionsCache()
+            if (isInputViewShown) handler.postUpdateSuggestionStrip(SuggestedWords.INPUT_STYLE_TYPING)
+        }
     }
 
     private fun cleanupInternalStateForFinishInput() {
@@ -1183,6 +1198,8 @@ class LatinIME : InputMethodService(),
         }
         inputLogic.connection.onEditorReportedSelection(newSelStart)
         voiceInputManager?.onFieldChanged()
+        // between words, so a new message counts from the next word on
+        if (isInputViewShown && !inputLogic.isComposingWord) followConversation()
         // after this update has reached the input logic, so Cut and Copy read the new selection
         if ((oldSelStart != oldSelEnd) != (newSelStart != newSelEnd)) mHandler.post { keyboardSwitcher.suggestionStripView?.updateClipboardKeysDimmed() }
         val cjkManager = CjkInputManager.getInstance(this)

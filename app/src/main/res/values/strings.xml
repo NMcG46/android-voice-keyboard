@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Hold to Talk</string>
-    <string name="accessibility_description">Shows a mic bubble while the keyboard is open, and types what you say into the text box you are using.</string>
+    <string name="accessibility_description">Shows a mic bubble while the keyboard is open, and types what you say into the text box you are using. With our keyboard, it also reads the words on your screen to suggest better ones. Those words stay on your phone.</string>
     <string name="tile_label">Hold to Talk</string>
 </resources>

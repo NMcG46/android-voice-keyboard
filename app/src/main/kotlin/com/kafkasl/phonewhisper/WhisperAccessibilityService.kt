@@ -338,6 +338,20 @@ class WhisperAccessibilityService : AccessibilityService() {
         return node?.isPassword != true && pkg !in DictationPrefs.blockedApps(prefs())
     }
 
+    private val chatReader = Executors.newSingleThreadExecutor { Thread(it, "chat-reader").apply { isDaemon = true } }
+
+    /** Reads the chat for our keyboard's suggestions. The text stays in memory on the phone. */
+    fun readChat(app: String, done: (String) -> Unit) {
+        if (app in DictationPrefs.blockedApps(prefs())) return
+        if (chatReader.isShutdown) return
+        chatReader.execute {
+            val text = try {
+                rootInActiveWindow?.takeIf { it.packageName?.toString() == app }?.let(ScreenContextCapture::visibleText)
+            } catch (_: RuntimeException) { null } // the screen changed while reading
+            text?.let(done)
+        }
+    }
+
     override fun onInterrupt() {}
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -360,6 +374,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         cancelActiveSession(silent = true, keepWords = true)
         repairs.values.forEach { it.stop() }
         instance = null
+        chatReader.shutdownNow()
         Updater.onReady = null
         handler.removeCallbacksAndMessages(null)
         try { unregisterReceiver(screenOffReceiver) } catch (_: Exception) {}

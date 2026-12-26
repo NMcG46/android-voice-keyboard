@@ -81,6 +81,7 @@ fun SuggestionsScreen(
 
             // Prediction & learning
             R.string.settings_category_prediction,
+            Settings.PREF_FOLLOW_CONVERSATION,
             Settings.PREF_BIGRAM_PREDICTIONS,
             if (bigramPredictionsEnabled) Settings.PREF_SUGGESTION_BALANCE else null,
             Settings.PREF_KEY_USE_PERSONALIZED_DICTS,
@@ -178,6 +179,11 @@ fun createSuggestionsSettings(context: Context) = listOf(
         R.string.bigram_prediction, R.string.bigram_prediction_summary
     ) {
         SwitchPreference(it, Defaults.PREF_BIGRAM_PREDICTIONS) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
+    Setting(context, Settings.PREF_FOLLOW_CONVERSATION,
+        R.string.follow_conversation, R.string.follow_conversation_summary
+    ) {
+        SwitchPreference(it, Defaults.PREF_FOLLOW_CONVERSATION)
     },
     Setting(context, Settings.PREF_PRIORITIZE_PERSONAL_SUGGESTIONS,
         R.string.prioritize_personal_suggestions, R.string.prioritize_personal_suggestions_summary

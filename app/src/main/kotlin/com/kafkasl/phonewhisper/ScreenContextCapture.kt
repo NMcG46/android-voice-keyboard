@@ -71,6 +71,22 @@ object ScreenContextCapture {
         }
     }
 
+    /** What is on screen in [root], top to bottom, without anything the person is typing. Slow: not on the main thread. */
+    fun visibleText(root: AccessibilityNodeInfo): String {
+        val lines = StringBuilder()
+        var visited = 0
+        fun walk(node: AccessibilityNodeInfo, depth: Int) {
+            if (++visited > MAX_NODES || !node.isVisibleToUser || node.isPassword || node.isEditable) return
+            node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && !isNoiseText(it) }?.let { lines.append(it).append('\n') }
+            if (depth < MAX_DEPTH) for (i in 0 until node.childCount) {
+                if (visited >= MAX_NODES) return
+                node.getChild(i)?.let { walk(it, depth + 1) }
+            }
+        }
+        walk(root, 0)
+        return lines.toString()
+    }
+
     internal fun extractTextBeforeCursor(focusedNode: AccessibilityNodeInfo?): String {
         if (focusedNode == null || focusedNode.isPassword || focusedNode.isShowingHintText) return ""
         val full = focusedNode.text?.toString() ?: return ""

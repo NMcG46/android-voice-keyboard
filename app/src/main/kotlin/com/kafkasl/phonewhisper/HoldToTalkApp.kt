@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.UserManager
 import helium314.keyboard.keyboard.KeyboardLook
 import helium314.keyboard.latin.App
+import helium314.keyboard.latin.suggestions.Conversation
 import helium314.keyboard.latin.voice.KeyboardDictation
 
 /** Starts the keyboard's parts and gives its mic key the same dictation as the bubble. */
@@ -36,6 +37,7 @@ class HoldToTalkApp : App() {
         super.onCreate()
         KeyboardDictation.factory = ::MicKeyDictation
         KeyboardDictation.corrections = ::followFixes
+        Conversation.reader = { app, done -> WhisperAccessibilityService.instance?.readChat(app, done) }
     }
 }
 
