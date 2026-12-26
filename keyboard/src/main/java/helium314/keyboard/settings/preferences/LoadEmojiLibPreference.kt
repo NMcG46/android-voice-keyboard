@@ -23,12 +23,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
+import helium314.keyboard.settings.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import helium314.keyboard.settings.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -191,7 +191,6 @@ fun LoadEmojiLibPreference(
         helium314.keyboard.settings.dialogs.PreferenceDialog(
             onDismissRequest = { if (!isDownloading) showDialog = false },
             title = title,
-            showCloseButton = !isDownloading,
             buttons = {
                 if (isDownloading) {
                     Column(

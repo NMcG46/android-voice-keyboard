@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import helium314.keyboard.settings.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import helium314.keyboard.settings.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -81,7 +81,6 @@ fun LanguagePackPreference() {
     PreferenceDialog(
         onDismissRequest = { if (progress == null) showDialog = false },
         title = stringResource(R.string.language_pack_dialog_title, language),
-        showCloseButton = progress == null,
         buttons = {
             Column(
                 Modifier.fillMaxWidth().padding(top = 16.dp),

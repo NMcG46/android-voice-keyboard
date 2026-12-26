@@ -1,42 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.dialogs
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import helium314.keyboard.latin.R
+import helium314.keyboard.settings.LocalLook
+import helium314.keyboard.settings.SHEET_CORNER
 
 @Composable
 fun PreferenceDialogContent(
@@ -45,7 +40,6 @@ fun PreferenceDialogContent(
     title: String? = null,
     titleComposable: @Composable (() -> Unit)? = null,
     icon: @Composable (() -> Unit)? = null,
-    showCloseButton: Boolean = true,
     scrollContent: Boolean = false,
     buttons: @Composable (() -> Unit)? = null,
     content: @Composable (() -> Unit)? = null,
@@ -68,18 +62,23 @@ fun PreferenceDialogContent(
         propagateMinConstraints = true
     ) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            contentColor = contentColorFor(MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+            shape = RoundedCornerShape(SHEET_CORNER),
+            color = Color(LocalLook.current.sheet),
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
-            Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = if (short) 12.dp else 20.dp, bottom = if (short) 4.dp else 20.dp)) {
-                if (title != null || titleComposable != null || showCloseButton || icon != null) {
+            Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = if (short) 8.dp else 16.dp)) {
+                Box(
+                    Modifier
+                        .padding(bottom = if (short) 6.dp else 12.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .size(36.dp, 4.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                )
+                if (title != null || titleComposable != null || icon != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = if (short) 8.dp else 16.dp),
+                            .padding(bottom = if (short) 6.dp else 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -106,22 +105,6 @@ fun PreferenceDialogContent(
                                     text = title,
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                        if (showCloseButton) {
-                            Spacer(modifier = Modifier.width(16.dp))
-                            IconButton(
-                                onClick = onDismissRequest,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .background(MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_close_rounded),
-                                    contentDescription = "Close",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -167,7 +150,6 @@ fun PreferenceDialog(
     title: String? = null,
     titleComposable: @Composable (() -> Unit)? = null,
     icon: @Composable (() -> Unit)? = null,
-    showCloseButton: Boolean = true,
     scrollContent: Boolean = false,
     properties: DialogProperties = DialogProperties(),
     buttons: @Composable (() -> Unit)? = null,
@@ -183,7 +165,6 @@ fun PreferenceDialog(
             title = title,
             titleComposable = titleComposable,
             icon = icon,
-            showCloseButton = showCloseButton,
             scrollContent = scrollContent,
             buttons = buttons,
             content = content

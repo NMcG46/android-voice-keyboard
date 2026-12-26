@@ -17,12 +17,14 @@ class HoldToTalkApp : App() {
         KeyboardLook.current = KeyboardLook(
             accent = Look.ACCENT, onAccent = Look.ON_FILL, keyboard = Look.KEYBOARD, key = Look.KEY, sideKey = Look.KEY_SIDE,
             keyCorner = Look.KEY_CORNER, ink = Look.INK, muted = Look.MUTED, screen = Look.BACKGROUND, card = Look.CARD,
-            line = Look.LINE, tint = Look.TINT, font = Look::regular, strongFont = Look::strong, mic = { Look.mic(disc = Look.KEY) }, onMic = Look.INK,
+            line = Look.LINE, tint = Look.TINT, fill = Look.FILL, off = Look.OFF, danger = Look.DANGER, font = Look::regular, strongFont = Look::strong, mic = { Look.mic(disc = Look.KEY) }, onMic = Look.INK,
             micFinishing = { Look.mic(Look.RING_FINISHING, Look.KEY) },
             action = Look.KEY_ENTER, onAction = Look.ON_KEY_ENTER,
             night = KeyboardLook(
                 accent = Look.KEY_ENTER, onAccent = Look.ON_KEY_ENTER, keyboard = Look.NIGHT_KEYBOARD, key = Look.NIGHT_KEY,
                 sideKey = Look.NIGHT_KEY_SIDE, keyCorner = Look.KEY_CORNER, ink = Look.NIGHT_INK, muted = Look.NIGHT_MUTED,
+                screen = Look.NIGHT_KEYBOARD, card = Look.NIGHT_KEY, sheet = Sheet.SHEET_NIGHT, line = Look.NIGHT_LINE.toInt(),
+                tint = Look.NIGHT_TINT.toInt(), fill = Look.FILL, off = Look.NIGHT_OFF.toInt(), danger = Look.NIGHT_DANGER.toInt(),
                 action = Look.KEY_ENTER, onAction = Look.ON_KEY_ENTER, dark = true, font = Look::regular, strongFont = Look::strong,
                 mic = { Look.mic(disc = Look.NIGHT_KEY) }, onMic = Look.NIGHT_INK,
                 micFinishing = { Look.mic(Look.RING_FINISHING, Look.NIGHT_KEY) }

@@ -103,8 +103,7 @@ fun WelcomeWizard(
     @Composable fun bigText() {
         Text(
             stringResource(R.string.setup_steps_title, appName),
-            style = MaterialTheme.typography.headlineMedium,
-            textAlign = TextAlign.Center,
+            style = headerStyle(),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
         )
@@ -116,7 +115,6 @@ fun WelcomeWizard(
         title: String,
         instruction: String,
         actionText: String,
-        icon: Painter,
         action: () -> Unit,
         onBack: (() -> Unit)? = null,
         content: @Composable () -> Unit = {}
@@ -132,14 +130,14 @@ fun WelcomeWizard(
                             .padding(horizontal = 4.dp)
                             .background(
                                 if (i <= currentStep) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceVariant,
+                                else MaterialTheme.colorScheme.outlineVariant,
                                 androidx.compose.foundation.shape.CircleShape
                             )
                     )
                 }
             }
 
-            androidx.compose.material3.ElevatedCard(
+            Card(
                 modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
                 Column(Modifier.padding(16.dp)) {
@@ -158,28 +156,11 @@ fun WelcomeWizard(
 
                     Spacer(Modifier.height(12.dp))
 
-                    // Action Buttons
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        if (onBack != null) {
-                            androidx.compose.material3.FilledTonalButton(onClick = onBack) {
-                                Text(stringResource(R.string.setup_step_previous))
-                            }
-                        } else {
-                            androidx.compose.material3.TextButton(onClick = skip) {
-                                Text(stringResource(R.string.setup_skip_action))
-                            }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = onBack ?: skip, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(if (onBack != null) R.string.setup_step_previous else R.string.setup_skip_action), maxLines = 1)
                         }
-
-                        Spacer(Modifier.weight(1f))
-
-                        androidx.compose.material3.Button(onClick = action) {
-                            Icon(icon, null, Modifier.padding(end = 8.dp).size(20.dp))
-                            Text(actionText)
-                        }
+                        Button(onClick = action, modifier = Modifier.weight(1f)) { Text(actionText, maxLines = 1) }
                     }
                 }
             }
@@ -196,7 +177,6 @@ fun WelcomeWizard(
                 stringResource(R.string.setup_step1_title, appName),
                 stringResource(R.string.setup_step1_instruction, appName),
                 stringResource(R.string.setup_step1_action),
-                painterResource(R.drawable.ic_setup_key),
                 { launcher.launch(Intent(AndroidSettings.ACTION_INPUT_METHOD_SETTINGS).addCategory(Intent.CATEGORY_DEFAULT)) },
             )
             2 -> Step(
@@ -204,7 +184,6 @@ fun WelcomeWizard(
                 stringResource(R.string.setup_step2_title, appName),
                 stringResource(R.string.setup_step2_instruction, appName),
                 stringResource(R.string.setup_step2_action),
-                painterResource(R.drawable.ic_setup_select),
                 { imm.showInputMethodPicker() },
             )
             else -> Step(
@@ -212,7 +191,6 @@ fun WelcomeWizard(
                 stringResource(R.string.settings_screen_appearance),
                 "",
                 stringResource(R.string.setup_finish_action),
-                painterResource(R.drawable.ic_setup_check),
                 finish,
             ) {
                 SetupSettings(

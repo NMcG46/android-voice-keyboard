@@ -16,12 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import helium314.keyboard.settings.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import helium314.keyboard.settings.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -152,7 +151,7 @@ fun StorageScreen(
                             Text(stringResource(R.string.storage_clear_cache_button))
                         }
 
-                        FilledTonalButton(
+                        OutlinedButton(
                             onClick = { showPruneConfirm = true },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -296,6 +295,7 @@ private fun StorageCategoryCard(
     onDeleteItem: (StorageItem) -> Unit
 ) {
     val context = LocalContext.current
+    PreferenceCategory(title)
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -305,7 +305,6 @@ private fun StorageCategoryCard(
         )
     ) {
         Column(modifier = Modifier.padding(bottom = 4.dp)) {
-            PreferenceCategory(title)
 
             if (items.isEmpty()) {
                 Text(

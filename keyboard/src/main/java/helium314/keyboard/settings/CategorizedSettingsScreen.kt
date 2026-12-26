@@ -103,11 +103,7 @@ fun CategorizedSettingsScreen(
     SearchSettingsScreen(onClickBack = onClickBack, title = title, settings = emptyList()) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             headerContent?.invoke()
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer
-            ) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Column {
                     categories.forEach { (header, keys) ->
                         if (header == null) keys.forEach {

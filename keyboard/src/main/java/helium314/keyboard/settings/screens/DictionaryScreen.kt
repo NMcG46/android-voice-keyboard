@@ -16,13 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
+import helium314.keyboard.settings.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
+import helium314.keyboard.settings.Button
+import helium314.keyboard.settings.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import helium314.keyboard.settings.dialogs.PreferenceDialog
@@ -104,6 +104,7 @@ fun DictionaryScreen(
         itemContent = { locale ->
             if (locale.language == SubtypeLocaleUtils.NO_LANGUAGE) {
                 // Card 1: Dictionaries Management
+                PreferenceCategory(stringResource(R.string.dictionary_settings_category))
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -113,7 +114,6 @@ fun DictionaryScreen(
                     )
                 ) {
                     Column {
-                        PreferenceCategory(stringResource(R.string.dictionary_settings_category))
 
                         // Add Dictionary Entry
                         Preference(
@@ -164,6 +164,7 @@ fun DictionaryScreen(
                 // Card 2: Personal Dictionary Learning & Threshold
                 val prefs = ctx.prefs()
                 var personalDictEnabled by remember { mutableStateOf(prefs.getBoolean(Settings.PREF_ADD_TO_PERSONAL_DICTIONARY, Defaults.PREF_ADD_TO_PERSONAL_DICTIONARY)) }
+                PreferenceCategory(stringResource(R.string.word_learning_category))
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -173,7 +174,6 @@ fun DictionaryScreen(
                     )
                 ) {
                     Column {
-                        PreferenceCategory(stringResource(R.string.word_learning_category))
 
                         SwitchPreference(
                             name = stringResource(R.string.auto_add_learned_words),
@@ -236,8 +236,7 @@ fun DictionaryScreen(
                         .clickable { selectedLocale = locale },
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    ),
-                    shape = RoundedCornerShape(12.dp)
+                    )
                 ) {
                     Row(
                         modifier = Modifier
