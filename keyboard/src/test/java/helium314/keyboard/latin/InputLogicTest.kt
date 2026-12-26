@@ -3123,6 +3123,7 @@ class InputLogicTest {
 
     // always need to handle messages for proper simulation
     private fun handleMessages() {
+        while (true) messages.add(fromOtherThreads.poll() ?: break)
         while (messages.isNotEmpty()) {
             latinIME.mHandler.handleMessage(messages.first())
             messages.removeAt(0)
@@ -3514,6 +3515,7 @@ private var currentScript = ScriptUtils.SCRIPT_LATIN
 // the script the layout set gets once the keyboard is reloaded, like the real keyboard switcher
 private var scriptAfterReload: String? = null
 private val messages = java.util.concurrent.CopyOnWriteArrayList<Message>() // for latinIME / ShadowInputMethodService, coroutines post from other threads
+private val fromOtherThreads = java.util.concurrent.ConcurrentLinkedQueue<Message>()
 private val delayedMessages = java.util.concurrent.CopyOnWriteArrayList<Message>() // for latinIME / ShadowInputMethodService, coroutines post from other threads
 // inputconnection stuff
 private var batchEdit = 0
@@ -3738,6 +3740,8 @@ class ShadowHandler {
     @Implementation
     fun sendMessage(message: Message) {
         if (isBackground) handler.sendMessageAtTime(message, android.os.SystemClock.uptimeMillis())
+        // what another thread sends may arrive at any moment, also between the last message and the check that none is left
+        else if (Thread.currentThread() !== handler.looper.thread) fromOtherThreads.add(message)
         else messages.add(message)
     }
     @Implementation
