@@ -27,6 +27,22 @@ class HoldToTalkApp : App() {
         )
         super.onCreate()
         KeyboardDictation.factory = ::MicKeyDictation
+        KeyboardDictation.corrections = ::followFixes
+    }
+}
+
+/** Learns from fixes to words the mic key typed, by the same rules as the bubble. */
+internal fun followFixes(context: Context, said: String, read: () -> String?): KeyboardDictation.Corrections? {
+    if (!context.getSystemService(UserManager::class.java).isUserUnlocked) return null
+    val prefs = context.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+    if (!Learner.isOn(prefs)) return null
+    val watcher = FixWatcher(read, said) { fixes ->
+        fixes.forEach { Learner.learn(prefs, it) }
+        Diag.log(context, "learned from ${fixes.size} fixes")
+    }
+    return object : KeyboardDictation.Corrections {
+        override fun check() = watcher.check()
+        override fun finish() = watcher.finish()
     }
 }
 

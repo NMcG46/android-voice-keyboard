@@ -41,6 +41,8 @@ object Learner {
         val old = tokens(before)
         val new = tokens(after)
         if (old.isEmpty() || new.isEmpty() || old.size > 400 || new.size > 400) return emptyList()
+        // Deleting from the end can stop in the middle of a name, as in "Call Amwa".
+        if (before.startsWith(after.trimEnd())) return emptyList()
         val at = before.lastIndexOf(said.trim())
         if (at < 0) return emptyList()
         val first = tokens(before.substring(0, at)).size
