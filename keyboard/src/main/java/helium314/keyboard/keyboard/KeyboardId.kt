@@ -74,11 +74,13 @@ class KeyboardId(elementId: Int, params: KeyboardLayoutSet.Params) {
     val isAlphabetKeyboard: Boolean
         get() = isAlphabetKeyboard(mElementId)
 
-    val isHexagonal: Boolean
-        get() = isAlphabetKeyboard && (
+    /** Asked several times for every key that is drawn, so it is looked up only once */
+    val isHexagonal: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        isAlphabetKeyboard && (
             mSubtype.mainLayoutName.contains("hex", ignoreCase = true)
                 || LayoutParser.isHexLayout(mSubtype.mainLayoutName, mContext)
         )
+    }
 
     /** A kana grid is complete as written: nothing is added to it, it is not split, and swiping it types no words */
     val isKanaGrid: Boolean

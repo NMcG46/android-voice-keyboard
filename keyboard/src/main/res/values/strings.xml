@@ -591,7 +591,8 @@
     <string name="menu_incognito">Incognito</string>
     <string name="menu_rearrange">Rearrange</string>
     <string name="menu_rearrange_hint">Hold and drag to move. Tap to add or remove.</string>
-    <string name="menu_size_hint">Drag up or down</string>
+    <string name="menu_size_hint">Drag up or down to change the size</string>
+    <string name="menu_size_reset">Reset</string>
     <string name="menu_smaller">Smaller</string>
     <string name="menu_larger">Larger</string>
     <string name="menu_done">Done</string>

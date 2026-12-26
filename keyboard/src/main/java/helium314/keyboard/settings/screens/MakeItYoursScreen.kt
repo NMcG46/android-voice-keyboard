@@ -53,6 +53,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -283,7 +286,6 @@ private fun LiveSlider(
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Text(words(value), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             IconButton(onClick = {
                 moving = null
                 write(default)
@@ -294,6 +296,8 @@ private fun LiveSlider(
         }
         Slider(
             value = value, onValueChange = ::set, valueRange = range,
+            // the open keyboard shows the result, so there is no number to look at, only one to hear
+            modifier = Modifier.semantics { contentDescription = title; stateDescription = words(value) },
             onValueChangeFinished = {
                 val last = moving
                 job?.cancel()

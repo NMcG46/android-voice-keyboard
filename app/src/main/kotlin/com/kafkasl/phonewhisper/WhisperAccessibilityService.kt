@@ -543,6 +543,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                         handler.removeCallbacks(holdRunnable)
                         holdRing?.visibility = View.GONE
                         gestureMode = 2
+                        if (state == State.IDLE || startedByPress) StartTone.hush()
                         if (startedByPress) cancelActiveSession(silent = true)
                     }
                     if (gestureMode == 2) {

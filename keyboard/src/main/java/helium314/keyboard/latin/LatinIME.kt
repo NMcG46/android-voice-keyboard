@@ -107,6 +107,7 @@ import helium314.keyboard.latin.utils.InputTypeUtils
 import helium314.keyboard.latin.utils.LeakGuardHandlerWrapper
 import helium314.keyboard.latin.utils.LocaleUtils
 import helium314.keyboard.latin.ai.OfflineAiLoader
+import helium314.keyboard.latin.utils.FrameMeter
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.ProofreadHelper
 import helium314.keyboard.latin.utils.RecapitalizeMode
@@ -251,6 +252,7 @@ class LatinIME : InputMethodService(),
             // the phone's full refresh rate, for smooth glides and waves
             val rate = win.windowManager?.defaultDisplay?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 0f
             if (rate > 60f && win.attributes.preferredRefreshRate != rate) win.attributes = win.attributes.apply { preferredRefreshRate = rate }
+            FrameMeter.follow(win)
         }
 
         loadSettings()
@@ -558,6 +560,7 @@ class LatinIME : InputMethodService(),
     override fun setInputView(view: View) {
         super.setInputView(view)
         mInputView = view
+        FrameMeter.askForFastest(view)
         lastVoiceKeepScreenOn = null
         insetsUpdater = setInsetsOutlineProvider(view)
         updateSoftInputWindowLayoutParameters(inputView)
@@ -1150,6 +1153,7 @@ class LatinIME : InputMethodService(),
     fun onFinishInputViewInternal(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         Log.i(TAG, "onFinishInputView")
+        mInputView?.let { FrameMeter.noteScreen(it) }
         Conversation.forget()
         keyboardSwitcher.hideGifPicker()
         if (keyboardSwitcher.isOcrShowing) {
