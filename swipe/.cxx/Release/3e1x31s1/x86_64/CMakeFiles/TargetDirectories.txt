@@ -1,0 +1,3 @@
+/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64/CMakeFiles/jni_swipe.dir
+/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64/CMakeFiles/edit_cache.dir
+/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64/CMakeFiles/rebuild_cache.dir

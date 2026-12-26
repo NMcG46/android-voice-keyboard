@@ -1,0 +1,37 @@
+[
+{
+  "directory": "/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64",
+  "command": "/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android28 --sysroot=/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Djni_swipe_EXPORTS -I/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -O3 -DNDEBUG  -fPIC -O3 -flto -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections -std=gnu++20 -o CMakeFiles/jni_swipe.dir/jni_swipe.cpp.o -c /home/user/android-voice-keyboard/swipe/src/main/cpp/jni_swipe.cpp",
+  "file": "/home/user/android-voice-keyboard/swipe/src/main/cpp/jni_swipe.cpp"
+},
+{
+  "directory": "/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64",
+  "command": "/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android28 --sysroot=/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Djni_swipe_EXPORTS -I/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -O3 -DNDEBUG  -fPIC -O3 -flto -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections -std=gnu++20 -o CMakeFiles/jni_swipe.dir/engine/src/swipe_layout.cpp.o -c /home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_layout.cpp",
+  "file": "/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_layout.cpp"
+},
+{
+  "directory": "/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64",
+  "command": "/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android28 --sysroot=/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Djni_swipe_EXPORTS -I/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -O3 -DNDEBUG  -fPIC -O3 -flto -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections -std=gnu++20 -o CMakeFiles/jni_swipe.dir/engine/src/swipe_net.cpp.o -c /home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_net.cpp",
+  "file": "/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_net.cpp"
+},
+{
+  "directory": "/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64",
+  "command": "/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android28 --sysroot=/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Djni_swipe_EXPORTS -I/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -O3 -DNDEBUG  -fPIC -O3 -flto -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections -std=gnu++20 -o CMakeFiles/jni_swipe.dir/engine/src/swipe_fp16.cpp.o -c /home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_fp16.cpp",
+  "file": "/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_fp16.cpp"
+},
+{
+  "directory": "/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64",
+  "command": "/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android28 --sysroot=/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Djni_swipe_EXPORTS -I/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -O3 -DNDEBUG  -fPIC -O3 -flto -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections -std=gnu++20 -o CMakeFiles/jni_swipe.dir/engine/src/swipe_beam.cpp.o -c /home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_beam.cpp",
+  "file": "/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_beam.cpp"
+},
+{
+  "directory": "/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64",
+  "command": "/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android28 --sysroot=/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Djni_swipe_EXPORTS -I/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -O3 -DNDEBUG  -fPIC -O3 -flto -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections -std=gnu++20 -o CMakeFiles/jni_swipe.dir/engine/src/swipe_geo.cpp.o -c /home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_geo.cpp",
+  "file": "/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_geo.cpp"
+},
+{
+  "directory": "/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64",
+  "command": "/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android28 --sysroot=/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Djni_swipe_EXPORTS -I/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -O3 -DNDEBUG  -fPIC -O3 -flto -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections -std=gnu++20 -o CMakeFiles/jni_swipe.dir/engine/src/swipe_engine.cpp.o -c /home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_engine.cpp",
+  "file": "/home/user/android-voice-keyboard/swipe/src/main/cpp/engine/src/swipe_engine.cpp"
+}
+]

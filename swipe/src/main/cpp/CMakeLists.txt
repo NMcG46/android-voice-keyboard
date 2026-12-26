@@ -16,7 +16,9 @@ add_library(jni_swipe SHARED
     ${ENGINE}/src/swipe_engine.cpp)
 
 # Used only after a CPU check at runtime.
-set_source_files_properties(${ENGINE}/src/swipe_fp16.cpp PROPERTIES COMPILE_OPTIONS -march=armv8.2-a+fp16)
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set_source_files_properties(${ENGINE}/src/swipe_fp16.cpp PROPERTIES COMPILE_OPTIONS -march=armv8.2-a+fp16)
+endif()
 
 target_include_directories(jni_swipe PRIVATE ${ENGINE}/include)
 

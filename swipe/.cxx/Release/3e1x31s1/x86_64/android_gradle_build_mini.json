@@ -1,0 +1,27 @@
+{
+  "buildFiles": [
+    "/home/user/android-voice-keyboard/swipe/src/main/cpp/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/opt/sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/opt/sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/x86_64",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "jni_swipe::@6890427a1f51a3e7e1df": {
+      "artifactName": "jni_swipe",
+      "abi": "x86_64",
+      "output": "/home/user/android-voice-keyboard/swipe/build/intermediates/cxx/Release/3e1x31s1/obj/x86_64/libjni_swipe.so",
+      "runtimeFiles": []
+    }
+  }
+}
