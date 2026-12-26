@@ -51,17 +51,23 @@ object ModelDownloader {
         val url = "$BASE_URL/${model.archive}.tar.bz2"
         val tmpFile = File(ctx.cacheDir, "${model.archive}.tar.bz2")
         val outDir = File(ctx.filesDir, "models")
+        val partDir = File(ctx.filesDir, "models-part")
 
         Thread {
             try {
                 downloadFile(url, tmpFile, onState)
                 onState(DownloadState.Extracting)
-                extractTarBz2(tmpFile, outDir)
+                // Unpacked elsewhere first, so a half-finished model is never mistaken for a working one.
+                partDir.deleteRecursively()
+                extractTarBz2(tmpFile, partDir)
+                outDir.mkdirs()
+                if (!File(partDir, model.archive).renameTo(modelDir(ctx, model))) throw IOException("Couldn't save the model")
                 onState(DownloadState.Done)
             } catch (e: Exception) {
                 onState(DownloadState.Error(e.message ?: "Unknown error"))
             } finally {
                 tmpFile.delete()
+                partDir.deleteRecursively()
             }
         }.start()
     }

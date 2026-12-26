@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var wordsSub: TextView
     private lateinit var triggerSub: TextView
     private lateinit var soundSub: TextView
+    private lateinit var backupSub: TextView
     private lateinit var styleSub: TextView
     private lateinit var limitSub: TextView
     private lateinit var blockedSub: TextView
@@ -114,6 +115,9 @@ class MainActivity : AppCompatActivity() {
             prefs().edit().putBoolean(DictationPrefs.KEY_ALWAYS_SHOW, on).apply()
             WhisperAccessibilityService.instance?.refreshBubble()
         })
+        val backupRow = settingsRow("On-phone backup", "") { offerBackup() }
+        backupSub = backupRow.findViewWithTag("subtitle")
+        root.addView(backupRow)
         wordsSub = addTextRow(root, "Words to recognize", DictationPrefs.KEY_WORDS,
             "One per line, such as a name or business term.\nAdd mishearings after an equals sign:\nName = misheard one, misheard two")
         styleSub = addTextRow(root, "Writing style", DictationPrefs.KEY_STYLE,
@@ -302,9 +306,34 @@ class MainActivity : AppCompatActivity() {
         Updater.onChange = { runOnUiThread { refreshUpdateRow() } }
         Updater.onScreenShown(this)
         askForNotifications()
+        PhoneBackup.onChange = { runOnUiThread { refreshBackup() } }
+        if (intent.getBooleanExtra(PhoneBackup.EXTRA_OFFER, false)) {
+            intent.removeExtra(PhoneBackup.EXTRA_OFFER)
+            offerBackup()
+        }
+    }
+
+    private fun refreshBackup() {
+        backupSub.text = when {
+            PhoneBackup.status.isNotEmpty() -> PhoneBackup.status
+            PhoneBackup.isReady(this) -> "Ready. Your phone takes over when Google's limit runs out or you're offline."
+            else -> "Tap to download, so you can still talk when Google's free limit runs out or you're offline"
+        }
+    }
+
+    private fun offerBackup() {
+        if (PhoneBackup.downloading || PhoneBackup.isReady(this)) return
+        AlertDialog.Builder(this).setTitle("Get the on-phone backup?")
+            .setMessage("It's a free, one-time ${PhoneBackup.MODEL.sizeMb} MB download for English, so Wi-Fi is best. " +
+                "When Google's free limit runs out or you're offline, your phone writes your words itself. " +
+                "They appear when you finish instead of live, and cleanup is simpler.\n\nKeep the app open until it's done.")
+            .setPositiveButton("Download") { _, _ -> PhoneBackup.download(this) }
+            .setNegativeButton("Not now", null)
+            .show()
     }
 
     override fun onPause() {
+        PhoneBackup.onChange = null
         Updater.onChange = null
         Updater.visibleScreen = null
         super.onPause()
@@ -863,6 +892,7 @@ class MainActivity : AppCompatActivity() {
         val sttKey = AppPrefs.activeSttApiKey(prefs())
         val hasModel = LocalTranscriber.availableModels(this).isNotEmpty()
 
+        refreshBackup()
         soundSub.text = "${DictationPrefs.startSound(prefs()).label}. Never plays on silent or vibrate."
         triggerSub.text = DictationPrefs.trigger(prefs()).label
         cloudSwitch.isChecked = !useLocal
