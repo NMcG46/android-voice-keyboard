@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.CubicBezierEasing
@@ -23,14 +24,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.settings.getTransitionAnimationScale
+import kotlinx.coroutines.launch
 
 /*
  * Pages slide in from the right and back out again, over the page below, which moves a little. The finger can pull
@@ -65,20 +69,29 @@ class Slides(scale: Float) {
             .apply { targetContentZIndex = if (goingBack) -1f else 1f }
 }
 
-/** Lets the finger pull the page inside back from anywhere on it. It tells Android's own back what the finger does. */
+/**
+ * Lets the finger pull the page inside back from anywhere on it. It tells Android's own back what the finger does.
+ * When the page is the first one, [enabled] is false and pulling moves all of it aside to [leave].
+ */
 @SuppressLint("VisibleForTests")
 @Composable
-fun PullBack(enabled: Boolean, content: @Composable BoxScope.() -> Unit) {
+fun PullBack(enabled: Boolean, leave: (() -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val flick = with(LocalDensity.current) { FLICK.toPx() }
     var width by remember { mutableFloatStateOf(1f) }
     var pulled by remember { mutableFloatStateOf(0f) }
     var pulling by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val aside = remember { Animatable(0f) }
     fun event() = BackEventCompat(pulled, 0f, (pulled / width).coerceIn(0f, 1f), BackEventCompat.EDGE_LEFT)
     Box(
         Modifier.fillMaxSize().onSizeChanged { width = it.width.coerceAtLeast(1).toFloat() }.draggable(
             state = rememberDraggableState { delta ->
                 pulled += delta
+                if (!enabled) {
+                    scope.launch { aside.snapTo(pulled.coerceAtLeast(0f)) }
+                    return@rememberDraggableState
+                }
                 if (!pulling && pulled > 0f) {
                     pulling = true
                     dispatcher?.dispatchOnBackStarted(event())
@@ -86,16 +99,22 @@ fun PullBack(enabled: Boolean, content: @Composable BoxScope.() -> Unit) {
                 if (pulling) dispatcher?.dispatchOnBackProgressed(event())
             },
             orientation = Orientation.Horizontal,
-            enabled = enabled,
+            enabled = enabled || leave != null,
             onDragStarted = { pulled = 0f },
             onDragStopped = { speed ->
+                if (!enabled) {
+                    if (speed > flick && pulled > 0f || pulled > width * LEAVES_AT && speed > -flick) {
+                        aside.animateTo(width, tween(160, easing = LinearEasing))
+                        leave?.invoke()
+                    } else aside.animateTo(0f, tween(220))
+                }
                 if (pulling) {
                     pulling = false
                     if (speed > flick || pulled > width * LEAVES_AT && speed > -flick) dispatcher?.onBackPressed()
                     else dispatcher?.dispatchOnBackCancelled()
                 }
             }
-        ),
+        ).graphicsLayer { translationX = aside.value },
         content = content
     )
 }

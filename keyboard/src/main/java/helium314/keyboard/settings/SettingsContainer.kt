@@ -27,6 +27,7 @@ import helium314.keyboard.settings.screens.createLanguageSettings
 import helium314.keyboard.settings.screens.createLayoutSettings
 import helium314.keyboard.settings.screens.createPreferencesSettings
 import helium314.keyboard.settings.screens.createTextExpanderSettings
+import helium314.keyboard.settings.screens.createMakeItYoursSettings
 import helium314.keyboard.settings.screens.createSoundVibrationSettings
 import helium314.keyboard.settings.screens.createToolbarSettings
 
@@ -182,6 +183,7 @@ private val modules = listOf(
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_PREFERENCES, SettingsDestination.Preferences, R.string.settings_screen_preferences, iconRes = R.drawable.ic_settings_preferences, provider = ::createPreferencesSettings),
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_SOUND, SettingsDestination.SoundVibration, R.string.settings_screen_sound_vibration, iconRes = R.drawable.ic_keyboard_sound, provider = ::createSoundVibrationSettings),
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_APPEARANCE, SettingsDestination.Appearance, R.string.settings_screen_appearance, iconRes = R.drawable.ic_settings_appearance, provider = ::createAppearanceSettings),
+    SettingsModule(SettingsWithoutKey.SCREEN_NAV_YOURS, SettingsDestination.MakeItYours, R.string.yours_title, iconRes = R.drawable.ic_keyboard_colors, provider = ::createMakeItYoursSettings),
     SettingsModule(SettingsWithoutKey.SCREEN_APPEARANCE_THEME, SettingsDestination.AppearanceTheme, R.string.settings_screen_theme, provider = ::createThemeSettings, hasNavigationRow = false),
     SettingsModule(SettingsWithoutKey.SCREEN_APPEARANCE_BORDERS, SettingsDestination.AppearanceTheme, R.string.key_borders, provider = ::createKeyBorderSettings, hasNavigationRow = false),
     SettingsModule(SettingsWithoutKey.SCREEN_APPEARANCE_SIZE, SettingsDestination.AppearanceSize, R.string.settings_category_size_layout_fonts, provider = ::createSizeLayoutSettings, hasNavigationRow = false),
@@ -211,6 +213,13 @@ private fun createSettings(context: Context): List<Pair<Setting, String?>> = bui
 }
 
 object SettingsWithoutKey {
+    const val SCREEN_NAV_YOURS = "screen_nav_yours"
+    // they change settings that have a row of their own on another page
+    const val YOURS_COLORS = "yours_colors"
+    const val YOURS_LETTER_SIZE = "yours_letter_size"
+    const val YOURS_SHAPE = "yours_shape"
+    const val YOURS_CORNERS = "yours_corners"
+    const val YOURS_HEIGHT = "yours_height"
     const val EDIT_PERSONAL_DICTIONARY = "edit_personal_dictionary"
     const val SETUP_WIZARD = "setup_wizard"
     const val APP = "app"

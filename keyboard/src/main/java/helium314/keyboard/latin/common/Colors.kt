@@ -85,6 +85,9 @@ interface Colors {
         return drawable
     }
 
+    /** Whether the corners of [drawable] are no longer the drawn ones. */
+    fun hasOwnKeyBorderRadius(drawable: Drawable?) = (drawable?.current ?: drawable) in appliedRadii
+
     fun applyKeyBorderRadius(drawable: Drawable?, radiusPx: Float) {
         val current = drawable?.current ?: drawable ?: return
         if (appliedRadii[current] == radiusPx) return

@@ -215,6 +215,8 @@ open class KeyboardParams {
                 mRelativeHorizontalGap = horizontalGapStandard
                 mRelativeVerticalGap = verticalGapStandard
             }
+            mRelativeHorizontalGap *= Settings.getValues().mKeyGapSide
+            mRelativeVerticalGap *= Settings.getValues().mKeyGapRow
             mHorizontalGap = (mRelativeHorizontalGap * width).toInt()
             mVerticalGap = (mRelativeVerticalGap * height).toInt()
 

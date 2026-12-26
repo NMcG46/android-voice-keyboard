@@ -192,6 +192,7 @@ open class KeyboardView @JvmOverloads constructor(
         mKeyboard = keyboard
         val sv = Settings.getValues()
         mSettingsValues = sv
+        mTypeface = Settings.getInstance().customTypeface
         // Compute text scale factor from the keyboard's height scale.
         // The standard Heliboard formula scales text with the square root of height scale
         // so text scales comfortably without blowing up or shrinking too fast.
@@ -459,11 +460,17 @@ open class KeyboardView @JvmOverloads constructor(
                 key.hasFunctionalBackground() -> false
                 else -> radiusDp == DRAWN_KEY_RADIUS
             }
-            if (!isDefault) {
+            if (!isDefault || radiusDp >= 0f && mColors.hasOwnKeyBorderRadius(drawBackground)) {
                 val radiusPx = radiusDp * resources.displayMetrics.density
                 mColors.applyKeyBorderRadius(drawBackground, radiusPx)
             }
         }
+
+        val look = mSettingsValues ?: Settings.getValues()
+        // popups and suggestions stay as they are, they lie on top of keys
+        val styled = mColors.hasKeyBorders && this !is PopupKeysKeyboardView && !(customColor != 0 && editBg != null)
+        val radius = if (styled) keyRadius(key, look).coerceAtMost(min(keyWidth, keyHeight) / 2f) else 0f
+        if (styled && look.mKeyDepth > 0f) keyShape.drawDepth(canvas, keyWidth, keyHeight, radius, look, mColors)
 
         drawBackground.setBounds(0, 0, bgWidth, bgHeight)
         canvas.translate(bgX.toFloat(), bgY.toFloat())
@@ -479,7 +486,10 @@ open class KeyboardView @JvmOverloads constructor(
         }
         if (isSelected) drawBackground.setColorFilter(Color.argb(0x80, 0, 0, 0), PorterDuff.Mode.SRC_ATOP)
         
+        val seeThrough = styled && look.mKeyOpacity < 1f && !key.hasActionKeyBackground()
+        if (seeThrough) drawBackground.alpha = (255 * look.mKeyOpacity).toInt()
         drawBackground.draw(canvas)
+        if (seeThrough) drawBackground.alpha = 255
         
         if (isSelected) drawBackground.clearColorFilter()
         if (hasCustomTint) {
@@ -498,6 +508,20 @@ open class KeyboardView @JvmOverloads constructor(
             }
         }
         canvas.translate(-bgX.toFloat(), -bgY.toFloat())
+        if (styled && look.mKeyOutline > 0f) keyShape.drawOutline(canvas, keyWidth, keyHeight, radius, look, mColors)
+    }
+
+    private val keyShape by lazy { KeyShape(resources.displayMetrics.density) }
+
+    private fun keyRadius(key: Key, sv: SettingsValues): Float {
+        val dp = when {
+            key.hasActionKeyBackground() -> sv.mKeyBorderRadiusAction
+            key.hasFunctionalBackground() && sv.mKeyBorderRadiusFunctional == Defaults.PREF_KEY_BORDER_RADIUS_FUNCTIONAL ->
+                if (key.code == KeyCode.SYMBOL_ALPHA || key.code == KeyCode.SYMBOL || key.code == KeyCode.ALPHA) PILL_KEY_RADIUS else sv.mKeyBorderRadius
+            key.hasFunctionalBackground() -> sv.mKeyBorderRadiusFunctional
+            else -> sv.mKeyBorderRadius
+        }
+        return (if (dp < 0f) DRAWN_KEY_RADIUS else dp) * resources.displayMetrics.density
     }
 
     protected open fun onDrawKeyTopVisuals(key: Key, canvas: Canvas, paint: Paint, params: KeyDrawParams) {

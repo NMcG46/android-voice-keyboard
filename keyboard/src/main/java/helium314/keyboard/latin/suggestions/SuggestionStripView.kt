@@ -1721,6 +1721,12 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         return minOf(baseDim, maxSingleKeyWidth).coerceIn(minDim, maxDim)
     }
 
+    /** Around the icons of the toolbar, so they have the size the person picked. */
+    private fun iconPadding(button: Int): Int {
+        val icon = button * 0.6f * Settings.getValues().mToolbarIconScale
+        return ((button - icon) / 2).toInt().coerceIn((3 * resources.displayMetrics.density).toInt(), button / 3)
+    }
+
     private fun rebuildToolbarKeys() {
         KeyboardIconsSet.instance.loadIcons(context)
         toolbar.removeAllViews()
@@ -1734,7 +1740,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val isPassword = InputTypeUtils.isAnyPasswordInputType(KeyboardSwitcher.getInstance().latinIME?.currentInputEditorInfo?.inputType ?: 0)
         val effectiveDim = getEffectiveKeyDimension()
         val density = resources.displayMetrics.density
-        val keyPadding = Math.round(effectiveDim * 0.2f).coerceIn((3 * density).toInt(), (effectiveDim / 4))
+        val keyPadding = iconPadding(effectiveDim)
 
         // Expand key sizing - always square (effectiveDim x effectiveDim)
         toolbarExpandKey.minimumWidth = 0
@@ -1847,7 +1853,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
 
         val density = resources.displayMetrics.density
-        val keyPadding = Math.round(singleKeyWidth * 0.2f).coerceIn((3 * density).toInt(), (singleKeyWidth / 4))
+        val keyPadding = iconPadding(singleKeyWidth)
         // Floating mode: keep full toolbar keys square like the pinned keys and spread them with
         // margins, instead of stretching each key to an equal share of the strip width
         val spreadWithMargins = useEqualSpacing && FloatingKeyboardManager.isFloatingMode(context)
@@ -1889,7 +1895,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     fun onFloatingKeyboardScaleChanged() {
         val effectiveDim = getEffectiveKeyDimension()
         val density = resources.displayMetrics.density
-        val expandPadding = Math.round(effectiveDim * 0.2f).coerceIn((3 * density).toInt(), (effectiveDim / 4))
+        val expandPadding = iconPadding(effectiveDim)
 
         toolbarExpandKey.minimumWidth = 0
         toolbarExpandKey.minimumHeight = 0

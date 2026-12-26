@@ -82,7 +82,7 @@ fun SettingsNavHost(
 
     // the search results open the screen of a setting with it, see SettingsJump
     CompositionLocalProvider(LocalSettingsNavController provides navController) {
-    PullBack(enabled = page != null && navController.previousBackStackEntry != null) {
+    PullBack(enabled = page != null && navController.previousBackStackEntry != null, leave = onClickBack) {
     NavHost(
         navController = navController,
         startDestination = startDestination ?: SettingsDestination.Settings,
@@ -135,6 +135,9 @@ fun SettingsNavHost(
         }
         composable(SettingsDestination.Appearance) {
             AppearanceScreen(onClickBack = ::goBack)
+        }
+        composable(SettingsDestination.MakeItYours) {
+            helium314.keyboard.settings.screens.MakeItYoursScreen(onClickBack = ::goBack)
         }
         composable(SettingsDestination.AppearanceTheme) {
             ThemeScreen(onClickBack = ::goBack)
@@ -226,6 +229,8 @@ object SettingsDestination {
     const val AIIntegration = "ai_integration"
     const val Debug = "debug"
     const val Appearance = "appearance"
+    /** The app can open this one with the "screen" extra. */
+    const val MakeItYours = "make_it_yours"
     const val AppearanceTheme = "appearance_theme"
     const val AppearanceSize = "appearance_size"
     const val AppearanceEmoji = "appearance_emoji"

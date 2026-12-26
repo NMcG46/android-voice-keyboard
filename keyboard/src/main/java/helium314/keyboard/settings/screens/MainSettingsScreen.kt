@@ -52,6 +52,7 @@ import helium314.keyboard.settings.NextScreenIcon
 import helium314.keyboard.settings.preferences.PreferenceCategory
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.SettingsActivity
+import helium314.keyboard.settings.SettingsDestination
 import helium314.keyboard.settings.Theme
 import helium314.keyboard.settings.initPreview
 import helium314.keyboard.settings.preferences.Preference
@@ -151,6 +152,12 @@ fun MainSettingsScreen(
                             description = enabledSubtypesDescription,
                             onClick = onClickLanguage,
                             icon = R.drawable.ic_settings_languages
+                        ) { NextScreenIcon() }
+                        Preference(
+                            name = stringResource(R.string.yours_title),
+                            description = stringResource(R.string.yours_summary),
+                            onClick = { SettingsDestination.navigateTo(SettingsDestination.MakeItYours) },
+                            icon = R.drawable.ic_keyboard_colors
                         ) { NextScreenIcon() }
                         Preference(
                             name = stringResource(R.string.settings_screen_appearance),

@@ -66,6 +66,14 @@ object Defaults {
     const val PREF_THEME_COLORS = KeyboardTheme.THEME_APP
     const val PREF_THEME_COLORS_NIGHT = KeyboardTheme.THEME_APP
     const val PREF_THEME_KEY_BORDERS = true
+    const val PREF_LOOK_FONT_WEIGHT = 400
+    const val PREF_KEY_GAP_SIDE = 1f
+    const val PREF_KEY_GAP_ROW = 1f
+    const val PREF_KEY_OPACITY = 1f
+    const val PREF_KEY_DEPTH = 0f
+    const val PREF_KEY_OUTLINE = 0f
+    const val PREF_TOOLBAR_HEIGHT_SCALE = 1f
+    const val PREF_TOOLBAR_ICON_SCALE = 1f
     val PREF_KEY_BORDER_RADIUS get() = KeyboardLook.current.keyCorner
     const val PREF_KEY_BORDER_RADIUS_FUNCTIONAL = 25f
     const val PREF_KEY_BORDER_RADIUS_ACTION = 25f

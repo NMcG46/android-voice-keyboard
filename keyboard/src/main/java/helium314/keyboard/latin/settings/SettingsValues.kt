@@ -136,6 +136,15 @@ open class SettingsValues(
     val mNarrowKeyGapsLevel: Int
     val mThemeKeyBorders: Boolean
     val mKeyBorderRadius: Float
+    /** times the usual space between keys */
+    val mKeyGapSide: Float
+    val mKeyGapRow: Float
+    val mKeyOpacity: Float
+    /** in dp */
+    val mKeyDepth: Float
+    val mKeyOutline: Float
+    val mToolbarHeightScale: Float
+    val mToolbarIconScale: Float
     val mKeyBorderRadiusFunctional: Float
     val mKeyBorderRadiusAction: Float
     val mShowMorePopupKeys: String
@@ -482,6 +491,13 @@ open class SettingsValues(
         mNarrowKeyGaps = prefs.getBoolean(Settings.PREF_NARROW_KEY_GAPS, Defaults.PREF_NARROW_KEY_GAPS)
         mNarrowKeyGapsLevel = prefs.getInt(Settings.PREF_NARROW_KEY_GAPS_LEVEL, Defaults.PREF_NARROW_KEY_GAPS_LEVEL)
         mThemeKeyBorders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
+        mKeyGapSide = prefs.getFloat(Settings.PREF_KEY_GAP_SIDE, Defaults.PREF_KEY_GAP_SIDE)
+        mKeyGapRow = prefs.getFloat(Settings.PREF_KEY_GAP_ROW, Defaults.PREF_KEY_GAP_ROW)
+        mKeyOpacity = prefs.getFloat(Settings.PREF_KEY_OPACITY, Defaults.PREF_KEY_OPACITY)
+        mKeyDepth = prefs.getFloat(Settings.PREF_KEY_DEPTH, Defaults.PREF_KEY_DEPTH)
+        mKeyOutline = prefs.getFloat(Settings.PREF_KEY_OUTLINE, Defaults.PREF_KEY_OUTLINE)
+        mToolbarHeightScale = prefs.getFloat(Settings.PREF_TOOLBAR_HEIGHT_SCALE, Defaults.PREF_TOOLBAR_HEIGHT_SCALE)
+        mToolbarIconScale = prefs.getFloat(Settings.PREF_TOOLBAR_ICON_SCALE, Defaults.PREF_TOOLBAR_ICON_SCALE)
         mKeyBorderRadius = prefs.getFloat(Settings.PREF_KEY_BORDER_RADIUS, Defaults.PREF_KEY_BORDER_RADIUS)
         mKeyBorderRadiusFunctional = prefs.getFloat(Settings.PREF_KEY_BORDER_RADIUS_FUNCTIONAL, Defaults.PREF_KEY_BORDER_RADIUS_FUNCTIONAL)
         mKeyBorderRadiusAction = prefs.getFloat(Settings.PREF_KEY_BORDER_RADIUS_ACTION, Defaults.PREF_KEY_BORDER_RADIUS_ACTION)

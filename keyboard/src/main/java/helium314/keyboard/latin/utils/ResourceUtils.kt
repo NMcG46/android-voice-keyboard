@@ -16,6 +16,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import helium314.keyboard.keyboard.KeyboardLook
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
 
 object ResourceUtils {
@@ -84,7 +85,7 @@ object ResourceUtils {
             val scaledHeight = (defaultHeight * sFloatingKeyboardScaleOverride).toInt()
             return scaledHeight.coerceIn((24 * res.displayMetrics.density).toInt(), defaultHeight)
         }
-        return defaultHeight
+        return (defaultHeight * Settings.getValues().mToolbarHeightScale).toInt()
     }
 
     fun getSecondaryKeyboardHeight(res: Resources, settingsValues: SettingsValues): Int {

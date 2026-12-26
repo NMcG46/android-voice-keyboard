@@ -2301,7 +2301,7 @@ class LatinIME : InputMethodService(),
     }
 
     @Suppress("DEPRECATION")
-    private fun setNavigationBarColor() {
+    fun setNavigationBarColor() {
         val window = window?.window ?: return
         if (window.isRemovedFromWindowManager()) return // changing it would throw (#1127)
         if (!originalNavBarSaved && window.navigationBarColor != Color.TRANSPARENT) {

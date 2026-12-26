@@ -33,7 +33,7 @@ object KeyboardBottomRowGeometry {
         val topPadding = if (isFloating) 0 else res.getFraction(R.fraction.config_keyboard_top_padding_holo, totalHeight, totalHeight).toInt()
         val bottomPadding = if (isFloating) 0 else (res.getFraction(R.fraction.config_keyboard_bottom_padding_holo, totalHeight, totalHeight) * sv.mBottomPaddingScale).toInt()
 
-        val verticalGap = if (sv.mNarrowKeyGaps) {
+        val usualGap = if (sv.mNarrowKeyGaps) {
             val verticalGapStandard = res.getFraction(R.fraction.config_key_vertical_gap_holo, totalHeight, totalHeight)
             val verticalGapNarrow = res.getFraction(R.fraction.config_key_vertical_gap_holo_narrow, totalHeight, totalHeight)
             val level = sv.mNarrowKeyGapsLevel
@@ -51,6 +51,7 @@ object KeyboardBottomRowGeometry {
             res.getFraction(R.fraction.config_key_vertical_gap_holo, totalHeight, totalHeight).toInt()
         }
 
+        val verticalGap = (usualGap * sv.mKeyGapRow).toInt()
         val baseHeight = totalHeight - topPadding - bottomPadding + verticalGap
         val rowCount = KeyboardParams.DEFAULT_KEYBOARD_ROWS + if (sv.mShowsNumberRow) 1 else 0
         val rowHeight = baseHeight.toFloat() / rowCount

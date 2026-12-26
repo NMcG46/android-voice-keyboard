@@ -239,7 +239,7 @@ class KeyboardMenuView @JvmOverloads constructor(
             MenuTile.SIZE -> showSize()
             MenuTile.COLORS -> {
                 switcher.closeMenu()
-                switcher.latinIME?.launchSettings("appearance_theme")
+                switcher.latinIME?.launchSettings("make_it_yours")
             }
             MenuTile.SOUND -> flip(Settings.PREF_SOUND_ON, Defaults.PREF_SOUND_ON)
             MenuTile.VIBRATION -> flip(Settings.PREF_VIBRATE_ON, Defaults.PREF_VIBRATE_ON)

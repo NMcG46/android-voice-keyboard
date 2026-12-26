@@ -31,6 +31,7 @@ import helium314.keyboard.keyboard.KeyboardActionListener
 import helium314.keyboard.latin.AudioAndHapticFeedbackManager
 import helium314.keyboard.latin.InputAttributes
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.look.KeyboardFont
 import helium314.keyboard.latin.RichInputMethodManager
 import helium314.keyboard.latin.RichInputMethodSubtype
 import helium314.keyboard.latin.common.StringUtils
@@ -282,11 +283,7 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         if (!sCustomTypefaceLoaded) {
             val context = mContext
             if (context != null) {
-                try {
-                    sCachedTypeface = Typeface.createFromFile(getCustomFontFile(context))
-                } catch (ignored: Exception) {
-                    sCachedTypeface = KeyboardLook.current.font(context)
-                }
+                sCachedTypeface = KeyboardFont.current(context)
             }
         }
         sCustomTypefaceLoaded = true
@@ -321,6 +318,17 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         const val PREF_THEME_COLORS_NIGHT = "theme_colors_night"
         const val PREF_THEME_KEY_BORDERS = "theme_key_borders"
         const val PREF_KEY_BORDER_RADIUS = "key_border_radius"
+        // the "Make it yours" page
+        const val PREF_LOOK_FONT = "look_font"
+        const val PREF_LOOK_FONT_WEIGHT = "look_font_weight"
+        const val PREF_KEY_GAP_SIDE = "key_gap_side"
+        const val PREF_KEY_GAP_ROW = "key_gap_row"
+        const val PREF_KEY_OPACITY = "key_opacity"
+        const val PREF_KEY_DEPTH = "key_depth"
+        const val PREF_KEY_OUTLINE = "key_outline"
+        const val PREF_TOOLBAR_HEIGHT_SCALE = "toolbar_height_scale"
+        const val PREF_TOOLBAR_ICON_SCALE = "toolbar_icon_scale"
+        const val PREF_MY_LOOKS = "my_looks"
         const val PREF_KEY_BORDER_RADIUS_FUNCTIONAL = "key_border_radius_functional"
         const val PREF_KEY_BORDER_RADIUS_ACTION = "key_border_radius_action"
         const val PREF_THEME_DAY_NIGHT = "theme_auto_day_night"

@@ -32,6 +32,7 @@ private fun lineOf(page: String?): Int = when (page) {
     SettingsDestination.Languages, SettingsDestination.LanguagesList, SettingsDestination.Layouts, "subtype" -> R.string.closing_languages
     SettingsDestination.Appearance, SettingsDestination.AppearanceTheme, SettingsDestination.AppearanceKeys, "colors", "colors_night" ->
         R.string.closing_appearance
+    SettingsDestination.MakeItYours -> R.string.closing_yours
     SettingsDestination.AppearanceSize -> R.string.closing_size
     SettingsDestination.AppearanceEmoji -> R.string.closing_emoji
     SettingsDestination.SoundVibration -> R.string.closing_sound

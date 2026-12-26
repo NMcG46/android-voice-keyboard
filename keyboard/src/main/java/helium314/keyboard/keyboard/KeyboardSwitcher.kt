@@ -1523,6 +1523,12 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
         mCjkCandidateStripView = inputView.findViewById(R.id.cjk_candidate_strip_view)
         mStylePreviewStripView = inputView.findViewById(R.id.style_preview_strip_view)
         mStripContainer = inputView.findViewById(R.id.strip_container)
+        mStripContainer?.let { strips ->
+            // everything that takes the place of the toolbar is as high as it
+            val usual = displayContext.resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height)
+            val height = ResourceUtils.getSuggestionsStripHeight(displayContext.resources)
+            for (i in 0 until strips.childCount) strips.getChildAt(i).layoutParams.let { if (it.height == usual) it.height = height }
+        }
 
         prefs.registerOnSharedPreferenceChangeListener(mSuggestionStripView)
         prefs.registerOnSharedPreferenceChangeListener(mClipboardHistoryView)
@@ -1574,6 +1580,24 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
 
     val localeAndConfidenceInfo: String?
         get() = mLatinIME?.localeAndConfidenceInfo
+
+    /**
+     * Shows a changed look on the open keyboard without closing it. [everything] also builds the views anew,
+     * which colors and fonts need.
+     */
+    fun refreshLook(everything: Boolean) {
+        mThemeNeedsReload = mThemeNeedsReload || everything
+        val latinIme = mLatinIME ?: return
+        if (!latinIme.isInputViewShown) {
+            mThemeNeedsReload = true
+            return
+        }
+        if (everything) {
+            updateKeyboardTheme(latinIme.displayContext ?: latinIme)
+            latinIme.setNavigationBarColor()
+        } else KeyboardLayoutSet.onKeyboardThemeChanged()
+        reloadKeyboard()
+    }
 
     fun setThemeNeedsReload() {
         mThemeNeedsReload = true
