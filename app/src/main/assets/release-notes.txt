@@ -1,3 +1,9 @@
+1.24
+- Your keyboard now follows the conversation. Words from the messages on your screen come up first, and new ones count as they arrive.
+- Names in the chat are offered as you type, and small typos in them get fixed, even if no dictionary knows them.
+- The words it reads stay on your phone and are forgotten when the keyboard closes. Passwords, private boxes and apps you've blocked are never read.
+- Prefer it off? It's called "Follow the conversation", in the keyboard's settings under Suggestions.
+
 1.23
 Size: 22.3 MB
 - Make it yours! One page for colors, fonts, key shapes, spacing and more. Your real keyboard stays open and changes while you slide.

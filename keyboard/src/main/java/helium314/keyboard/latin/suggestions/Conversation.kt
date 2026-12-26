@@ -99,7 +99,7 @@ class Talk private constructor(private val words: Map<String, Said>, private val
         val best = results.firstOrNull()?.mScore ?: 0
         val behindBest = (best - 1).coerceAtLeast(WEAK_SCORE)
         var added = 0
-        for ((key, said) in words.entries.sortedByDescending { it.value.recency }) {
+        for ((key, said) in words) { // latest first
             if (added == 2) break
             if (!said.sure && key != lower || key.length < 3) continue
             val same = key == lower
