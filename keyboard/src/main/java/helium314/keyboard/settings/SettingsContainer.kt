@@ -46,6 +46,11 @@ class SettingsContainer(context: Context) {
         settingsWithScreens.forEach { (setting, destination) -> if (destination != null && !containsKey(setting.key)) put(setting.key, destination) }
     }
 
+    internal val all: List<Setting> get() = list
+
+    /** title and destination of the pages that have a row somewhere */
+    internal val pages: List<Pair<String, String>> = modules.filter { it.hasNavigationRow }.map { it.getTitle(context) to it.destination }
+
     operator fun get(key: Any): Setting? = map[key]
 
     fun screenOf(key: String): String? = screens[key]

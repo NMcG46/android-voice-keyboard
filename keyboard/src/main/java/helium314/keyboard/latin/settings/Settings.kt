@@ -400,6 +400,7 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         const val PREF_UNFOLDED_SIDE_PADDING_SCALE_PREFIX = "side_padding_scale_large"
         const val PREF_FONT_SCALE = "font_scale"
         const val PREF_SECONDARY_FONT_SCALE = "secondary_font_scale"
+        const val PREF_SUGGESTION_FONT_SCALE = "suggestion_font_scale"
         const val PREF_EMOJI_FONT_SCALE = "emoji_font_scale"
         const val PREF_USE_SYSTEM_EMOJI = "use_system_emoji"
         const val PREF_EMOJI_KEY_FIT = "emoji_key_fit"

@@ -443,6 +443,15 @@ fun createSizeLayoutSettings(context: Context) = listOf(
             description = { "${(100 * it).roundToInt()}%" }
         ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
     },
+    Setting(context, Settings.PREF_SUGGESTION_FONT_SCALE, R.string.prefs_suggestion_font_scale) { def ->
+        SliderPreference(
+            name = def.title,
+            key = def.key,
+            default = Defaults.PREF_SUGGESTION_FONT_SCALE,
+            range = 0.6f..1.6f,
+            description = { "${(100 * it).roundToInt()}%" }
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
     Setting(context, Settings.PREF_SPACE_BAR_TEXT, R.string.prefs_space_bar_text) {
         TextInputPreference(it, Defaults.PREF_SPACE_BAR_TEXT)
     },

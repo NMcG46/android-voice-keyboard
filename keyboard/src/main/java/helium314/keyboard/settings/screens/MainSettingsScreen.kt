@@ -47,6 +47,7 @@ import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.settings.ClosingLine
 import helium314.keyboard.settings.NextScreenIcon
 import helium314.keyboard.settings.preferences.PreferenceCategory
 import helium314.keyboard.settings.SearchSettingsScreen
@@ -231,6 +232,7 @@ fun MainSettingsScreen(
                         ) { NextScreenIcon() }
                     }
                 }
+                ClosingLine()
             }
         }
     }

@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -56,6 +58,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 fun SettingsNavHost(
     onClickBack: () -> Unit,
     startDestination: String? = null,
+    startSetting: String? = null,
 ) {
     val navController = rememberNavController()
     val dir = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
@@ -69,6 +72,13 @@ fun SettingsNavHost(
                 navController.navigate(route)
             }
         }
+    }
+
+    // found by the search of the app around the keyboard
+    var searched by rememberSaveable { mutableStateOf(startSetting) }
+    LaunchedEffect(navController) {
+        searched?.let { showSetting(navController, it) }
+        searched = null
     }
 
     // duration does not change when system setting changes, but that's rare enough to not care

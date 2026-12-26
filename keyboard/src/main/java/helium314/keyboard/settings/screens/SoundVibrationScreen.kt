@@ -178,7 +178,7 @@ private fun PhoneHints(changes: Int) {
                 name = stringResource(R.string.hint_all_good),
                 description = stringResource(R.string.hint_all_good_summary, SYSTEM_VOLUME, volume),
                 onClick = { showVolume(ctx) },
-                icon = R.drawable.ic_check_circle_outline,
+                icon = R.drawable.ic_check_circle_filled,
             )
             Preference(
                 name = stringResource(R.string.key_feedback_try),

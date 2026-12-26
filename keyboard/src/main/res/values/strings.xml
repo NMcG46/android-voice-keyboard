@@ -927,11 +927,12 @@
     <!-- Title of the setting for setting side padding -->
     <string name="prefs_side_padding_scale">Side padding scale</string>
     <!-- Title of the setting for adjusting font size on the keyboard -->
-    <string name="prefs_font_scale">Keyboard font scale</string>
-    <string name="prefs_secondary_font_scale">Secondary character font scale</string>
-    <string name="clipboard_font_scale">Clipboard history font scale</string>
+    <string name="prefs_font_scale">Letter size</string>
+    <string name="prefs_suggestion_font_scale">Size of suggested words</string>
+    <string name="prefs_secondary_font_scale">Size of the small symbols on keys</string>
+    <string name="clipboard_font_scale">Clipboard text size</string>
     <!-- Title of the setting for adjusting font size in emoji view -->
-    <string name="prefs_emoji_font_scale">Emoji view font scale</string>
+    <string name="prefs_emoji_font_scale">Emoji size</string>
     <!-- Title of the setting for adjusting emoji key size to fit emoji size in emoji view -->
     <string name="prefs_emoji_key_fit">Scale emoji key size with font size</string>
     <!-- Title of the setting for setting default emoji skin tone -->
@@ -2366,6 +2367,25 @@ New dictionary:
     <string name="voice_futo_models_title">FUTO Voice Models (ACFT)</string>
     <string name="button_browse">Browse</string>
 
+    <!-- One line at the bottom of each settings page -->
+    <string name="closing_settings">Make it yours. You can always change your mind.</string>
+    <string name="closing_languages">Type in the words that feel like home.</string>
+    <string name="closing_appearance">A keyboard you like looking at is nicer to type on.</string>
+    <string name="closing_size">Big thumbs, small thumbs, all are welcome.</string>
+    <string name="closing_emoji">A little smile says a lot.</string>
+    <string name="closing_sound">Small sounds can make a day better.</string>
+    <string name="closing_preferences">The little things are what make it feel like you.</string>
+    <string name="closing_toolbar">Keep what you love close at hand.</string>
+    <string name="closing_gestures">Go ahead, let your finger do the sliding.</string>
+    <string name="closing_correction">Typos happen to everyone. We\'ve got you.</string>
+    <string name="closing_suggestions">It learns from you, and it all stays on your phone.</string>
+    <string name="closing_text_expander">Type less, say more.</string>
+    <string name="closing_words">Your words, your way.</string>
+    <string name="closing_storage">A little tidying goes a long way.</string>
+    <string name="closing_advanced">Curious? Have a look around.</string>
+    <string name="closing_about">Thank you for typing with us.</string>
+    <string name="closing_other">Made with care for your thumbs.</string>
+
     <!-- GIFs -->
     <string name="gif">GIF</string>
     <string name="menu_gif">GIFs</string>
@@ -2412,6 +2432,7 @@ New dictionary:
         <item>space_long_press|language switch long press</item>
         <item>keyboard_height_scale|size big small tall</item>
         <item>font_scale|text size letters big small</item>
+        <item>suggestion_font_scale|text size prediction words big small</item>
         <item>vibrate_on|haptic feedback vibration buzz</item>
         <item>vibration_duration_settings|haptic feedback strength</item>
         <item>sound_on|click audio tone noise</item>

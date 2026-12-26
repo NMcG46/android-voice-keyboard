@@ -119,6 +119,7 @@ fun CategorizedSettingsScreen(
                     }
                 }
             }
+            ClosingLine()
         }
     }
 }

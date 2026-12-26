@@ -173,7 +173,7 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                             }
                         }
                     else {
-                        val startScreen = intent?.getStringExtra("screen")
+                        val startScreen = intent?.getStringExtra(KeyboardSearch.SCREEN)
                         Scaffold(
                             contentWindowInsets = WindowInsets.safeDrawing,
                             snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) }
@@ -183,7 +183,8 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                                     .fillMaxSize()
                                     .padding(scaffoldPadding)
                             ) {
-                                SettingsNavHost(onClickBack = { this@SettingsActivity.finish() }, startDestination = startScreen)
+                                SettingsNavHost(onClickBack = { this@SettingsActivity.finish() }, startDestination = startScreen,
+                                    startSetting = intent?.getStringExtra(KeyboardSearch.SETTING))
                                 if (showWelcomeWizard) {
                                     WelcomeWizard(
                                         close = {

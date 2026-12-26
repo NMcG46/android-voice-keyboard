@@ -142,6 +142,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             word.setOnLongClickListener(this)
             if (customTypeface != null)
                 word.typeface = customTypeface
+            word.setTextSize(TypedValue.COMPLEX_UNIT_PX, word.textSize * Settings.getValues().mSuggestionFontScale)
             colors.setBackground(word, ColorType.STRIP_BACKGROUND)
             wordViews.add(word)
             val divider = inflater.inflate(R.layout.suggestion_divider, null)

@@ -180,6 +180,7 @@ fun SearchSettingsScreen(
                                 }
                             }
                         }
+                        item(key = "closing line") { ClosingLine() }
                     }
                 }
             }
@@ -347,6 +348,7 @@ fun <T: Any?> SearchScreen(
                             items(items) {
                                 itemContent(it)
                             }
+                            if (searchText.text.isBlank()) item { ClosingLine() }
                         }
                     }
                 }
