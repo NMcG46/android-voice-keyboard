@@ -176,7 +176,7 @@ fun WelcomeWizard(
 
                         Spacer(Modifier.weight(1f))
 
-                        androidx.compose.material3.FilledTonalButton(onClick = action) {
+                        androidx.compose.material3.Button(onClick = action) {
                             Icon(icon, null, Modifier.padding(end = 8.dp).size(20.dp))
                             Text(actionText)
                         }

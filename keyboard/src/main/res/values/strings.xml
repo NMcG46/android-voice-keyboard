@@ -1162,19 +1162,19 @@ language, hence "No language". -->
     <!-- The label of the button that starts the setup wizard. -->
     <string name="setup_start_action">Get started</string>
     <!-- Title of the setup wizard. %s is the application name. -->
-    <string name="setup_steps_title">"Setting up %s"</string>
+    <string name="setup_steps_title">Set up your keyboard</string>
     <!-- Title of the 1st step in the setup wizard. %s is the application name. -->
-    <string name="setup_step1_title">"Enable %s"</string>
+    <string name="setup_step1_title">Turn it on</string>
     <!-- Detailed instruction of the 1st step in the setup wizard. %s is the application name. -->
-    <string name="setup_step1_instruction">"Please check \"%s\" in your Languages &amp; input settings. This will authorize it to run on your device."</string>
+    <string name="setup_step1_instruction">Tap the button, then switch on %s. Android shows a warning for every new keyboard, so tap OK and come back here.</string>
     <!-- The label of the button that triggers the Languages & input settings in order to enable the keyboard. -->
-    <string name="setup_step1_action">Enable in Settings</string>
+    <string name="setup_step1_action">Open the switch</string>
     <!-- Title of the 2nd step in the setup wizard. %s is the application name. -->
-    <string name="setup_step2_title">"Switch to %s"</string>
+    <string name="setup_step2_title">Pick it as your keyboard</string>
     <!-- Detailed instruction of the 2nd step in the setup wizard. %s is the application name. -->
-    <string name="setup_step2_instruction">"Next, select \"%s\" as your active text-input method."</string>
+    <string name="setup_step2_instruction">Tap the button and choose %s. You can go back to your old keyboard the same way.</string>
     <!-- The label of the button that triggers the choose input method dialog in order to select the keyboard. -->
-    <string name="setup_step2_action">Switch input methods</string>
+    <string name="setup_step2_action">Choose keyboard</string>
     <!-- Title of the 3rd step in the setup wizard. -->
     <string name="setup_step3_title">"Congratulations, you're all set!"</string>
     <!-- Detailed instruction of the 3rd step in the setup wizard. %s is the application name. -->
