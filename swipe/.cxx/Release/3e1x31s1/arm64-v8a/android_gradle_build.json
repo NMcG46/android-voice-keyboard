@@ -1,0 +1,38 @@
+{
+  "buildFiles": [
+    "/home/user/android-voice-keyboard/swipe/src/main/cpp/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/opt/sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/arm64-v8a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/opt/sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/home/user/android-voice-keyboard/swipe/.cxx/Release/3e1x31s1/arm64-v8a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "jni_swipe::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "jni_swipe",
+      "output": "/home/user/android-voice-keyboard/swipe/build/intermediates/cxx/Release/3e1x31s1/obj/arm64-v8a/libjni_swipe.so",
+      "runtimeFiles": []
+    }
+  },
+  "toolchains": {
+    "toolchain": {
+      "cCompilerExecutable": "/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/clang.lld",
+      "cppCompilerExecutable": "/opt/sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++.lld"
+    }
+  },
+  "cFileExtensions": [],
+  "cppFileExtensions": [
+    "cpp"
+  ]
+}
