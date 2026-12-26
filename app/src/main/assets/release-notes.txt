@@ -1,4 +1,5 @@
 1.19
+- Your first word is caught, even if you talk right as you tap.
 - The app is smaller, and your phone downloads only what changed in most updates.
 - It uses less battery and data, both while you talk and at rest.
 - Your phone prepares the app as soon as an update goes in, so it opens faster.
