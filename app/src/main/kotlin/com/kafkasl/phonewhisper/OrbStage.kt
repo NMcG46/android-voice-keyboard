@@ -23,63 +23,105 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * Where the live pill sits, in screen pixels. It wraps around a camera hole in the middle of the top edge.
- * Without one, as in landscape, it hangs from the middle of the top edge instead.
+ * Where the live pill sits, in screen pixels. Like Apple's Dynamic Island, it is barely thicker than the camera
+ * hole and grows sideways out of it, so hole and pill read as one black shape. The size and place come from the
+ * hole Android reports. Without a small hole it hangs from the middle of the top edge, below any wide notch.
  */
-class Island(val screenWidth: Int, hole: Rect?, dp: Float, wide: Boolean = false) {
+class Island(val screenWidth: Int, cutout: Rect?, dp: Float, size: Size = Size.LISTENING) {
+    /** Room beside the camera: for the mic alone, for the bars too, or for a few words. */
+    enum class Size { FINISHING, LISTENING, WORDS }
+
     /** What the pill grows out of. */
     val seed: RectF
     val pill: RectF
-    /** Centre of the mic. */
+    /** Centre and width of the round mic. */
     val micX: Float
+    val micSize: Float
     val bars: RectF
-    /** The edges of the space kept clear for the camera. */
-    val gapLeft: Float
-    val gapRight: Float
+    /** Where a few words can go, clear of the camera. */
+    val firstWords: RectF
+    val lastWords: RectF
     val middleY get() = pill.centerY()
 
     init {
-        val height = HEIGHT_DP * dp
-        val centre = hole?.exactCenterX() ?: (screenWidth / 2f)
-        val gap: Float
+        val hole = smallHole(cutout, dp)
+        val margin = EDGE_DP * dp
+        val height: Float
+        fun side(height: Float) = when (size) {
+            Size.FINISHING -> height + 2 * dp
+            Size.LISTENING -> maxOf(SIDE_DP * dp, height + 14 * dp)
+            Size.WORDS -> WIDE_SIDE_DP * dp
+        }
+        val side: Float
+        // The clear space for the camera inside the pill, and the pill's two ends.
+        val gap: RectF
+        val left: Float
+        val right: Float
         if (hole != null) {
             // Some phones report the strip from the screen's edge down to the hole, so the hole is its lower end.
-            val size = minOf(hole.width(), hole.height()).toFloat()
-            val y = hole.bottom - size / 2
-            seed = RectF(centre - size / 2, y - size / 2, centre + size / 2, y + size / 2)
-            gap = size + 14 * dp
+            val across = minOf(hole.width(), hole.height()).toFloat()
+            val x = hole.exactCenterX()
+            val y = hole.bottom - across / 2
+            seed = RectF(x - across / 2, y - across / 2, x + across / 2, y + across / 2)
+            height = (across + 2 * RIM_DP * dp).coerceAtLeast(THINNEST_DP * dp)
+            side = side(height)
+            gap = RectF(x - height / 2, y - height / 2, x + height / 2, y + height / 2)
+            when {
+                // A hole near a corner has room on one side only, so everything goes there.
+                gap.left - side < margin -> { left = gap.left; right = gap.right + 2 * side }
+                gap.right + side > screenWidth - margin -> { left = gap.left - 2 * side; right = gap.right }
+                else -> { left = gap.left - side; right = gap.right + side }
+            }
         } else {
-            seed = RectF(centre - 22 * dp, -8 * dp, centre + 22 * dp, 0f)
-            gap = 4 * dp
+            val x = screenWidth / 2f
+            val top = if (cutout != null && cutout.left < x && cutout.right > x) cutout.bottom.toFloat() else 0f
+            height = NO_HOLE_DP * dp
+            side = side(height)
+            seed = RectF(x - 22 * dp, top - 8 * dp, x + 22 * dp, top)
+            val y = top + 5 * dp + height / 2
+            gap = RectF(x - 3 * dp, y - height / 2, x + 3 * dp, y + height / 2)
+            left = gap.left - side
+            right = gap.right + side
         }
-        gapLeft = centre - gap / 2
-        gapRight = centre + gap / 2
-        val top = if (hole != null) maxOf(3 * dp, seed.centerY() - height / 2) else 6 * dp
-        val side = (if (wide) WIDE_SIDE_DP else SIDE_DP) * dp
-        val half = gap / 2 + side
-        pill = RectF(centre - half, top, centre + half, top + height)
-        micX = pill.left + height / 2 + 4 * dp
-        bars = RectF(pill.right - side + 2 * dp, pill.centerY() - 13 * dp, pill.right - 18 * dp, pill.centerY() + 13 * dp)
+        pill = RectF(left, gap.top, right, gap.bottom)
+        if (pill.top < 0) pill.offset(0f, -pill.top)
+        val space = height * 0.12f
+        micSize = height - 2 * space
+        // On the left of the camera, or right after it when the camera is at the pill's left end.
+        val start = if (left < gap.left) left else gap.right
+        micX = start + height / 2
+        val end = if (right > gap.right) right else gap.left
+        val round = height * 0.36f
+        val barsEnd = end - round
+        val barsWide = minOf((SIDE_DP - 10) * dp, side - round)
+        bars = RectF(barsEnd - barsWide, middleY - height * 0.3f, barsEnd, middleY + height * 0.3f)
+        val from = start + height
+        val split = if (left < gap.left && right > gap.right) null else (from + end) / 2
+        firstWords = RectF(from, pill.top, split ?: gap.left, pill.bottom)
+        lastWords = RectF(split ?: gap.right, pill.top, end - round, pill.bottom)
     }
 
     companion object {
-        const val HEIGHT_DP = 48
-        private const val SIDE_DP = 82
+        /** How far the pill reaches past the hole above and below. */
+        private const val RIM_DP = 3
+        /** Below this the mic and bars would be too small to read. */
+        private const val THINNEST_DP = 30
+        private const val NO_HOLE_DP = 34
+        private const val SIDE_DP = 48
         /** Room for a few words on each side. */
-        private const val WIDE_SIDE_DP = 134
+        private const val WIDE_SIDE_DP = 118
+        private const val EDGE_DP = 4
 
-        fun of(context: Context, screenWidth: Int, wide: Boolean = false): Island {
+        fun of(context: Context, screenWidth: Int, size: Size = Size.LISTENING): Island {
             val dp = context.resources.displayMetrics.density
             val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
             val cutout = display?.cutout
                 ?: context.getSystemService(WindowManager::class.java).maximumWindowMetrics.windowInsets.displayCutout
-            return Island(screenWidth, centreHole(cutout?.boundingRectTop, screenWidth, dp), dp, wide)
+            return Island(screenWidth, cutout?.boundingRectTop, dp, size)
         }
 
-        /** The camera hole, when it is small and in the middle. A wide notch or a corner hole doesn't fit a pill. */
-        fun centreHole(cutout: Rect?, screenWidth: Int, dp: Float): Rect? = cutout?.takeIf {
-            !it.isEmpty && abs(it.exactCenterX() - screenWidth / 2f) < screenWidth * 0.08f && it.width() < 72 * dp
-        }
+        /** The camera hole, when it is small. A wide notch doesn't fit in a pill. */
+        fun smallHole(cutout: Rect?, dp: Float): Rect? = cutout?.takeIf { !it.isEmpty && it.width() < 72 * dp && it.height() < 72 * dp }
     }
 }
 
@@ -138,6 +180,7 @@ class OrbStage(
     private var returning = false
     private var homeX = 0f
     private var homeY = 0f
+    private var homeScale = 1f
     private var island: Island? = null
 
     /** Where the bars read the sound from, or null while nothing is being recorded. Safe to set from any thread. */
@@ -221,7 +264,7 @@ class OrbStage(
                 orb.scaleX = bubblePx * OrbView.VIEW_TO_CORE / size
                 orb.scaleY = orb.scaleX
             }
-            glide(homeX, homeY, 1f) {}
+            glide(homeX, homeY, homeScale) {}
             pill.grow(true)
             if (!saying) bars.animate().alpha(1f).setStartDelay(GLIDE_MS / 2).setDuration(220).start()
         }
@@ -232,15 +275,24 @@ class OrbStage(
     private fun lay(): IntArray {
         val at = IntArray(2).also(stage::getLocationOnScreen)
         val width = stage.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
-        val isle = Island.of(context, width, saying).also { island = it }
+        val isle = Island.of(context, width, when {
+            saying -> Island.Size.WORDS
+            orb.thinking -> Island.Size.FINISHING
+            else -> Island.Size.LISTENING
+        }).also { island = it }
         homeX = isle.micX - at[0] - size / 2f
         homeY = isle.middleY - at[1] - size / 2f
+        homeScale = isle.micSize / (MIC_DP * dp)
         pill.show(isle, at)
-        bars.translationX = 0f
-        bars.translationY = 0f
-        bars.layoutParams = FrameLayout.LayoutParams(isle.bars.width().toInt(), isle.bars.height().toInt(), Gravity.TOP or Gravity.START).apply {
-            leftMargin = (isle.bars.left - at[0]).toInt()
-            topMargin = (isle.bars.top - at[1]).toInt()
+        // While finishing, think() slides them along with the closing pill instead.
+        if (!orb.thinking) {
+            bars.translationX = 0f
+            bars.translationY = 0f
+            bars.scaleX = 1f
+            bars.layoutParams = FrameLayout.LayoutParams(isle.bars.width().toInt(), isle.bars.height().toInt(), Gravity.TOP or Gravity.START).apply {
+                leftMargin = (isle.bars.left - at[0]).toInt()
+                topMargin = (isle.bars.top - at[1]).toInt()
+            }
         }
         // The part that takes taps reaches a little past the pill, because the pill sits right at the edge.
         val extra = (TOUCH_EXTRA_DP * dp).toInt()
@@ -253,13 +305,30 @@ class OrbStage(
         return at
     }
 
+    /** Takes the bars from where they are to small and dim at the end of the closed pill, as its input goes from 0 to 1. */
+    private fun shrinkBars(at: IntArray): (Float) -> Unit {
+        val place = bars.layoutParams as FrameLayout.LayoutParams
+        val room = island!!.bars
+        val x = room.centerX() - at[0] - place.leftMargin - place.width / 2f
+        val y = room.centerY() - at[1] - place.topMargin - place.height / 2f
+        val scale = room.width() / place.width.coerceAtLeast(1)
+        val alpha = bars.alpha
+        return { f ->
+            bars.translationX = x * f
+            bars.translationY = y * f
+            bars.scaleX = 1 + (scale - 1) * f
+            bars.alpha = alpha + (0.5f - alpha) * f
+        }
+    }
+
     private fun settle() {
-        lay()
+        val at = lay()
+        if (orb.thinking) shrinkBars(at)(1f)
         orb.animate().cancel()
         orb.translationX = homeX
         orb.translationY = homeY
-        orb.scaleX = 1f
-        orb.scaleY = 1f
+        orb.scaleX = homeScale
+        orb.scaleY = homeScale
     }
 
     /** The screen runs at its fastest while the pill is out, and rests with it. */
@@ -273,11 +342,25 @@ class OrbStage(
 
     /** The voice part is over. The mic stays in the pill and its ring turns until the words are ready. */
     fun think() {
+        if (orb.thinking || !isStaying) return
         orb.thinking = true
+        // The bars sink to flat, then the pill closes in on the camera, in one go.
         meter = null
         button.contentDescription = "Finishing"
         bars.animate().cancel()
-        bars.animate().alpha(0.35f).setStartDelay(0).setDuration(160).start()
+        orb.animate().cancel()
+        val fromX = orb.translationX
+        val fromY = orb.translationY
+        val fromScale = orb.scaleX
+        val shrinkBars = shrinkBars(lay())
+        // One clock moves all of it, so the mic and the bars never stick out of the pill.
+        pill.reshape { f ->
+            orb.translationX = fromX + (homeX - fromX) * f
+            orb.translationY = fromY + (homeY - fromY) * f
+            orb.scaleX = fromScale + (homeScale - fromScale) * f
+            orb.scaleY = orb.scaleX
+            shrinkBars(f)
+        }
     }
 
     /** Says a few words in the pill, on both sides of the camera. The mic must be out already. */
@@ -294,12 +377,11 @@ class OrbStage(
             if (!isStaying || !saying) return@post
             val at = lay()
             val isle = island ?: return@post
-            val start = isle.micX + (MIC_DP / 2f + 6) * dp
-            val end = isle.pill.right - 14 * dp
-            place(leftWords, start - at[0], isle.gapLeft - at[0], isle.middleY - at[1])
-            place(rightWords, isle.gapRight - at[0], end - at[0], isle.middleY - at[1])
+            place(leftWords, isle.firstWords.left - at[0], isle.firstWords.right - at[0], isle.middleY - at[1])
+            place(rightWords, isle.lastWords.left - at[0], isle.lastWords.right - at[0], isle.middleY - at[1])
             for (w in listOf(leftWords, rightWords)) w.animate().alpha(1f).setStartDelay(GLIDE_MS / 2).setDuration(200).start()
-            glide(homeX, homeY, 1f) {}
+            pill.reshape {}
+            glide(homeX, homeY, homeScale) {}
             pill.grow(true)
         }
     }
@@ -325,6 +407,7 @@ class OrbStage(
         orb.alpha = 1f
         bars.animate().cancel()
         bars.animate().alpha(0f).setStartDelay(0).setDuration(120).start()
+        pill.hold()
         pill.grow(false)
         val at = IntArray(2).also(stage::getLocationOnScreen)
         glide(x - at[0] - size / 2f, y - at[1] - size / 2f, bubblePx * OrbView.VIEW_TO_CORE / size) {
@@ -363,15 +446,41 @@ class OrbStage(
         private val to = RectF()
         private val now = RectF()
         private var open = 0f
+        private val was = RectF()
+        private var shaping: ValueAnimator? = null
         private var running: ValueAnimator? = null
 
         init { Smooth.view(this) }
 
         fun show(island: Island, at: IntArray) {
             from.set(island.seed); from.offset(-at[0].toFloat(), -at[1].toFloat())
+            shaping?.cancel()
+            was.set(to)
             to.set(island.pill); to.offset(-at[0].toFloat(), -at[1].toFloat())
             invalidate()
         }
+
+        /** Goes from the shape before the last [show] to the new one. [step] moves other things along, from 0 to 1. */
+        fun reshape(step: (Float) -> Unit) {
+            if (open < 0.5f || !ValueAnimator.areAnimatorsEnabled()) return step(1f)
+            val goal = RectF(to)
+            val start = RectF(was)
+            to.set(start)
+            shaping = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = SHAPE_MS
+                interpolator = EASE
+                addUpdateListener {
+                    val f = it.animatedValue as Float
+                    to.set(start.left + (goal.left - start.left) * f, start.top + (goal.top - start.top) * f,
+                        start.right + (goal.right - start.right) * f, start.bottom + (goal.bottom - start.bottom) * f)
+                    step(f)
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        fun hold() { shaping?.cancel(); shaping = null }
 
         fun grow(out: Boolean) {
             stop()
@@ -381,7 +490,7 @@ class OrbStage(
                 // Opens as the mic arrives, with a slight bounce, and closes once the mic has left.
                 startDelay = if (out) GLIDE_MS / 4 else 60L
                 duration = if (out) GLIDE_MS else 260L
-                interpolator = if (out) OvershootInterpolator(1.1f) else EASE
+                interpolator = if (out) OvershootInterpolator(1.5f) else EASE
                 addUpdateListener { open = it.animatedValue as Float; invalidate() }
                 start()
             }
@@ -399,11 +508,12 @@ class OrbStage(
     }
 
     companion object {
-        /** The mic's size inside the pill. */
+        /** The size the mic is drawn at. The pill scales it to fit. */
         private const val MIC_DP = 36
         private const val SWIPE_DP = 72
-        private const val TOUCH_EXTRA_DP = 10
+        private const val TOUCH_EXTRA_DP = 16
         const val GLIDE_MS = 420L
+        private const val SHAPE_MS = 300L
         /** Leaves quickly and settles gently. */
         private val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
     }
