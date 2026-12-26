@@ -21,7 +21,10 @@ import java.util.Locale
 import java.util.UUID
 
 /** What can be searched, and what KLIPY calls it. */
-enum class GifKind(val path: String) { GIF("gifs"), STICKER("stickers"), MEME("static-memes"), EMOJI("emojis") }
+enum class GifKind(val path: String, val formats: String) {
+    // asking for a format that a kind doesn't have gives nothing at all
+    GIF("gifs", "gif,webp"), STICKER("stickers", "gif,webp,png"), MEME("static-memes", "webp,png"), EMOJI("emojis", "webp,png")
+}
 
 /** One size of a picture in one format. */
 data class GifFile(val url: String, val format: String, val width: Int, val height: Int, val bytes: Long)
@@ -87,11 +90,11 @@ object Klipy {
     suspend fun load(context: Context, kind: GifKind, query: String, page: Int): GifPage = withContext(downloads) {
         val words = query.trim().lowercase()
         val path = "${kind.path}/${if (words.isEmpty()) "trending?" else "search?q=${Uri.encode(words)}&"}" +
-            "per_page=$PAGE_SIZE&page=$page&locale=${Locale.getDefault().country.lowercase()}&format_filter=gif,webp,png"
+            "per_page=$PAGE_SIZE&page=$page&locale=${Locale.getDefault().country.lowercase()}&format_filter=${kind.formats}"
         val saved = File(folder(context, "lists"), name(path))
         val keep = if (words.isEmpty()) 6 * HOUR else 24 * HOUR
         if (System.currentTimeMillis() - saved.lastModified() < keep)
-            runCatching { parse(kind, saved.readText()) }.getOrNull()?.let { return@withContext it }
+            runCatching { parse(kind, saved.readText()) }.getOrNull()?.takeIf { it.gifs.isNotEmpty() }?.let { return@withContext it }
         try {
             download("$API${BuildConfig.KLIPY_KEY}/$path", saved)
             parse(kind, saved.readText())

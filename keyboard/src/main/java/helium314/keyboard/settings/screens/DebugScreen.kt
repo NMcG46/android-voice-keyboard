@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.screens
 
+import androidx.activity.compose.BackHandler
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,16 +43,15 @@ fun DebugScreen(
         DebugSettings.PREF_SLIDING_KEY_INPUT_PREVIEW,
         R.string.prefs_dump_dynamic_dicts
     ) + DictionaryFacilitator.DYNAMIC_DICTIONARY_TYPES.map { DebugSettings.PREF_KEY_DUMP_DICT_PREFIX + it }
+    fun restart() {
+        val intent = Intent.makeRestartActivityTask(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.component)
+        intent.setPackage(ctx.packageName)
+        ctx.startActivity(intent)
+        Runtime.getRuntime().exit(0)
+    }
+    BackHandler(enabled = needsRestart) { restart() }
     SearchSettingsScreen(
-        onClickBack = {
-            if (needsRestart) {
-                val intent = Intent.makeRestartActivityTask(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.component)
-                intent.setPackage(ctx.packageName)
-                ctx.startActivity(intent)
-                Runtime.getRuntime().exit(0)
-            }
-            onClickBack()
-        },
+        onClickBack = { if (needsRestart) restart() else onClickBack() },
         title = stringResource(R.string.debug_settings_title),
         settings = emptyList()
     ) {

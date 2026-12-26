@@ -140,7 +140,7 @@ object Defaults {
     const val PREF_EMOJI_KEY_FIT = true
     const val PREF_EMOJI_SKIN_TONE = ""
     const val PREF_SPACE_HORIZONTAL_SWIPE = "move_cursor"
-    const val PREF_SPACE_VERTICAL_SWIPE = "touchpad_mode"
+    const val PREF_SPACE_VERTICAL_SWIPE = "none"
     const val PREF_SPACE_VERTICAL_DOWN_SWIPE = "none"
     const val PREF_VERTICAL_SWIPE_THRESHOLD = 25
     const val PREF_CURSOR_SWIPE_STEP = 10
@@ -237,7 +237,7 @@ object Defaults {
     const val PREF_OPENAI_OMIT_TEMPERATURE = false
     const val PREF_CLOUD_AI_MAX_TOKENS = 4096
     const val PREF_ENABLE_CLIPBOARD_HISTORY = true
-    const val PREF_CLIPBOARD_HISTORY_RETENTION_TIME = 15 // minutes
+    const val PREF_CLIPBOARD_HISTORY_RETENTION_TIME = 60 // minutes
     const val PREF_CLIPBOARD_HISTORY_MAX_ENTRIES = 510 // above 500 means no limit
     const val PREF_CLIPBOARD_HISTORY_PINNED_FIRST = true
     const val PREF_CLIPBOARD_FOLD_PINNED = false
@@ -274,7 +274,7 @@ object Defaults {
     const val PREF_ABC_AFTER_CLIP = false
     const val PREF_ABC_AFTER_SYMBOL_SPACE = true
     const val PREF_ABC_AFTER_NUMPAD_SPACE = false
-    const val PREF_ABC_ON_REOPEN = false
+    const val PREF_ABC_ON_REOPEN = true
     const val PREF_REMOVE_REDUNDANT_POPUPS = true
     const val PREF_SPACE_BAR_TEXT = ""
     const val PREF_TIMESTAMP_FORMAT = "yyyy-MM-dd HH:mm:ss"

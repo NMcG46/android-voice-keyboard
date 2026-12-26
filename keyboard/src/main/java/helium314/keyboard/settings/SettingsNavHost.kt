@@ -4,9 +4,6 @@ package helium314.keyboard.settings
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -14,16 +11,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.SettingsSubtype.Companion.toSettingsSubtype
-import helium314.keyboard.latin.settings.getTransitionAnimationScale
 import helium314.keyboard.settings.screens.AboutScreen
 import helium314.keyboard.settings.screens.AdvancedSettingsScreen
 import helium314.keyboard.settings.screens.AppearanceScreen
@@ -61,7 +54,6 @@ fun SettingsNavHost(
     startSetting: String? = null,
 ) {
     val navController = rememberNavController()
-    val dir = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
 
     // only the visible settings activity takes navigation events: with several instances open (e.g. settings opened
     // again from the keyboard), a hidden one would otherwise receive the event and nothing happens on screen
@@ -81,9 +73,8 @@ fun SettingsNavHost(
         searched = null
     }
 
-    // duration does not change when system setting changes, but that's rare enough to not care
-    val duration = (250 * getTransitionAnimationScale(LocalContext.current)).toInt()
-    val animation = tween<IntOffset>(durationMillis = duration)
+    val slides = rememberSlides()
+    val page by navController.currentBackStackEntryAsState()
 
     fun goBack() {
         if (!navController.popBackStack()) onClickBack()
@@ -91,13 +82,14 @@ fun SettingsNavHost(
 
     // the search results open the screen of a setting with it, see SettingsJump
     CompositionLocalProvider(LocalSettingsNavController provides navController) {
+    PullBack(enabled = page != null && navController.previousBackStackEntry != null) {
     NavHost(
         navController = navController,
         startDestination = startDestination ?: SettingsDestination.Settings,
-        enterTransition = { slideInHorizontally(initialOffsetX = { +it * dir }, animationSpec = animation) },
-        exitTransition = { slideOutHorizontally(targetOffsetX = { -it * dir }, animationSpec = animation) },
-        popEnterTransition = { slideInHorizontally(initialOffsetX = { -it * dir }, animationSpec = animation) },
-        popExitTransition = { slideOutHorizontally(targetOffsetX = { +it * dir }, animationSpec = animation) }
+        enterTransition = { slides.enter() },
+        exitTransition = { slides.exit() },
+        popEnterTransition = { slides.popEnter() },
+        popExitTransition = { slides.popExit() }
     ) {
         composable(SettingsDestination.Settings) {
             MainSettingsScreen(
@@ -212,6 +204,7 @@ fun SettingsNavHost(
         composable(SettingsDestination.Storage) {
             helium314.keyboard.settings.screens.StorageScreen(onClickBack = ::goBack)
         }
+    }
     }
     }
 }

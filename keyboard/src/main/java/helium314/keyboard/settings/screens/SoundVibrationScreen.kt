@@ -54,7 +54,8 @@ fun SoundVibrationScreen(onClickBack: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = ctx.prefs()
     val changes = ((ctx.getActivity() as? SettingsActivity)?.prefChanged ?: MutableStateFlow(0)).collectAsState()
-    val manager = AudioAndHapticFeedbackManager.getInstance()
+    // the keyboard itself may not have run yet
+    val manager = remember { AudioAndHapticFeedbackManager.init(ctx); AudioAndHapticFeedbackManager.getInstance() }
     DisposableEffect(Unit) { onDispose { manager.doneTrying() } }
     val items = remember(changes.value) {
         val sound = prefs.getBoolean(Settings.PREF_SOUND_ON, Defaults.PREF_SOUND_ON)

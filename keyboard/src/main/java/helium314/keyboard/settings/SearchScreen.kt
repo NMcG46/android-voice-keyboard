@@ -267,17 +267,14 @@ fun <T: Any?> SearchScreen(
             }
             // the wizard covers this screen and handles Back itself
             val wizardShowing = (LocalContext.current.getActivity() as? SettingsActivity)?.welcomeWizardShowing == true
-            BackHandler(enabled = !wizardShowing) {
-                if (showSearch || searchText.text.isNotEmpty()) setShowSearch(false)
-                else onClickBack()
-            }
+            BackHandler(enabled = !wizardShowing && (showSearch || searchText.text.isNotEmpty())) { setShowSearch(false) }
             Surface(
                 color = androidx.compose.ui.graphics.Color.Transparent,
             ) {
                 Column {
                     Header(
                         title = title,
-                        back = { // same as BackHandler above
+                        back = {
                             if (showSearch) setShowSearch(false)
                             else onClickBack()
                         },
