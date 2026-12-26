@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.NinePatchDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.View
@@ -12,6 +13,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.DrawableCompat
 import helium314.keyboard.keyboard.emoji.EmojiPageKeyboardView
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet
+import helium314.keyboard.keyboard.internal.DrawnKeys
 import helium314.keyboard.keyboard.internal.KeyDrawParams
 import helium314.keyboard.keyboard.internal.KeyVisualAttributes
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
@@ -249,13 +251,33 @@ open class KeyboardView @JvmOverloads constructor(
         val padBottom = if (floating) 0 else paddingBottom
         val padLeft = if (floating) 0 else paddingLeft
         val padRight = if (floating) 0 else paddingRight
-        val h = kb.mOccupiedHeight + padTop + padBottom
+        val h = Math.round((kb.mOccupiedHeight + padTop + padBottom) * stretch)
         val w = kb.mOccupiedWidth + padLeft + padRight
         setMeasuredDimension(w, h)
     }
 
+    /**
+     * Makes the keys taller or lower at once, while a finger resizes the keyboard. Building them anew for every step
+     * takes longer than one frame, so that happens when the finger rests.
+     */
+    var stretch = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            onlyStretched = true
+            requestLayout()
+            invalidate()
+        }
+    private var onlyStretched = false
+
+    /** Whether pressing a key redraws only that key. For keyboards whose keys change only through [invalidateKey]. */
+    protected open val redrawsSingleKeys: Boolean get() = false
+    private val drawnKeys by lazy { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) DrawnKeys() else null }
+    private var drawnLook = 0
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (stretch != 1f) canvas.scale(1f, stretch)
         if (canvas.isHardwareAccelerated) { onDrawKeyboard(canvas); return }
         if (mInvalidateAllKeys || mInvalidatedKeys.isNotEmpty() || mOffscreenBuffer == null) {
             if (maybeAllocateOffscreenBuffer()) {
@@ -308,7 +330,13 @@ open class KeyboardView @JvmOverloads constructor(
         val drawAllKeys = mInvalidateAllKeys || mInvalidatedKeys.isEmpty()
         val isHardwareAccelerated = canvas.isHardwareAccelerated
 
-        if (drawAllKeys || isHardwareAccelerated) {
+        if (isHardwareAccelerated && redrawsSingleKeys && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (drawAllKeys && !(onlyStretched && !mInvalidateAllKeys)) drawnLook++
+            val look = listOf(drawnLook, sv, mIconScaleFactor, paddingLeft, paddingTop)
+            drawnKeys?.draw(canvas, width, height, kb.sortedKeys, mInvalidatedKeys, look) { key, keyCanvas ->
+                onDrawKey(key, keyCanvas, paint)
+            }
+        } else if (drawAllKeys || isHardwareAccelerated) {
             if (!isHardwareAccelerated && background != null) {
                 canvas.drawColor(Color.BLACK, PorterDuff.Mode.CLEAR)
                 background.draw(canvas)
@@ -332,6 +360,7 @@ open class KeyboardView @JvmOverloads constructor(
         }
         mInvalidatedKeys.clear()
         mInvalidateAllKeys = false
+        onlyStretched = false
     }
 
     private fun onDrawKey(key: Key, canvas: Canvas, paint: Paint) {

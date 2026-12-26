@@ -10,6 +10,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
+import helium314.keyboard.latin.utils.FrameMeter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -117,6 +118,7 @@ object Diag {
         appendLine("On-phone mode: ${yes(prefs.getBoolean(AppPrefs.KEY_USE_LOCAL, false))}")
         if (!AppPrefs.isElevenLabs(prefs)) appendLine("Speech model: ${AppPrefs.streamingModel(prefs)}")
         for (c in checks) appendLine("${if (c.ok) "OK" else "PROBLEM"}: ${c.text}${c.detail?.let { " [${redact(it)}]" } ?: ""}")
+        appendLine("Keyboard: screen at ${FrameMeter.screen.ifEmpty { "?" }}, ${FrameMeter.keyboard.summary()}")
         appendLine("Recent events:")
         append(recent(ctx))
     }

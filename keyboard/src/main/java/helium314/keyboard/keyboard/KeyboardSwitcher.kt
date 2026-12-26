@@ -1107,6 +1107,9 @@ class KeyboardSwitcher private constructor() : KeyboardState.SwitchActions {
         mMenuView?.setPadding(keys.paddingLeft, keys.paddingTop, keys.paddingRight, keys.paddingBottom)
     }
 
+    /** How much taller the keys look than they are, see [KeyboardView.stretch]. */
+    fun stretchKeys(stretch: Float) { mKeyboardView?.stretch = stretch }
+
     fun sendToolbarKey(key: ToolbarKey) {
         val listener = mLatinIME?.mKeyboardActionListener ?: return
         listener.onCodeInput(getCodeForToolbarKey(key), Constants.SUGGESTION_STRIP_COORDINATE, Constants.SUGGESTION_STRIP_COORDINATE, false)

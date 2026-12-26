@@ -450,6 +450,9 @@ class MainKeyboardView @JvmOverloads constructor(
         invalidateKey(mSpaceKey)
     }
 
+    override val redrawsSingleKeys: Boolean
+        get() = keyboard?.mId?.isAlphaOrSymbolKeyboard == true && !KeyboardActionListenerImpl.sPersistentTextEditModeActive
+
     override fun onDrawKeyTopVisuals(key: Key, canvas: Canvas, paint: Paint, params: KeyDrawParams) {
         if (key.altCodeWhileTyping() && key.isEnabled) params.mAnimAlpha = Constants.Color.ALPHA_OPAQUE
         super.onDrawKeyTopVisuals(key, canvas, paint, params)

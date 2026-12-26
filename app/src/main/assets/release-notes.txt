@@ -1,3 +1,10 @@
+1.27
+- Resize the keyboard by dragging its top edge. The keys follow your finger, and there are no percentages to think about. Tap Reset if you want the usual size back.
+- The letter that popped up above each key is off now, so typing feels quicker. Want it back? Turn on "Popup on keypress" in the keyboard's settings. Holding a key for accents and symbols works as before.
+- The sliders under "Make it yours" lost their numbers too. Your keyboard shows you the result while you slide.
+- "Copy report" now says how fast and how smoothly the keyboard really runs on your phone.
+- Moving the bubble no longer plays the whole mic sound.
+
 1.25
 Size: 22.3 MB
 - The mic has its own sound now: a bright little thumb piano, nothing like the keys. It plays the moment you touch the mic, on the keyboard and on the bubble.

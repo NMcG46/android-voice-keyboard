@@ -118,6 +118,8 @@ class KeyboardMenuView @JvmOverloads constructor(
     }
 
     fun close() {
+        removeCallbacks(buildKeys)
+        if (isResizing && wantedScale > 0f) setScale(wantedScale)
         isResizing = false
         animate().cancel()
         alpha = 1f
@@ -329,7 +331,11 @@ class KeyboardMenuView @JvmOverloads constructor(
 
     // ---- size ----
 
-    /** The keys stay visible below, so the new size is seen while the finger moves. */
+    /** The size the finger asks for. The keys are built for it once the finger rests, until then they are stretched. */
+    private var wantedScale = 0f
+    private val buildKeys = Runnable { setScale(wantedScale) }
+
+    /** The keyboard in a frame whose top edge follows the finger. The keys stay visible below. */
     @SuppressLint("ClickableViewAccessibility")
     private fun showSize() {
         isResizing = true
@@ -337,45 +343,56 @@ class KeyboardMenuView @JvmOverloads constructor(
         setBackgroundColor(ColorUtils.setAlphaComponent(colors.get(ColorType.MAIN_BACKGROUND), 0xA0))
         KeyboardSwitcher.getInstance().showKeysBelowMenu()
 
-        val column = column()
-        column.addView(header(R.string.menu_size_hint) { KeyboardSwitcher.getInstance().closeMenu() })
-        val row = LinearLayout(context).apply {
-            gravity = Gravity.CENTER
-            background = pill(colors.get(ColorType.MAIN_BACKGROUND)).apply { setStroke(1.dp, ColorUtils.setAlphaComponent(ink, 0x30)) }
-            setPadding(6.dp, 6.dp, 6.dp, 6.dp)
+        val accent = colors.get(ColorType.ACTION_KEY_BACKGROUND)
+        addView(View(context).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = 14f.dp
+                setStroke(3.dp, accent)
+            }
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply { setMargins(4.dp, 10.dp, 4.dp, 4.dp) })
+        val handle = FrameLayout(context).apply {
+            addView(View(context).apply { background = pill(accent) }, LayoutParams(64.dp, 14.dp, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = 4.dp })
+            contentDescription = context.getString(R.string.menu_size_hint)
         }
-        val percent = label(sizeText(), 22f, ink).apply { gravity = Gravity.CENTER }
-        fun button(text: String, description: Int, action: () -> Unit) = label(text, 22f, ink).apply {
+        // for people who can't drag
+        ViewCompat.addAccessibilityAction(handle, context.getString(R.string.menu_larger)) { _, _ -> setScale(scale() + STEP); true }
+        ViewCompat.addAccessibilityAction(handle, context.getString(R.string.menu_smaller)) { _, _ -> setScale(scale() - STEP); true }
+        addView(handle, LayoutParams(160.dp, 48.dp, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+
+        fun button(@StringRes text: Int, fill: ColorType, content: Int, action: () -> Unit) = label(context.getString(text), 16f, content).apply {
             gravity = Gravity.CENTER
-            background = pressable(pill(colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND)))
-            contentDescription = context.getString(description)
-            onTap { action(); percent.text = sizeText() }
+            background = pressable(pill(colors.get(fill)))
+            setPadding(26.dp, 0, 26.dp, 0)
+            onTap(action)
         }
-        val reset = label(context.getString(R.string.button_default), 15f, ink).apply {
-            gravity = Gravity.CENTER
-            setPadding(18.dp, 0, 18.dp, 0)
-            background = pressable(pill(colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND)))
-            onTap { setScale(defaultScale()); percent.text = sizeText() }
-        }
-        row.addView(button("−", R.string.menu_smaller) { setScale(scale() - STEP) }, LinearLayout.LayoutParams(56.dp, 48.dp))
-        row.addView(percent, LinearLayout.LayoutParams(88.dp, 48.dp))
-        row.addView(button("+", R.string.menu_larger) { setScale(scale() + STEP) }, LinearLayout.LayoutParams(56.dp, 48.dp))
-        row.addView(reset, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, 48.dp).apply { marginStart = 16.dp })
-        val middle = FrameLayout(context)
-        middle.addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        column.addView(middle, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(column)
+        val row = LinearLayout(context)
+        row.addView(button(R.string.menu_size_reset, ColorType.FUNCTIONAL_KEY_BACKGROUND, ink) { setScale(defaultScale()) },
+            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, 48.dp).apply { marginEnd = 12.dp })
+        row.addView(button(R.string.menu_done, ColorType.ACTION_KEY_BACKGROUND, colors.get(ColorType.ACTION_KEY_ICON)) { KeyboardSwitcher.getInstance().closeMenu() },
+            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, 48.dp))
+        addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
         var startY = 0f
         var startScale = 0f
+        var perScale = 1f
         setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { startY = event.rawY; startScale = scale() }
+                MotionEvent.ACTION_DOWN -> {
+                    removeCallbacks(buildKeys)
+                    setScale(wantedScale.takeIf { it > 0f } ?: scale())
+                    startY = event.rawY
+                    startScale = scale()
+                    perScale = (height - paddingBottom).coerceAtLeast(1) / startScale
+                }
                 MotionEvent.ACTION_MOVE -> {
-                    // the keyboard's top edge follows the finger
-                    val perScale = (height - paddingBottom).coerceAtLeast(1) / scale()
-                    setScale(startScale + (startY - event.rawY) / perScale)
-                    percent.text = sizeText()
+                    wantedScale = allowed(startScale + (startY - event.rawY) / perScale)
+                    KeyboardSwitcher.getInstance().stretchKeys(wantedScale / scale())
+                    removeCallbacks(buildKeys)
+                    postDelayed(buildKeys, REST_MS)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(buildKeys)
+                    if (wantedScale > 0f) buildKeys.run()
                 }
             }
             true
@@ -385,13 +402,14 @@ class KeyboardMenuView @JvmOverloads constructor(
     private fun landscape() = Settings.getValues().mDisplayOrientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     private fun scale() = Settings.getValues().mKeyboardHeightScale
     private fun defaultScale() = Settings.defaultHeightScale(landscape())
-    private fun sizeText() = "${Math.round(scale() / defaultScale() * 100)}%"
+    private fun allowed(scale: Float) = scale.coerceIn(0.7f * defaultScale(), 1.4f * defaultScale())
 
+    /** Builds the keys for this size. */
     private fun setScale(value: Float) {
-        // whole steps, because each one rebuilds the keys
-        val steps = Math.round((value / defaultScale()) * 50) / 50f
-        val new = steps.coerceIn(0.7f, 1.4f) * defaultScale()
-        if (Math.abs(new - scale()) < 0.005f) return
+        val new = allowed(value)
+        wantedScale = 0f
+        KeyboardSwitcher.getInstance().stretchKeys(1f)
+        if (new == scale()) return
         Settings.getInstance().writeHeightScale(new)
         KeyboardSwitcher.getInstance().reloadKeyboard()
         KeyboardSwitcher.getInstance().showKeysBelowMenu()
@@ -454,6 +472,7 @@ class KeyboardMenuView @JvmOverloads constructor(
         const val ROWS = 3
         const val TILES_PER_PAGE = COLUMNS * ROWS
         const val STEP = 0.04f
+        const val REST_MS = 160L
         val SWITCHES = setOf(MenuTile.SOUND, MenuTile.VIBRATION, MenuTile.NUMBER_ROW, MenuTile.ONE_HANDED, MenuTile.FLOATING, MenuTile.AUTOCORRECT, MenuTile.INCOGNITO, MenuTile.SPLIT)
         val EASE = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
     }

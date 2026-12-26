@@ -3,7 +3,6 @@ package helium314.keyboard.latin.settings
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
-import android.util.TypedValue
 import android.view.Gravity
 import helium314.keyboard.keyboard.KeyboardLook
 import helium314.keyboard.keyboard.KeyboardTheme
@@ -20,9 +19,6 @@ import helium314.keyboard.latin.utils.defaultToolbarPref
 object Defaults {
     fun initDynamicDefaults(context: Context) {
         PREF_GESTURE_DYNAMIC_PREVIEW_FOLLOW_SYSTEM = getTransitionAnimationScale(context) != 0.0f
-        val dm = context.resources.displayMetrics
-        val px600 = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 600f, dm)
-        PREF_POPUP_ON = dm.widthPixels >= px600 || dm.heightPixels >= px600
     }
 
     // must correspond to a file name
@@ -89,7 +85,8 @@ object Defaults {
     const val PREF_SUGGEST_EMOJIS = true
     const val PREF_INLINE_EMOJI_SEARCH = true
     const val PREF_SHOW_EMOJI_DESCRIPTIONS = true
-    var PREF_POPUP_ON = true
+    // the popup covers what is being typed, and has to be laid out again for every key
+    const val PREF_POPUP_ON = false
     const val PREF_KEY_PREVIEW_WIDTH_SCALE = 1.0f
     const val PREF_KEY_PREVIEW_HEIGHT_SCALE = 1.0f
     const val PREF_KEY_PREVIEW_RADIUS = 5f

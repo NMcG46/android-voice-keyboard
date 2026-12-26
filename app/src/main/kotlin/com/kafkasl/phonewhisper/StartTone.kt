@@ -163,6 +163,20 @@ object StartTone {
         }
     }
 
+    /** The finger only moved the mic somewhere else, so the sound fades away at once. */
+    fun hush() {
+        thread(name = "start-tone-hush") {
+            for (step in 7 downTo 0) {
+                synchronized(lock) { track?.setVolume(step / 8f) }
+                Thread.sleep(6)
+            }
+            synchronized(lock) {
+                try { track?.pause() } catch (_: IllegalStateException) {}
+                touch = null
+            }
+        }
+    }
+
     /**
      * Plays the chosen sound, or carries on with the one the touch started. The microphone may already be recording:
      * what it hears of the sound goes to Google and the recording, so the first word is never lost under it, but must
@@ -208,6 +222,7 @@ object StartTone {
                 try {
                     if (ready.playState != AudioTrack.PLAYSTATE_STOPPED) ready.stop()
                     ready.reloadStaticData()
+                    ready.setVolume(1f)
                     ready.play()
                     return true
                 } catch (e: Exception) {
