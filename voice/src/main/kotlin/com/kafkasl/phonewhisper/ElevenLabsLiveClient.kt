@@ -112,8 +112,8 @@ object ElevenLabsLiveClient {
             val mt = obj.optString("message_type", "")
             when {
                 mt == "session_started" -> ServerEvent.SessionStarted
-                mt == "partial_transcript" -> ServerEvent.Partial(obj.optString("text", ""))
-                mt == "committed_transcript" -> ServerEvent.Committed(obj.optString("text", ""))
+                mt == "partial_transcript" -> ServerEvent.Partial(NotSpeech.strip(obj.optString("text", "")))
+                mt == "committed_transcript" -> ServerEvent.Committed(NotSpeech.strip(obj.optString("text", "")))
                 mt == "quota_exceeded" || mt == "insufficient_credits" ||
                     mt == "rate_limited" || mt == "auth_error" ||
                     mt.contains("error", ignoreCase = true) -> {
@@ -423,7 +423,7 @@ object ElevenLabsLiveClient {
                     callback(RestResult(null, "HTTP ${response.code}"))
                     return
                 }
-                callback(parseRestResponse(raw))
+                callback(NotSpeech.check(parseRestResponse(raw), wavBytes))
             }
         })
         return call

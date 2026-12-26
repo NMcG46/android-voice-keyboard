@@ -275,7 +275,10 @@ class DictationSession internal constructor(
 
     /** Lets the phone finish the job if it can, else explains. */
     private fun googleFailed(error: String) {
-        if (GeminiLiveClient.heardNothing(error)) return nothing()
+        if (GeminiLiveClient.heardNothing(error)) {
+            // Words that were already on screen count for more than a service that says it heard none.
+            return if (heard.isBlank()) nothing() else clean(heard)
+        }
         val problem = Problem.explain(error)
         if (Problem.isLimit(error)) PhoneBackup.googleHitLimit()
         if (problem.fix == Problem.Fix.BACKUP && PhoneBackup.isReady(app)) {
