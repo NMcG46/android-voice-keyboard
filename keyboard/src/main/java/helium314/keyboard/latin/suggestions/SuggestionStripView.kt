@@ -21,6 +21,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.TransitionDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.util.AttributeSet
@@ -98,6 +99,7 @@ import helium314.keyboard.settings.SettingsWithoutKey
 import kotlin.math.min
 
 private val TOOLBAR_INTERPOLATOR = PathInterpolator(0.1f, 0.9f, 0.2f, 1.0f)
+private const val FINISHING_MS = 300L
 
 @SuppressLint("InflateParams")
 class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int) :
@@ -766,6 +768,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             if (!Settings.getValues().mSplitToolbar)
                 toolbarExpandKey.isVisible = !value && Settings.getValues().mToolbarMode == ToolbarMode.EXPANDABLE
         }
+    private var voiceBars: View? = null
+    private var voiceMic: ImageButton? = null
     private var isVoiceError = false
     private var voiceErrorDismiss: Runnable? = null
 
@@ -819,6 +823,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             val mic = key(KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.VOICE.name, context), context.getString(R.string.voice_action_done), onStop)
             dressMic(mic)
             container.addView(mic)
+            voiceMic = mic
+            voiceBars = waves
         }
 
         suggestionsStrip.addView(container)
@@ -826,6 +832,20 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         suggestionsStrip.isVisible = true
         toolbarContainer.isVisible = false
         updateSplitToolbarState()
+    }
+
+    /** Listening has ended: the bars settle and the ring changes color, in one motion. False if there is no row to settle. */
+    fun finishVoiceStatus(statusText: String): Boolean {
+        val bars = voiceBars ?: return false
+        val mic = voiceMic ?: return false
+        if (!isVoiceActive || isVoiceError || !bars.isAttachedToWindow) return false
+        bars.contentDescription = statusText
+        bars.animate().scaleY(0.6f).alpha(0.55f).setDuration(FINISHING_MS).setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f)).start()
+        mic.isClickable = false
+        val look = KeyboardLook.current.at(isDarkColor(Settings.getValues().mColors.get(ColorType.MAIN_BACKGROUND)))
+        val finishing = look.micFinishing?.invoke(context) ?: return true
+        mic.background = TransitionDrawable(arrayOf(mic.background, finishing)).apply { startTransition(FINISHING_MS.toInt()) }
+        return true
     }
 
     /** The mic key has the app's mic colors in the app's own theme. */
@@ -930,6 +950,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     fun hideVoiceStatus() {
         if (!isVoiceActive) return
+        voiceBars = null
+        voiceMic = null
         isVoiceActive = false
         isVoiceError = false
         isExternalSuggestionVisible = false
