@@ -33,6 +33,11 @@ class VoiceInputManager(private val ims: LatinIME) {
     /** the field the dictation was started in: its text goes only there */
     private var sessionEditor: String? = null
     private var sessionEmittedText = ""
+
+    /** The last finished dictation and what it left in the field, in case a fuller result comes later. */
+    private var finished: KeyboardDictation? = null
+    private var finishedText = ""
+    private var finishedEditor: String? = null
     private var listener: VoiceInputListener? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -135,9 +140,17 @@ class VoiceInputManager(private val ims: LatinIME) {
 
         override fun onFinal(text: String) {
             if (!current) return
+            val before = sessionEmittedText
             syncRecognizedText(text, isFinal = true)
+            finished = owner
+            finishedText = if (text.isBlank() || losesWords(before, text.trim())) before else text.trim()
+            finishedEditor = sessionEditor
             session = null
             updateState(VoiceState.IDLE)
+        }
+
+        override fun onBetter(text: String) {
+            if (owner != null && owner === finished && session == null) replaceFinished(text.trim())
         }
 
         override fun onError(message: String, retry: Boolean, fix: Runnable?) {
@@ -247,6 +260,27 @@ class VoiceInputManager(private val ims: LatinIME) {
         } finally {
             ic.endBatchEdit()
         }
+    }
+
+    /** Swaps in a fuller result, only if the first one still ends at the cursor and nobody is typing. */
+    private fun replaceFinished(better: String) {
+        val ic = ims.currentInputConnection ?: return
+        val shown = finishedText
+        if (shown.isEmpty() || better.isEmpty() || better == shown || losesWords(shown, better)) return
+        if (editorKey(ims.currentInputEditorInfo) != finishedEditor || isBlockedEditor(ims.currentInputEditorInfo)) return
+        if (ims.inputLogic.wordComposer.isComposingWord() || !ic.getSelectedText(0).isNullOrEmpty()) return
+        // every character has to be there: this deletes them, and an editor that doesn't tell its text gets no change
+        val before = ic.getTextBeforeCursor(shown.length + 1, 0)?.toString()?.replace('\u00a0', ' ')
+        if (before != "$shown ") return
+        val same = shown.commonPrefixWith(better).length
+        ic.beginBatchEdit()
+        try {
+            ic.deleteSurroundingText(before.length - same, 0)
+            ic.commitText(better.substring(same) + " ", 1)
+        } finally {
+            ic.endBatchEdit()
+        }
+        finishedText = better
     }
 
     /** A word still being typed is the composing text of the field: committing the dictated text would replace it. */

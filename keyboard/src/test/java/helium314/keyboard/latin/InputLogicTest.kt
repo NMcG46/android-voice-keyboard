@@ -3194,6 +3194,39 @@ class InputLogicTest {
         override fun waves(context: android.content.Context): android.view.View? = null
     }
 
+    @Test fun `a fuller result replaces the first one`() {
+        reset()
+        chainInput("hello ")
+        val (_, dictation) = startDictation()
+        dictation.listener.onFinal("I will be late.")
+        assertEquals("hello I will be late. ", text)
+        dictation.listener.onBetter("I will be late, start without me.")
+        assertEquals("hello I will be late, start without me. ", text)
+    }
+
+    @Test fun `a fuller result never touches what was typed since`() {
+        reset()
+        val (_, dictation) = startDictation()
+        dictation.listener.onFinal("I will be late.")
+        // the editor tells the keyboard where its cursor is now
+        latinIME.onUpdateSelection(0, 0, selectionStart, selectionEnd, -1, -1)
+        handleMessages()
+        chainInput("ok")
+        assertEquals("I will be late. ok", text)
+        val typed = text
+        dictation.listener.onBetter("I will be late, start without me.")
+        assertEquals(typed, text)
+    }
+
+    @Test fun `a fuller result of an earlier dictation is not used`() {
+        reset()
+        val (voice, first) = startDictation()
+        first.listener.onFinal("One.")
+        voice.startVoice()
+        first.listener.onBetter("One and a half.")
+        assertEquals("One. ", text)
+    }
+
     private fun startDictation(): Pair<VoiceInputManager, FakeDictation> {
         lateinit var dictation: FakeDictation
         KeyboardDictation.factory = { _, _, listener -> FakeDictation(listener).also { dictation = it } }

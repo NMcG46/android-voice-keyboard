@@ -12,6 +12,8 @@ interface KeyboardDictation {
         fun onPartial(text: String)
         fun onWorking()
         fun onFinal(text: String)
+        /** A fuller result, seconds or minutes after [onFinal] when that one was missing words. */
+        fun onBetter(text: String)
         /** Nothing was said: ends without a message and types nothing. */
         fun onNothing()
         /** [fix] opens the screen where the user can solve it, null if there is none */

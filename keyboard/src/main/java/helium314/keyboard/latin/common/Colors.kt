@@ -618,11 +618,11 @@ class DefaultColors (
         SUGGESTED_WORD, SUGGESTION_VALID_WORD -> suggestionOverride ?: adjustedSuggestionText
         MORE_SUGGESTIONS_HINT -> adjustedSuggestionText
         ACTION_KEY_ICON -> onAction ?: if (isLightAccent(accent, background)) Color.DKGRAY else Color.WHITE
-        EDIT_MODE_DELETE_BACKGROUND -> androidx.core.graphics.ColorUtils.blendARGB(accent, functionalKey, 0.4f)
-        EDIT_MODE_FUNC_BACKGROUND -> androidx.core.graphics.ColorUtils.blendARGB(accent, functionalKey, 0.2f)
-        EDIT_MODE_ALPHA_BACKGROUND -> androidx.core.graphics.ColorUtils.blendARGB(accent, functionalKey, 0.6f)
-        EDIT_MODE_NAV_BACKGROUND -> androidx.core.graphics.ColorUtils.blendARGB(keyBackground, functionalKey, 0.3f)
-        EDIT_MODE_JUMP_BACKGROUND -> androidx.core.graphics.ColorUtils.blendARGB(keyBackground, functionalKey, 0.7f)
+        EDIT_MODE_DELETE_BACKGROUND -> functionalKey
+        EDIT_MODE_FUNC_BACKGROUND -> functionalKey
+        EDIT_MODE_ALPHA_BACKGROUND -> functionalKey
+        EDIT_MODE_NAV_BACKGROUND -> keyBackground
+        EDIT_MODE_JUMP_BACKGROUND -> keyBackground
     }
 
     override fun setColor(drawable: Drawable?, color: ColorType) {

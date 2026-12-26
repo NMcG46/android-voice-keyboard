@@ -637,9 +637,10 @@ class LatinIME : InputMethodService(),
                     getString(R.string.voice_status_listening), voiceInputManager?.waves(this),
                     { voiceInputManager?.stopVoice() }, { voiceInputManager?.cancelVoice() }
                 )
-                VoiceInputManager.VoiceState.PROCESSING_FINAL -> strip.showVoiceStatus(
-                    getString(R.string.voice_status_processing), null, null, { voiceInputManager?.cancelVoice() }
-                )
+                VoiceInputManager.VoiceState.PROCESSING_FINAL -> {
+                    val status = getString(R.string.voice_status_processing)
+                    if (!strip.finishVoiceStatus(status)) strip.showVoiceStatus(status, null, null, { voiceInputManager?.cancelVoice() })
+                }
                 VoiceInputManager.VoiceState.ERROR -> {} // keep the error strip shown by onError
                 VoiceInputManager.VoiceState.IDLE -> strip.hideVoiceStatus()
             }

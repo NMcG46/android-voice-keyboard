@@ -36,6 +36,8 @@ class KeyboardLook(
     val strongFont: (Context) -> Typeface? = { null },
     /** the mic key, with its icon color */
     val mic: ((Context) -> Drawable)? = null,
+    /** the same while the words are being finished */
+    val micFinishing: ((Context) -> Drawable)? = null,
     val onMic: Int = ink,
     /** the same look for the phone's dark mode */
     val night: KeyboardLook? = null
