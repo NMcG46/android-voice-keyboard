@@ -1,3 +1,10 @@
+1.21
+- Help now knows your phone. It shows what's working, and each fix has steps in your phone's own words with a button to the right screen.
+- Setup walks you through turning on the Hold to Talk keyboard.
+- The start sound is clearer, and plays when your phone is on vibrate.
+- The pill around the camera shows when you use the keyboard's mic too.
+- About says which Claude built the app.
+
 1.19
 - Your first word is caught, even if you talk right as you tap.
 - The app is smaller, and your phone downloads only what changed in most updates.

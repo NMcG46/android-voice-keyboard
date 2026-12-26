@@ -14,6 +14,9 @@ object Health {
 
     /** What Google said about the key: null before the first answer, "" when it was accepted. */
     @Volatile private var answer: String? = null
+    /** Null while asking, "" when Google accepts the key, or else what is wrong. */
+    val keyProblem: String? get() = answer
+
     private var checkedKey = ""
     private var checkedAt = 0L
     private var asking = false

@@ -15,6 +15,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -202,7 +203,8 @@ class ScreensTest {
                 page("Messages", "Language", "Language", "Use the chat for context")
                 page("Recent", "See you Thursday at six.")
                 page("Theme", "Dark")
-                page("Help", "Not working?")
+                page("Help", "Test everything", "Stays on", "Start sound", "Talk without holding")
+                run { a.tap("Help"); idle(); assertTrue(texts(a.window.decorView).any { "Google accepts your key" in it.text }); a.onBackPressedDispatcher.onBackPressed(); idle() }
                 page("Speech", "Service", "Service", "Google key")
                 a.tap("About"); idle(); shootWhole(a, "$n-About")
                 a.tap("Credits"); idle(); shootWhole(a, "$n-Credits")
@@ -218,6 +220,39 @@ class ScreensTest {
             WhisperAccessibilityService.instance = null
             Look.setMode(ctx, Look.Mode.LIGHT); Look.follow(ctx)
         }
+    }
+
+    @Test fun `help speaks the phone's own words`() {
+        val s23 = Phone("samsung", "SM-S916U", 36, "16", Phone.oneUiOf(170500))
+        assertEquals("Galaxy S23+", s23.name)
+        assertEquals("Android 16, One UI 8.5", s23.system)
+        assertEquals("Installed apps", s23.accessibilityGroup)
+        assertEquals("App was denied access", s23.blockedTitle)
+        assertEquals("Samsung Galaxy", Phone("samsung", "SM-A999B", 34, "14").name)
+        val pixel = Phone("Google", "Pixel 9", 34, "14")
+        assertEquals("Pixel 9", pixel.name)
+        assertEquals("Restricted setting", pixel.blockedTitle)
+        assertEquals("Downloaded apps", pixel.accessibilityGroup)
+        assertEquals("Motorola edge 50", Phone("motorola", "edge 50", 34, "14").name)
+        assertEquals("6.1", Phone.oneUiOf(150100))
+        assertNull(Phone.oneUiOf(0))
+    }
+
+    @Test fun `the keyboard step leads from the list to the picker to done`() {
+        val real = Phone.current
+        Phone.current = Phone("samsung", "SM-S916U", 36, "16", "8.5")
+        try {
+            val c = Robolectric.buildActivity(SetupActivity::class.java, Intent(ctx, SetupActivity::class.java)
+                .putExtra(SetupActivity.EXTRA_STEP, "KEYBOARD").putExtra(SetupActivity.EXTRA_ONLY, true)).setup()
+            val a = c.get()
+            fun shows(text: String) = texts(a.window.decorView).any { text in it.text }
+            assertTrue(shows("Keyboard list and default"))
+            shoot(a.window.decorView, "21-keyboard-off")
+            a.tap("Open the keyboard list")
+            assertEquals(Settings.ACTION_INPUT_METHOD_SETTINGS, shadowOf(a).nextStartedActivity.action)
+            a.tap("Not now")
+            assertTrue(a.isFinishing)
+        } finally { Phone.current = real }
     }
 
     @Test fun `a bug report holds no app names and fits a link`() {

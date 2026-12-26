@@ -12,7 +12,6 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsetsController
-import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -25,7 +24,6 @@ import com.kafkasl.phonewhisper.Parts.Companion.MATCH
 import com.kafkasl.phonewhisper.Parts.Companion.WRAP
 import com.kafkasl.phonewhisper.Parts.Companion.add
 import com.kafkasl.phonewhisper.Parts.Kind
-import helium314.keyboard.latin.utils.UncachedInputMethodManagerUtils
 import helium314.keyboard.settings.SettingsActivity
 import java.io.File
 import kotlin.concurrent.thread
@@ -208,7 +206,7 @@ class MainActivity : AppCompatActivity() {
         column.add(UpdateBanner(this).also { banner -> refreshers += { banner.refresh() } }, 10)
         fun count(n: Int, one: String, none: String) = if (n == 0) none else "$n $one${if (n == 1) "" else "s"}"
         val tiles = listOf(
-            tile(Icon.KEYBOARD, "Keyboard", ::keyboardShort) { startActivity(Intent(this, SettingsActivity::class.java)) },
+            tile(Icon.KEYBOARD, "Keyboard", ::keyboardShort) { openKeyboard() },
             tile(Icon.BUBBLE, "Bubble", { if (DictationPrefs.alwaysShow(prefs())) "Always on" else "With keyboard" }) { show(Page.BUBBLE) },
             tile(Icon.MIC, "Voice", { DictationPrefs.startSound(prefs()).label }) { show(Page.VOICE) },
             tile(Icon.BOOK, "Your words", { count(DictationPrefs.words(prefs()).size, "word", "Add names") }) { show(Page.WORDS) },
@@ -237,11 +235,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun keyboardShort(): String {
-        val keyboards = getSystemService(InputMethodManager::class.java)
-        return when {
-            !UncachedInputMethodManagerUtils.isThisImeEnabled(this, keyboards) -> "Turn it on"
-            !UncachedInputMethodManagerUtils.isThisImeCurrent(this, keyboards) -> "On, not in use"
-            else -> "In use"
+        return when (Checkup.keyboard(this)) {
+            Checkup.Keyboard.OFF -> "Turn it on"
+            Checkup.Keyboard.ON -> "On, not in use"
+            Checkup.Keyboard.IN_USE -> "In use"
         }
     }
 
@@ -336,20 +333,19 @@ class MainActivity : AppCompatActivity() {
                 DictationPrefs.KEY_ALWAYS_SHOW, DictationPrefs.alwaysShow(prefs())) { WhisperAccessibilityService.instance?.refreshBubble() },
             row(Icon.UPDATE, "Reset its place", { "Back to the top right of the keyboard" }) { resetBubblePlace(); say("Back in its place") },
             row(Icon.PHONE, "Talk without a keyboard", { "Add a button to the panel you swipe down from the top. With no text box, your words are copied." }) {
-                if (!TalkTile.offer(this)) Sheet(this, "Add the Hold to Talk button")
-                    .text("Swipe down twice from the top of your screen, tap the pencil, and drag Hold to Talk into the panel.").button("OK").show()
+                offerTile()
             },
             row(Icon.BLOCK, "Blocked apps", {
                 val n = DictationPrefs.blockedApps(prefs()).size
                 if (n == 0) "None. Password boxes are always skipped." else "$n blocked"
             }) { show(Page.BLOCKED) },
-            row(Icon.BATTERY, "It keeps disappearing?", { "Tap here, then Battery, then Unrestricted" }) { SetupLinks.open(this, SetupLinks.appInfo(this)) },
+            row(Icon.BATTERY, "It keeps disappearing?", { "Stop your phone from putting it to sleep" }) { stayOn() },
         ), 14)
     }
 
     private fun voice(column: LinearLayout) {
         column.add(parts.card(
-            row(Icon.SOUND, "Start sound", { "${DictationPrefs.startSound(prefs()).label}. Never plays on silent or vibrate." }) {
+            row(Icon.SOUND, "Start sound", { "${DictationPrefs.startSound(prefs()).label}. Never plays on silent." }) {
                 // Each choice plays as it's tapped, so the list doubles as a preview.
                 val all = StartSound.entries
                 Sheet(this, "Start sound").text("Tap to hear each one").choices(all.map { it.label }, DictationPrefs.startSound(prefs()).ordinal, stay = true) {
@@ -468,12 +464,64 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun help(column: LinearLayout) {
+        val phone = Phone.current
+        column.add(parts.text("Made for your ${phone.name} with ${phone.system}.", 14f).apply { setPadding(parts.dp(12), 0, parts.dp(12), 0) }, 10)
+        column.add(parts.label("Is it working?"))
+        column.add(parts.card(*Checkup.entries.map(::checkRow).toTypedArray()))
+        column.add(parts.label("How do I..."))
         column.add(parts.card(
-            row(Icon.HELP, "Not working?", { "Find out what's wrong and copy a report to send" }) { runSelfCheck() },
+            hint(Icon.MIC, "Talk without holding", "Tap the mic once and talk. Tap it again when you're done.\n\nHolding works too: hold, talk, let go.", "Try it") { openSetup(SetupActivity.Step.TRY, only = true) },
+            hint(Icon.CLOSE, "Stop and keep my words", "Tap the red cross where the bubble was. The mic stops, and what you said stays in the box.", null) {},
+            hint(Icon.CLOCK, "Get a message back", "Your last 10 are under Recent, to copy again.", "Open Recent") { show(Page.RECENT) },
+            hint(Icon.BOOK, "Get a name spelled right", "Fix it in the box before you send, and the app learns it. Or add it to your words.", "Open Your words") { show(Page.WORDS) },
+            hint(Icon.BUBBLE, "Move the bubble", "Drag it where you want it. It stays there.", "Put it back") { resetBubblePlace(); say("Back in its place") },
+            hint(Icon.PHONE, "Talk with no keyboard open", "Add a button to the panel you swipe down from the top. With no text box, your words are copied.", "Add it") { offerTile() },
+            hint(Icon.SOUND, "Change key sounds and buzzing", "They're in the keyboard's own settings, along with how strong they are.", "Open") {
+                startActivity(Intent(this, SettingsActivity::class.java).putExtra("screen", "sound_vibration"))
+            },
+            hint(Icon.KEYBOARD, "Switch keyboards", "Pick any keyboard you've turned on. By hand, it's under ${phone.keyboardPath}.", "Choose") {
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java).showInputMethodPicker()
+            },
+        ))
+        column.add(parts.label("Still stuck?"))
+        column.add(parts.card(
+            row(Icon.HELP, "Test everything", { "Tries the mic and Google for real, and makes a report" }) { runSelfCheck() },
             row(Icon.GUIDE, "Setup guide", { "Each step again, with buttons to the right screens" }) { openSetup(SetupActivity.Step.WELCOME) },
-            row(Icon.PLAY, "Practice", { "Try the bubble in a test box" }) { openSetup(SetupActivity.Step.TRY) },
+            row(Icon.PLAY, "Practice", { "Try it in a test box" }) { openSetup(SetupActivity.Step.TRY, only = true) },
             row(Icon.BUG, "Report a bug", { "Say what went wrong and send it" }) { show(Page.BUG) },
-        ), 14)
+        ))
+    }
+
+    /** One thing that has to be right, with a mark that is read again each time the page is shown. */
+    private fun checkRow(what: Checkup): View {
+        val mark = View(this)
+        val row = parts.row(what.icon, what.title, " ", FrameLayout(this).apply { addView(mark, parts.dp(28), parts.dp(28)) }) { solve(what) }
+        val words = row.findViewWithTag<TextView>(Parts.SUBTITLE)
+        val read = {
+            val now = what.look(this)
+            words.text = now.words
+            words.setTextColor(if (now.good == false) Look.WARNING else Look.MUTED)
+            mark.background = Look.box(this, when (now.good) { true -> Look.TINT; false -> Look.WARNING_TINT; null -> 0 }, 14f)
+            mark.foreground = when (now.good) {
+                true -> Look.IconDrawable(Icon.DONE, Look.ACCENT)
+                false -> Look.IconDrawable(Icon.ALERT, Look.WARNING)
+                null -> null
+            }
+        }
+        read()
+        refreshers += read
+        return row
+    }
+
+    private fun hint(icon: Icon, title: String, words: String, action: String?, onClick: () -> Unit) = parts.row(icon, title, "") {
+        val sheet = Sheet(this, title).text(words)
+        if (action == null) sheet.button("OK") else sheet.button("OK", Kind.SOFT).button(action, onClick = onClick)
+        sheet.show()
+    }
+
+    private fun offerTile() {
+        if (!TalkTile.offer(this)) Sheet(this, "Add the Hold to Talk button")
+            .text("Swipe down twice from the top of your screen, tap the pencil, and drag Hold to Talk into the panel.").button("OK").show()
     }
 
     private fun about(column: LinearLayout) {
@@ -483,6 +531,7 @@ class MainActivity : AppCompatActivity() {
             }) { Updater.installNow(this) },
             row(Icon.BUG, "Report a bug", { "Say what went wrong and send it" }) { show(Page.BUG) },
             row(Icon.CODE, "GitHub", { "The app's code and all of its details" }) { SetupLinks.open(this, About.view(About.REPOSITORY)) },
+            row(Icon.LEARN, "Built with ${About.CLAUDE}", { "Anthropic's AI wrote the code, guided by the app's owner" }) { SetupLinks.open(this, About.view("https://claude.com")) },
             row(Icon.BOOK, "Credits", { "The open-source work this app is built on" }) { show(Page.CREDITS) },
         ), 14)
         column.add(parts.label("What's new"), 4)
@@ -790,8 +839,43 @@ class MainActivity : AppCompatActivity() {
             .remove(AppPrefs.KEY_OVERLAY_Y).remove(AppPrefs.KEY_OVERLAY_KEYBOARD_OFFSET).apply()
     }
 
-    private fun openSetup(step: SetupActivity.Step) =
-        startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_STEP, step.name))
+    private fun openSetup(step: SetupActivity.Step, only: Boolean = false) =
+        startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_STEP, step.name).putExtra(SetupActivity.EXTRA_ONLY, only))
+
+    /** Its settings once it's in use, and until then the steps to get there. */
+    private fun openKeyboard() {
+        if (Checkup.keyboard(this) == Checkup.Keyboard.IN_USE) startActivity(Intent(this, SettingsActivity::class.java))
+        else openSetup(SetupActivity.Step.KEYBOARD, only = true)
+    }
+
+    private fun stayOn() {
+        val phone = Phone.current
+        if (Checkup.BATTERY.look(this).good == true) {
+            Sheet(this, "It stays on").text("Your phone lets it keep running. If the bubble still goes away, restart your phone, then see if it's on under Help.").button("OK").show()
+            return
+        }
+        Sheet(this, "Keep it running").text("Your ${phone.name} can put apps to sleep to save battery. Tap the button, then tap Allow.\n\n" +
+            "If nothing pops up, open the app's info page instead and tap ${phone.batteryPath}.")
+            .button("App info", Kind.SOFT) { SetupLinks.open(this, SetupLinks.appInfo(this)) }
+            .button("Keep it on") { SetupLinks.open(this, *SetupLinks.stayOn(this)) }.show()
+    }
+
+    private fun solve(what: Checkup) {
+        when (what) {
+            Checkup.MICROPHONE -> openSetup(SetupActivity.Step.MICROPHONE, only = true)
+            Checkup.BUBBLE -> openSetup(SetupActivity.Step.BUBBLE, only = true)
+            Checkup.SPEECH -> if (prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false) || AppPrefs.isElevenLabs(prefs())) show(Page.SPEECH)
+                else openSetup(SetupActivity.Step.KEY, only = true)
+            Checkup.KEYBOARD -> openKeyboard()
+            Checkup.BATTERY -> stayOn()
+            Checkup.UPDATES -> openSetup(SetupActivity.Step.UPDATES, only = true)
+            Checkup.SOUND -> Sheet(this, "Start sound").text("${Checkup.SOUND.look(this).words}.\n\n" +
+                "It follows your media volume and never plays on silent. Pick another sound, or none, under Voice.")
+                .button("Voice", Kind.SOFT) { show(Page.VOICE) }
+                .button("Volume") { SetupLinks.open(this, *SetupLinks.volume()) }.show()
+            Checkup.BACKUP -> offerBackup()
+        }
+    }
 
     private var saying: View? = null
 

@@ -9,9 +9,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import android.text.InputType
@@ -67,6 +70,14 @@ object SetupLinks {
     fun appInfo(ctx: Context) =
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
 
+    fun keyboards() = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
+
+    /** Asks right away on most phones, and opens the app's own page on the others. */
+    fun stayOn(ctx: Context) = arrayOf(
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")), appInfo(ctx))
+
+    fun volume() = arrayOf(Intent(Settings.Panel.ACTION_VOLUME), Intent(Settings.ACTION_SOUND_SETTINGS))
+
     fun allowUpdates(ctx: Context) =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
 }
@@ -105,11 +116,13 @@ object RestrictedSettings {
 /** Walks a new user through setup, one task per screen. Each task has a button that opens the right place. */
 class SetupActivity : AppCompatActivity() {
 
-    enum class Step { WELCOME, MICROPHONE, BUBBLE, KEY, WORDS, UPDATES, TRY }
+    enum class Step { WELCOME, MICROPHONE, BUBBLE, KEY, WORDS, UPDATES, KEYBOARD, TRY }
 
     companion object {
         const val KEY_DONE = "setup_done"
         const val EXTRA_STEP = "step"
+        /** Shows just this one step and then goes back to where the person came from. */
+        const val EXTRA_ONLY = "only"
         private const val STEP_ROW = "step_row"
         private const val STATE_STEP = "step"
         private const val STATE_TRIED_SWITCH = "tried_switch"
@@ -127,6 +140,14 @@ class SetupActivity : AppCompatActivity() {
     /** Turns true once the person has left for a settings screen, so coming back can move setup along. */
     private var waitingForReturn = false
     private var triedSwitch = false
+    private val phone get() = Phone.current
+    private val only get() = intent.getBooleanExtra(EXTRA_ONLY, false)
+    private var shownKeyboard: Checkup.Keyboard? = null
+    private val keyboardWatch = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (step == Step.KEYBOARD && Checkup.keyboard(this@SetupActivity) != shownKeyboard) render()
+        }
+    }
     private var triedAllow = false
     private var banner: UpdateBanner? = null
 
@@ -155,13 +176,17 @@ class SetupActivity : AppCompatActivity() {
         // Setup can take a while, so an update that fixes something here should be reachable from here.
         Updater.onChange = { runOnUiThread { banner?.refresh() } }
         Updater.onScreenShown(this)
+        contentResolver.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, keyboardWatch)
         if (waitingForReturn) {
             waitingForReturn = false
+            // Just switched on, so the next thing is to pick it.
+            if (step == Step.KEYBOARD && Checkup.keyboard(this) == Checkup.Keyboard.ON) window.decorView.postDelayed(::pickKeyboard, 400)
             if (step != Step.KEY && isComplete(step)) next() else render()
         }
     }
 
     override fun onPause() {
+        contentResolver.unregisterContentObserver(keyboardWatch)
         Updater.onChange = null
         Updater.visibleScreen = null
         super.onPause()
@@ -174,7 +199,7 @@ class SetupActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (step.ordinal > 0) go(Step.entries[step.ordinal - 1]) else @Suppress("DEPRECATION") super.onBackPressed()
+        if (step.ordinal > 0 && !only) go(Step.entries[step.ordinal - 1]) else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     private fun isComplete(s: Step): Boolean = when (s) {
@@ -182,11 +207,12 @@ class SetupActivity : AppCompatActivity() {
         Step.BUBBLE -> WhisperAccessibilityService.instance != null
         Step.KEY -> AppPrefs.geminiApiKey(prefs()).isNotBlank()
         Step.UPDATES -> packageManager.canRequestPackageInstalls()
+        Step.KEYBOARD -> Checkup.keyboard(this) == Checkup.Keyboard.IN_USE
         else -> true
     }
 
     private fun next() {
-        if (step == Step.TRY) finishSetup() else go(Step.entries[step.ordinal + 1])
+        if (only) finish() else if (step == Step.TRY) finishSetup() else go(Step.entries[step.ordinal + 1])
     }
 
     private fun go(to: Step) {
@@ -223,7 +249,7 @@ class SetupActivity : AppCompatActivity() {
             page.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
         }
-        if (step != Step.WELCOME) {
+        if (step != Step.WELCOME && !only) {
             page.addView(LinearProgressIndicator(this).apply {
                 max = Step.entries.size - 1
                 progress = step.ordinal
@@ -241,6 +267,7 @@ class SetupActivity : AppCompatActivity() {
             Step.KEY -> key(page, footer)
             Step.WORDS -> words(page, footer)
             Step.UPDATES -> updates(page, footer)
+            Step.KEYBOARD -> keyboard(page, footer)
             Step.TRY -> tryIt(page, footer)
         }
         cardSteps(page)
@@ -271,7 +298,7 @@ class SetupActivity : AppCompatActivity() {
         page.addView(numbered(1, "Hold the bubble and talk."))
         page.addView(numbered(2, "Let go."))
         page.addView(numbered(3, "Your message appears in the text box, cleaned up. You press Send."))
-        page.addView(body("Setup takes about 5 minutes. Each step has a button that takes you to the right place, and you come back here after.", top = 20))
+        page.addView(body("Setup takes about 5 minutes. The steps are worded for your ${phone.name}, and each has a button to the right place.", top = 20))
         footer.addView(primary("Start setup") { next() })
     }
 
@@ -302,13 +329,13 @@ class SetupActivity : AppCompatActivity() {
             RestrictedSettings.Stage.GET_BLOCKED_FIRST -> {
                 page.addView(note("Your phone will block this the first time. That's expected for an app from outside the Play Store, and the next screen fixes it."))
                 page.addView(numbered(1, "Tap the button below."))
-                page.addView(numbered(2, "Tap \"Hold to Talk\". If you don't see it, tap \"Installed apps\" first."))
-                page.addView(numbered(3, "When \"App was denied access\" pops up, tap \"Close\"."))
+                page.addView(numbered(2, "Tap \"Hold to Talk\". If you don't see it, tap \"${phone.accessibilityGroup}\" first."))
+                page.addView(numbered(3, "When \"${phone.blockedTitle}\" pops up, close it."))
                 page.addView(numbered(4, "Come back to this app."))
                 footer.addView(primary("Open accessibility settings") { openSwitch() })
             }
             RestrictedSettings.Stage.ALLOW -> {
-                page.addView(note("Did your phone say \"App was denied access\"? Do this once to allow it."))
+                page.addView(note("Did your phone say \"${phone.blockedTitle}\"? Do this once to allow it."))
                 page.addView(numbered(1, "Tap the button below to open this app's info page."))
                 page.addView(numbered(2, "Tap the three dots in the top right corner."))
                 page.addView(numbered(3, "Tap \"Allow restricted settings\" and confirm it's you."))
@@ -322,12 +349,43 @@ class SetupActivity : AppCompatActivity() {
             }
             RestrictedSettings.Stage.TURN_ON -> {
                 page.addView(numbered(1, "Tap the button below."))
-                page.addView(numbered(2, "Tap \"Hold to Talk\". If you don't see it, tap \"Installed apps\" first."))
+                page.addView(numbered(2, "Tap \"Hold to Talk\". If you don't see it, tap \"${phone.accessibilityGroup}\" first."))
                 page.addView(numbered(3, "Turn the switch on and tap \"Allow\"."))
                 page.addView(numbered(4, "Come back to this app."))
                 footer.addView(primary("Open accessibility settings") { openSwitch() })
             }
         }
+    }
+
+    private fun pickKeyboard() {
+        if (!isFinishing && hasWindowFocus()) (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+    }
+
+    private fun keyboard(page: LinearLayout, footer: LinearLayout) {
+        page.addView(title("Use the Hold to Talk keyboard"))
+        page.addView(body("It works like the keyboard you know, with the mic built in. It's your choice: the bubble works with any keyboard."))
+        val now = Checkup.keyboard(this)
+        shownKeyboard = now
+        val name = getString(helium314.keyboard.latin.R.string.english_ime_name)
+        when (now) {
+            Checkup.Keyboard.OFF -> {
+                page.addView(numbered(1, "Tap the button below. It opens your phone's list of keyboards."))
+                page.addView(numbered(2, "Turn on the switch next to \"$name\"."))
+                page.addView(numbered(3, "Tap OK each time your phone asks. Android warns about every new keyboard."))
+                page.addView(numbered(4, "Come back to this app and pick $name."))
+                page.addView(body("By hand: ${phone.keyboardPath}.", muted = true, top = 16))
+                footer.addView(primary("Open the keyboard list") { leaveFor(SetupLinks.keyboards()) })
+            }
+            Checkup.Keyboard.ON -> {
+                page.addView(note("It's switched on. One thing left: make it the one you type with."))
+                page.addView(numbered(1, "Tap the button below."))
+                page.addView(numbered(2, "Pick \"$name\"."))
+                page.addView(body("To switch back, do the same and pick your old keyboard.", muted = true, top = 16))
+                footer.addView(primary("Choose the keyboard") { pickKeyboard() })
+            }
+            Checkup.Keyboard.IN_USE -> return done(page, footer)
+        }
+        footer.addView(quiet(if (only) "Not now" else "Keep my own keyboard") { next() })
     }
 
     private fun openSwitch() {
@@ -408,8 +466,9 @@ class SetupActivity : AppCompatActivity() {
             page.addView(secondary("Fix this") { go(missing) })
         } else {
             page.addView(numbered(1, "Tap the box below so your keyboard opens."))
-            page.addView(numbered(2, "Hold the mic bubble and say: \"Um, let's meet Tuesday, actually Thursday.\""))
-            page.addView(numbered(3, "Let go. You should see: \"Let's meet Thursday.\""))
+            val ours = Checkup.keyboard(this) == Checkup.Keyboard.IN_USE
+            page.addView(numbered(2, (if (ours) "Tap the mic at the top right of the keyboard" else "Hold the mic bubble") + " and say: \"Um, let's meet Tuesday, actually Thursday.\""))
+            page.addView(numbered(3, "${if (ours) "Tap the mic again" else "Let go"}. You should see: \"Let's meet Thursday.\""))
             val input = EditText(this).apply {
                 background = Look.card(context)
                 setPadding(dp(16), dp(14), dp(16), dp(14))
@@ -421,7 +480,7 @@ class SetupActivity : AppCompatActivity() {
                 gravity = Gravity.TOP or Gravity.START
             }
             page.addView(input, spaced(16))
-            page.addView(body("Tip: tap the bubble once to keep listening without holding it. Tap again to finish. Drag it to move it.", muted = true, top = 16))
+            if (!ours) page.addView(body("Tip: tap the bubble once to keep listening without holding it. Tap again to finish. Drag it to move it.", muted = true, top = 16))
         }
         footer.addView(primary("Finish") { finishSetup() })
     }
@@ -432,7 +491,7 @@ class SetupActivity : AppCompatActivity() {
             textSize = 20f
             setTextColor(Look.ACCENT)
         }, spaced(20))
-        footer.addView(primary("Continue") { next() })
+        footer.addView(primary(if (only) "Done" else "Continue") { next() })
     }
 
     // --- Gemini key ---

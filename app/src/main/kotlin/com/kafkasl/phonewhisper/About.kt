@@ -7,6 +7,8 @@ import android.net.Uri
 /** What the About page shows. All of it is inside the app, so it works offline. */
 object About {
     const val REPOSITORY = "https://github.com/NMcG46/android-voice-keyboard"
+    /** The model named in this repository's commits. Add a new one here when it starts helping. */
+    const val CLAUDE = "Claude Opus 5.6"
     private const val NOTES = "release-notes.txt"
     private const val LICENSES = "licenses"
     /** Longer addresses get cut off or refused on the way to GitHub. */
