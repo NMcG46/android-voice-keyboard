@@ -355,7 +355,7 @@ class GifPickerView @JvmOverloads constructor(
         if (chosen == null) {
             val recents = GifRecentManager.getRecents(context).filter { it.title.contains(words, ignoreCase = true) }
             adapter.show(recents)
-            if (recents.isEmpty()) say(R.string.gif_no_recent_items) else say(null)
+            if (recents.isNotEmpty()) say(null) else say(if (words.isEmpty()) R.string.gif_no_recent_items else R.string.gif_no_results)
             return
         }
         loading = scope.launch {
