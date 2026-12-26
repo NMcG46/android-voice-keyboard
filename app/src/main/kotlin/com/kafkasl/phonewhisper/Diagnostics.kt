@@ -113,6 +113,16 @@ object Diag {
             .setPrimaryClip(ClipData.newPlainText("Hold to Talk report", report(ctx, checks)))
     }
 
+    /** The same report for a public place: also without the names of the apps the person writes in. */
+    fun publicReport(ctx: Context): String {
+        val all = report(ctx).lines()
+        val events = all.indexOfFirst { it == "Recent events:" } + 1
+        return (all.take(events) + all.drop(events).takeLast(PUBLIC_LINES).map { APP.replace(it, "start in an app") }).joinToString("\n")
+    }
+
+    private const val PUBLIC_LINES = 30
+    private val APP = Regex("start in [\\w.]+")
+
     private fun yes(b: Boolean) = if (b) "yes" else "no"
 }
 

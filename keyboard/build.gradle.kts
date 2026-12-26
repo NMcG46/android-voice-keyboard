@@ -43,7 +43,7 @@ android {
     @Suppress("DEPRECATION")
     kotlinOptions { jvmTarget = "17" }
 
-    testOptions { targetSdk = 35; unitTests { isIncludeAndroidResources = true } }
+    testOptions { targetSdk = 35; unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g"; it.maxParallelForks = 2 } } }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android's own dialogs read these. They match Look.kt, so change both together. -->
+<!-- Android's own parts of a screen read these. They match Look.kt, so change both together. -->
 <resources>
     <color name="look_background">#F4F5F8</color>
     <color name="look_card">#FFFFFF</color>
@@ -9,4 +9,5 @@
     <color name="look_accent">#1459E0</color>
     <color name="look_tint">#E2EBFF</color>
     <color name="look_on_accent">#FFFFFF</color>
+    <bool name="look_light">true</bool>
 </resources>

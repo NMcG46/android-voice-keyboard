@@ -5,6 +5,11 @@ set -euo pipefail
 : "${VERSION_CODE:?}" "${KEYSTORE_FILE:?}" "${KEYSTORE_PASSWORD:?}"
 cd "$(dirname "$0")/.."
 
+grep -qx "1.$VERSION_CODE" app/src/main/assets/release-notes.txt || {
+  echo "Add what's new in 1.$VERSION_CODE to app/src/main/assets/release-notes.txt first" >&2
+  exit 1
+}
+
 SHERPA_VERSION=v1.12.33 # must match the Kotlin files in com/k2fsa/sherpa/onnx
 libs=app/src/main/jniLibs/arm64-v8a
 if [ ! -f "$libs/libsherpa-onnx-jni.so" ]; then

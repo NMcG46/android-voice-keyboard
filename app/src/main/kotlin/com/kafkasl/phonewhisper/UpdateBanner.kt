@@ -1,35 +1,31 @@
 package com.kafkasl.phonewhisper
 
 import android.app.Activity
-import android.content.res.ColorStateList
+import android.transition.AutoTransition
+import android.transition.TransitionManager
+import android.transition.TransitionSet
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.TextView
-import com.google.android.material.button.MaterialButton
 
 /** A card at the top of the app that appears only when an update needs the person: a tap, a switch, or another try. */
 class UpdateBanner(private val screen: Activity) : LinearLayout(screen) {
-    private val title = TextView(screen).apply { textSize = 19f }
-    private val detail = TextView(screen).apply { textSize = 15f }
-    private val button = MaterialButton(screen)
+    private val parts = Parts(screen)
+    private val title = parts.text("", 16f, Look.INK, strong = true)
+    private val detail = parts.text("", 13.5f)
+    private val button = parts.button("") { Updater.installNow(screen) }
 
     init {
         orientation = VERTICAL
-        setPadding(dp(20), dp(16), dp(20), dp(16))
-        val text = Look.ON_FILL
-        background = Look.fill(screen, Look.CARD_CORNER)
-        title.typeface = Look.strong(screen)
-        title.setTextColor(text)
-        detail.setTextColor(text)
-        button.backgroundTintList = ColorStateList.valueOf(text)
-        button.setTextColor(Look.INK)
-        button.textSize = 16f
-        button.typeface = Look.strong(screen)
-        Look.press(button)
-        button.setOnClickListener { Updater.installNow(screen) }
-        addView(title)
-        addView(detail)
-        addView(button, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        setPadding(parts.dp(14), parts.dp(14), parts.dp(14), parts.dp(14))
+        background = Look.card(screen)
+        addView(LinearLayout(screen).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(Look.tile(screen, Look.Icon.UPDATE), LayoutParams(parts.dp(38), parts.dp(38)).apply { marginEnd = parts.dp(12) })
+            addView(parts.column().apply { addView(title); addView(detail) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        })
+        addView(button, LayoutParams(LayoutParams.MATCH_PARENT, parts.dp(48)).apply { topMargin = parts.dp(12) })
         refresh()
     }
 
@@ -39,7 +35,14 @@ class UpdateBanner(private val screen: Activity) : LinearLayout(screen) {
         // Everything else happens by itself, and the version row says how it's going.
         val show = s.version > 0 && (s.stage == Updater.Stage.CONFIRM || s.stage == Updater.Stage.FAILED ||
             s.stage == Updater.Stage.READY && !allowed)
-        visibility = if (show) View.VISIBLE else View.GONE
+        if (show != (visibility == View.VISIBLE)) {
+            // What is below makes room smoothly instead of jumping.
+            (parent as? ViewGroup)?.takeIf { it.isLaidOut }?.let {
+                TransitionManager.beginDelayedTransition(it, AutoTransition().setOrdering(TransitionSet.ORDERING_TOGETHER)
+                    .setDuration(Look.GLIDE_MS).setInterpolator(Look.EASE))
+            }
+            visibility = if (show) View.VISIBLE else View.GONE
+        }
         if (!show) return
         title.text = if (s.stage == Updater.Stage.FAILED) "Update didn't finish" else "Update available"
         detail.text = when {
@@ -54,6 +57,4 @@ class UpdateBanner(private val screen: Activity) : LinearLayout(screen) {
             else -> "Install"
         }
     }
-
-    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
 }

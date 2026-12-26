@@ -21,7 +21,7 @@ class OrbView(context: Context) : View(context) {
     /** How much of the finishing color shows, from 0 to 1. */
     private var change = 0f
     private var changedAt = 0L
-    private val mic = context.getDrawable(R.drawable.ic_mic)!!.mutate().apply { setTint(Look.INK) }
+    private val mic = context.getDrawable(R.drawable.ic_mic)!!.mutate()
     private var since = 0L
 
     init { Smooth.view(this) }
@@ -50,6 +50,7 @@ class OrbView(context: Context) : View(context) {
             finishing.alpha = (change * 255).toInt()
             finishing.draw(canvas)
         }
+        mic.setTint(Look.INK)
         mic.draw(canvas)
         if ((turning || change != target) && isShown) postInvalidateOnAnimation() else changedAt = 0L
     }
