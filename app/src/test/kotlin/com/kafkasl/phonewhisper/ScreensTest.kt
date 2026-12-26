@@ -259,6 +259,16 @@ class ScreensTest {
         assertNull(first("  "))
     }
 
+    @Test fun `search finds the keyboard's settings too`() {
+        AppSearch.gather(ctx)
+        val hits = AppSearch.find("vibration", AppSearch.all)
+        assertTrue(hits.map { it.title }.toString(), hits.any { it.page == null })
+        assertEquals("helium314.keyboard.settings.SettingsActivity", hits.first { it.page == null }.open!!(ctx).component!!.className)
+        assertEquals("Start sound", AppSearch.find("beep", AppSearch.all).first().title)
+        val sizes = AppSearch.find("suggestions size", AppSearch.all).map { it.title }
+        assertEquals(sizes.toString(), "Size of suggested words", sizes.first())
+    }
+
     @Test fun `searching opens the page and back leads home`() {
         val a = main()
         val pill = views(a.window.decorView).filterIsInstance<SearchPill>().single()

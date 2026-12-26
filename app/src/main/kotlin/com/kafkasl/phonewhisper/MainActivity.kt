@@ -288,6 +288,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun openSearch() {
         searchedFrom = page
+        thread(name = "search") {
+            try { AppSearch.gather(applicationContext) } catch (e: Exception) { Diag.log(applicationContext, "keyboard search: ${e.javaClass.simpleName}") }
+            runOnUiThread { if (page == Page.SEARCH && !isDestroyed) searchChanged() }
+        }
         show(Page.SEARCH)
     }
 
@@ -297,11 +301,11 @@ class MainActivity : AppCompatActivity() {
         fun fill() {
             results.removeAllViews()
             val asked = search.box.text.toString()
-            val all = AppSearch.APP
+            val all = AppSearch.all
             val hits = if (asked.isBlank()) COMMON.mapNotNull { t -> all.firstOrNull { it.title == t } } else AppSearch.find(asked, all).take(MOST_FOUND)
             if (asked.isBlank()) results.add(parts.label("People often look for"))
             if (hits.isEmpty()) results.add(parts.note("Nothing by that name. Try a simpler word, like sound or keyboard."))
-            else results.add(parts.card(*hits.map { e -> parts.row(e.icon, e.title, e.page?.takeIf { it != Page.HOME }?.title ?: "Hold to Talk") { goTo(e) } }.toTypedArray()))
+            else results.add(parts.card(*hits.map { e -> parts.row(e.icon, e.title, if (e.page == null) "Keyboard" else if (e.page == Page.HOME) "Hold to Talk" else e.page.title) { goTo(e) } }.toTypedArray()))
         }
         fill()
         searchChanged = ::fill
@@ -309,7 +313,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Opens the page a result is on and lights the row up for a moment. */
     private fun goTo(e: AppSearch.Entry) {
-        val to = e.page ?: return startActivity(Intent(this, SettingsActivity::class.java).putExtra("screen", e.screen))
+        val to = e.page ?: return startActivity(e.open?.invoke(this) ?: return)
         if (to == Page.HOME) {
             // Home only holds the tiles, so go where the tile goes.
             when (e.title) {
