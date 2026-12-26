@@ -120,7 +120,7 @@ class UpdaterTest {
         val a = main()
         waitFor(Updater.Stage.READY)
         assertTrue(!a.shows("Update available"))
-        assertTrue(a.shows("Version 1.$next installs by itself"))
+        assertTrue("Version 1.$next installs by itself" in Updater.state.text)
         a.shoot("11-update-ready")
     }
 
@@ -201,7 +201,7 @@ class UpdaterTest {
         val a = main()
         waitFor(Updater.Stage.CURRENT)
         assertTrue(!a.shows("Update available"))
-        assertTrue(a.shows("You have the newest version"))
+        assertTrue(Updater.state.text == "You have the newest version")
     }
 
     @Test fun `setup shows a stuck update too`() {

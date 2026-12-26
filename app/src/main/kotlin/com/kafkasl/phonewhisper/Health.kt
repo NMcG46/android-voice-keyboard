@@ -21,7 +21,7 @@ object Health {
     fun now(ctx: Context): Now {
         val prefs = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
         val onPhone = prefs.getBoolean(AppPrefs.KEY_USE_LOCAL, false)
-        val version = "Version ${BuildConfig.VERSION_NAME}"
+        val version = "version ${BuildConfig.VERSION_NAME}"
         val update = Updater.state
         val said = answer
         return when {
@@ -36,15 +36,15 @@ object Health {
             }
             update.stage == Updater.Stage.CONFIRM -> Now(false, "Version ${update.versionName} is ready", "Your phone wants a tap. Tap here.", Fix.UPDATE)
             !ctx.packageManager.canRequestPackageInstalls() -> Now(false, "Updates are off", "Tap to turn them on", Fix.UPDATE)
-            update.stage == Updater.Stage.FAILED -> Now(true, "Working", if (update.version == 0) "$version. Couldn't check for updates." else "The update didn't finish. Tap to try again.", Fix.UPDATE)
+            update.stage == Updater.Stage.FAILED -> Now(true, "Working", if (update.version == 0) "V${version.drop(1)}. Couldn't check for updates." else "The update didn't finish. Tap to try again.", Fix.UPDATE)
             update.stage == Updater.Stage.DOWNLOADING || update.stage == Updater.Stage.INSTALLING || update.stage == Updater.Stage.READY ->
                 Now(true, "Working", when (update.stage) {
                     Updater.Stage.DOWNLOADING -> "Getting ${update.versionName}: ${update.percent}%"
                     Updater.Stage.READY -> "${update.versionName} installs when you leave"
                     else -> "Installing ${update.versionName}"
                 }, Fix.UPDATE)
-            !onPhone && said == null || update.stage == Updater.Stage.CHECKING || update.stage == Updater.Stage.IDLE -> Now(null, "Checking...", version)
-            else -> Now(true, "Working and up to date", version)
+            !onPhone && said == null || update.stage == Updater.Stage.CHECKING || update.stage == Updater.Stage.IDLE -> Now(null, "Checking...", "V" + version.drop(1))
+            else -> Now(true, "Working", "Up to date, $version")
         }
     }
 

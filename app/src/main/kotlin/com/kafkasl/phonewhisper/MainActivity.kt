@@ -31,7 +31,7 @@ import kotlin.concurrent.thread
 class MainActivity : AppCompatActivity() {
     enum class Page(val title: String) {
         HOME("Hold to Talk"), BUBBLE("Bubble"), VOICE("Voice"), WORDS("Your words"), MESSAGES("Messages"),
-        RECENT("Recent dictations"), LOOK("Theme"), HELP("Help"), BLOCKED("Blocked apps"), ADVANCED("Advanced")
+        RECENT("Recent dictations"), LOOK("Theme"), HELP("Help"), BLOCKED("Blocked apps"), ABOUT("About"), BUG("Report a bug"), CREDITS("Credits"), ADVANCED("Advanced")
     }
 
     private lateinit var stage: FrameLayout
@@ -40,7 +40,11 @@ class MainActivity : AppCompatActivity() {
     /** Brings what the page in view says up to date. */
     private val refreshers = mutableListOf<() -> Unit>()
     private val goBack = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = show(if (page == Page.BLOCKED) Page.BUBBLE else Page.HOME, forward = false)
+        override fun handleOnBackPressed() = show(when (page) {
+            Page.BLOCKED -> Page.BUBBLE
+            Page.BUG, Page.CREDITS -> Page.ABOUT
+            else -> Page.HOME
+        }, forward = false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,6 +65,9 @@ class MainActivity : AppCompatActivity() {
         page = savedInstanceState?.getString(STATE_PAGE)?.let { name -> Page.entries.firstOrNull { it.name == name } } ?: Page.HOME
         goBack.isEnabled = page != Page.HOME
         redraw()
+        val last = prefs().getInt(KEY_LAST_VERSION, 0)
+        prefs().edit().putInt(KEY_LAST_VERSION, BuildConfig.VERSION_CODE).apply()
+        if (last in 1 until BuildConfig.VERSION_CODE) stage.postDelayed({ if (!isDestroyed) say("Updated to version ${BuildConfig.VERSION_NAME}") }, 600L)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -179,6 +186,9 @@ class MainActivity : AppCompatActivity() {
             Page.HELP -> help(column)
             Page.BLOCKED -> blocked(column)
             Page.ADVANCED -> advanced(column)
+            Page.ABOUT -> about(column)
+            Page.BUG -> bug(column)
+            Page.CREDITS -> credits(column)
         }
         return ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -213,6 +223,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }, if (i == 0) 14 else 10)
         }
+        column.addView(tile(Icon.INFO, "About", { "Version ${BuildConfig.VERSION_NAME}, what's new, report a bug" }) { show(Page.ABOUT) },
+            LinearLayout.LayoutParams(MATCH, parts.dp(64)).apply { topMargin = parts.dp(10) })
     }
 
     private fun tile(icon: Icon, title: String, text: () -> String, onClick: () -> Unit) =
@@ -357,7 +369,7 @@ class MainActivity : AppCompatActivity() {
         for (w in learned) {
             val heard = w.heard.keys.filterNot { it.equals(w.word, true) }
             rows += parts.row(null, w.word, if (heard.isEmpty()) "" else "Heard as ${heard.joinToString(", ")}",
-                parts.button("Forget", Kind.SOFT, small = true) { Learner.forget(prefs(), w.word); redraw() })
+                parts.button("Forget", Kind.SOFT, small = true) { Learner.forget(prefs(), w.word); fadeTo(::redraw) })
         }
         column.add(parts.card(*rows.toTypedArray()))
     }
@@ -418,7 +430,7 @@ class MainActivity : AppCompatActivity() {
                         LinearLayout.LayoutParams(WRAP, parts.dp(38)).apply { marginEnd = parts.dp(8) })
                     if (words.isNotBlank()) action("Copy", if (clip.isFailed) Kind.SOFT else Kind.MAIN) { copyToClipboard(words); say("Copied") }
                     if (File(clip.wavPath).exists()) action("Redo", if (clip.isFailed) Kind.MAIN else Kind.SOFT) { retryClipFromActivity(clip) }
-                    action("Delete") { RecordingStore.deleteClip(this@MainActivity, clip.id); redraw() }
+                    action("Delete") { RecordingStore.deleteClip(this@MainActivity, clip.id); fadeTo(::redraw) }
                 }, 10)
             }, if (clip === clips.first()) 14 else 10)
         }
@@ -430,7 +442,7 @@ class MainActivity : AppCompatActivity() {
             parts.choiceRow(mode.label, mode == now) {
                 Look.setMode(this, mode)
                 // Android tells the screen when the colors change. Otherwise only the mark moves.
-                if (Look.follow(this)) fadeTo { paint(); redraw() } else redraw()
+                if (Look.follow(this)) fadeTo { paint(); redraw() } else fadeTo(::redraw)
                 WhisperAccessibilityService.instance?.recolor()
             }
         }.toTypedArray()), 14)
@@ -442,10 +454,78 @@ class MainActivity : AppCompatActivity() {
             row(Icon.HELP, "Not working?", { "Find out what's wrong and copy a report to send" }) { runSelfCheck() },
             row(Icon.GUIDE, "Setup guide", { "Each step again, with buttons to the right screens" }) { openSetup(SetupActivity.Step.WELCOME) },
             row(Icon.PLAY, "Practice", { "Try the bubble in a test box" }) { openSetup(SetupActivity.Step.TRY) },
+            row(Icon.BUG, "Report a bug", { "Say what went wrong and send it" }) { show(Page.BUG) },
+        ), 14)
+    }
+
+    private fun about(column: LinearLayout) {
+        column.add(parts.card(
             row(Icon.UPDATE, "Version ${BuildConfig.VERSION_NAME}", {
                 if (!packageManager.canRequestPackageInstalls()) "Tap to allow this app to update itself" else Updater.state.text
             }) { Updater.installNow(this) },
+            row(Icon.BUG, "Report a bug", { "Say what went wrong and send it" }) { show(Page.BUG) },
+            row(Icon.CODE, "GitHub", { "The app's code and all of its details" }) { SetupLinks.open(this, About.view(About.REPOSITORY)) },
+            row(Icon.BOOK, "Credits", { "The open-source work this app is built on" }) { show(Page.CREDITS) },
         ), 14)
+        column.add(parts.label("What's new"), 4)
+        for ((i, note) in About.notes(this).withIndex()) {
+            column.add(parts.column(16, 14).apply {
+                background = Look.card(context)
+                addView(parts.text("Version ${note.version}", 15f, Look.INK, strong = true))
+                for (line in note.lines) add(LinearLayout(context).apply {
+                    addView(parts.text("\u2022", 14f), LinearLayout.LayoutParams(parts.dp(14), WRAP))
+                    addView(parts.text(line, 14f), LinearLayout.LayoutParams(0, WRAP, 1f))
+                }, 5)
+            }, if (i == 0) 0 else 10)
+        }
+    }
+
+    private fun bug(column: LinearLayout) {
+        val said = parts.field(bugText, "What went wrong, and what did you expect?", 4).apply {
+            background = Look.box(context, Look.CARD, 20f, Look.LINE)
+            inputType = inputType or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(s: android.text.Editable) { bugText = s.toString() }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        val details = Diag.publicReport(this)
+        column.add(said, 14)
+        column.add(parts.note("Reports on GitHub are public, and you need a free GitHub account. You check it and press Submit there yourself."), 12)
+        fun send(go: () -> Unit) = if (bugText.isBlank()) { say("Write a few words first"); said.requestFocus(); Unit } else go()
+        column.add(parts.button("Open on GitHub") { send { SetupLinks.open(this, About.view(About.issue(bugText, details))) } }, 12)
+        column.add(LinearLayout(this).apply {
+            addView(parts.button("Share", Kind.SOFT) {
+                send {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, "$bugText\n\n$details"), null))
+                }
+            }, LinearLayout.LayoutParams(0, parts.dp(52), 1f))
+            addView(parts.button("Copy", Kind.SOFT) { send { copyToClipboard("$bugText\n\n$details"); say("Copied") } },
+                LinearLayout.LayoutParams(0, parts.dp(52), 1f).apply { marginStart = parts.dp(10) })
+        }, 10)
+        column.add(parts.label("This goes along with it"), 4)
+        column.add(parts.text(details, 12f).apply {
+            setPadding(parts.dp(16), parts.dp(14), parts.dp(16), parts.dp(14))
+            background = Look.card(context)
+            setTextIsSelectable(true)
+        })
+        column.add(parts.text("It never holds what you dictated, your key, your word list, or which apps you use.", 13f).apply {
+            setPadding(parts.dp(12), 0, parts.dp(12), 0)
+        }, 10)
+    }
+
+    private var bugText = ""
+
+    private fun credits(column: LinearLayout) {
+        column.add(parts.card(*About.CREDITS.map { c ->
+            row(null, c.name, { c.about }) { SetupLinks.open(this, About.view(c.link)) }
+        }.toTypedArray()), 14)
+        column.add(parts.label("Licenses"), 4)
+        column.add(parts.card(*About.licenses(this).map { (name, file) ->
+            row(null, name, { "" }) { Sheet(this, name).text(About.read(this, file)).button("Close", Kind.SOFT).show() }
+        }.toTypedArray()))
     }
 
     private fun runSelfCheck() {
@@ -503,7 +583,7 @@ class MainActivity : AppCompatActivity() {
         val speech = mutableListOf<View>(parts.switchRow(Icon.MIC, "Use an online service", "On: your words show live. Off: speech stays on this phone.", !local) { on ->
             prefs().edit().putBoolean(AppPrefs.KEY_USE_LOCAL, !on).apply()
             if (!on) WhisperAccessibilityService.instance?.reloadModel()
-            redraw()
+            fadeTo(::redraw)
         })
         if (local) {
             pickInstalledModel()
@@ -512,7 +592,7 @@ class MainActivity : AppCompatActivity() {
             speech += row(Icon.MORE, "Service", { if (AppPrefs.isElevenLabs(prefs())) "ElevenLabs" else "Google Gemini" }) {
                 Sheet(this, "Speech service").choices(listOf("Google Gemini", "ElevenLabs"), if (eleven) 1 else 0) {
                     prefs().edit().putString(AppPrefs.KEY_STT_PROVIDER, if (it == 1) AppPrefs.PROVIDER_ELEVENLABS else AppPrefs.PROVIDER_GEMINI).apply()
-                    redraw()
+                    fadeTo(::redraw)
                 }.show()
             }
             val keyPref = if (eleven) AppPrefs.KEY_ELEVENLABS_API_KEY else AppPrefs.KEY_GEMINI_API_KEY
@@ -567,7 +647,7 @@ class MainActivity : AppCompatActivity() {
     private fun modelRow(model: Model): View {
         val about = "${model.quality}, ${model.sizeMb} MB"
         if (ModelDownloader.isInstalled(this, model)) {
-            return parts.choiceRow(model.name, prefs().getString(AppPrefs.KEY_LOCAL_MODEL, "") == model.archive) { selectModel(model.archive); redraw() }
+            return parts.choiceRow(model.name, prefs().getString(AppPrefs.KEY_LOCAL_MODEL, "") == model.archive) { selectModel(model.archive); fadeTo(::redraw) }
         }
         lateinit var row: LinearLayout
         val get = parts.button("Get", Kind.SOFT, small = true) {
@@ -722,6 +802,7 @@ class MainActivity : AppCompatActivity() {
     private fun prefs() = getSharedPreferences(AppPrefs.PREFS_NAME, MODE_PRIVATE)
 
     companion object {
+        private const val KEY_LAST_VERSION = "last_version_seen"
         private const val STATE_PAGE = "page"
         private const val PAGE_MS = 320L
     }

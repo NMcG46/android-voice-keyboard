@@ -79,6 +79,7 @@ class ScreensTest {
             return shadowOf(a).nextStartedActivity
         }
         assertEquals(SetupLinks.GEMINI_KEYS, opened(SetupActivity.Step.KEY, "Get my free key").dataString)
+        shadowOf(ctx.packageManager).setCanRequestPackageInstalls(false)
         val updates = opened(SetupActivity.Step.UPDATES, "Allow updates")
         assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, updates.action)
         assertEquals("package:${ctx.packageName}", updates.dataString)
@@ -185,7 +186,7 @@ class ScreensTest {
                 val end = System.nanoTime() + 5_000_000_000
                 while (Updater.state.stage != Updater.Stage.CURRENT && System.nanoTime() < end) { idle(); Thread.sleep(20) }
                 idle()
-                assertEquals("Working and up to date", Health.now(ctx).title)
+                assertTrue(Health.now(ctx).detail.startsWith("Up to date"))
                 val n = "20-${mode.name.lowercase()}"
                 shoot(a.window.decorView, "$n-home")
                 fun page(tile: String, shown: String, vararg sheets: String) {
@@ -203,6 +204,12 @@ class ScreensTest {
                 page("Theme", "Dark")
                 page("Help", "Not working?")
                 page("Advanced", "Service", "Service", "Google key")
+                a.tap("About"); idle(); shootWhole(a, "$n-About")
+                a.tap("Credits"); idle(); shootWhole(a, "$n-Credits")
+                a.tap("Hold to Talk"); idle(); assertTrue(texts(Sheet.latest!!.content).any { "License" in it.text }); Sheet.latest!!.close()
+                a.onBackPressedDispatcher.onBackPressed(); idle()
+                a.tap("Report a bug"); idle(); shootWhole(a, "$n-bug")
+                a.onBackPressedDispatcher.onBackPressed(); idle(); a.onBackPressedDispatcher.onBackPressed(); idle()
                 a.tap("Backup"); idle(); shootSheet(a, "$n-Backup")
             }
         } finally {
@@ -211,6 +218,16 @@ class ScreensTest {
             WhisperAccessibilityService.instance = null
             Look.setMode(ctx, Look.Mode.LIGHT); Look.follow(ctx)
         }
+    }
+
+    @Test fun `a bug report holds no app names and fits a link`() {
+        repeat(60) { Diag.log(ctx, "start in com.secret.chat, keyboard up. Some longer text to fill the link with, number $it") }
+        val report = Diag.publicReport(ctx)
+        assertTrue(report, "com.secret" !in report && "start in an app" in report)
+        val link = About.issue("It stops & forgets #1\nMore", report)
+        assertTrue(link.length <= 7000)
+        assertEquals("It stops & forgets #1", android.net.Uri.parse(link).getQueryParameter("title"))
+        assertTrue(About.notes(ctx).all { it.version.startsWith("1.") && it.lines.isNotEmpty() })
     }
 
     @Test fun `the strip says what is wrong`() {
