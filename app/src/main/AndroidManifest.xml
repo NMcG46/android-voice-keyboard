@@ -31,6 +31,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".SetupActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
         <receiver android:name=".UpdateReceiver" android:exported="false" />
 
         <service

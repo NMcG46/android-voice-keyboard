@@ -13,10 +13,16 @@ android {
         targetSdk = 34
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = "1.$versionCode"
-        buildConfigField("String", "UPDATE_REPO", "\"NMcG46/android-voice-keyboard\"")
+        buildConfigField(
+            "String", "UPDATE_URL",
+            "\"https://raw.githubusercontent.com/NMcG46/android-voice-keyboard/updates/latest.json\""
+        )
 
         ndk { abiFilters += "arm64-v8a" }
     }
+
+    // Compressed engine files keep the install and every update small.
+    packaging { jniLibs { useLegacyPackaging = true } }
 
     buildFeatures { buildConfig = true }
 
@@ -52,5 +58,7 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.27.1")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
     testImplementation("org.json:json:20240303")
 }

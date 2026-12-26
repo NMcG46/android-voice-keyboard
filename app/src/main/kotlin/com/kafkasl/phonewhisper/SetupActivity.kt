@@ -1,0 +1,446 @@
+package com.kafkasl.phonewhisper
+
+import android.Manifest
+import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+
+/** Links into the exact settings screens and web pages that setup sends people to. */
+object SetupLinks {
+    const val GEMINI_KEYS = "https://aistudio.google.com/api-keys"
+
+    fun open(activity: Activity, intent: Intent) {
+        try {
+            activity.startActivity(intent)
+        } catch (_: Exception) {
+            activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    fun accessibility(ctx: Context): Intent {
+        val service = "${ctx.packageName}/${WhisperAccessibilityService::class.java.name}"
+        // Settings highlights this app's row when it understands these extras, and ignores them otherwise.
+        return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            .putExtra(":settings:fragment_args_key", service)
+            .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", service) })
+    }
+
+    fun appInfo(ctx: Context) =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+
+    fun allowUpdates(ctx: Context) =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+}
+
+/** Walks a new user through setup, one task per screen. Each task has a button that opens the right place. */
+class SetupActivity : AppCompatActivity() {
+
+    enum class Step { WELCOME, MICROPHONE, BUBBLE, KEY, WORDS, UPDATES, TRY }
+
+    companion object {
+        const val KEY_DONE = "setup_done"
+        const val EXTRA_STEP = "step"
+        private const val STATE_STEP = "step"
+
+        fun isDone(ctx: Context) =
+            ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_DONE, false)
+    }
+
+    private var step = Step.WELCOME
+    private var keyMessage = ""
+    private var checkingKey = false
+    private var askedForMic = false
+    /** Turns true once the person has left for a settings screen, so coming back can move setup along. */
+    private var waitingForReturn = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val requested = savedInstanceState?.getString(STATE_STEP) ?: intent.getStringExtra(EXTRA_STEP)
+        step = requested?.let { name -> Step.entries.firstOrNull { it.name == name } } ?: Step.WELCOME
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        render()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_STEP, step.name)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (waitingForReturn) {
+            waitingForReturn = false
+            if (step != Step.KEY && isComplete(step)) next() else render()
+        }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (micAllowed()) next() else render()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (step.ordinal > 0) go(Step.entries[step.ordinal - 1]) else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    private fun isComplete(s: Step): Boolean = when (s) {
+        Step.MICROPHONE -> micAllowed()
+        Step.BUBBLE -> WhisperAccessibilityService.instance != null
+        Step.KEY -> AppPrefs.geminiApiKey(prefs()).isNotBlank()
+        Step.UPDATES -> packageManager.canRequestPackageInstalls()
+        else -> true
+    }
+
+    private fun next() {
+        if (step == Step.TRY) finishSetup() else go(Step.entries[step.ordinal + 1])
+    }
+
+    private fun go(to: Step) {
+        currentFocus?.let {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(it.windowToken, 0)
+        }
+        step = to
+        render()
+    }
+
+    private fun finishSetup() {
+        prefs().edit().putBoolean(KEY_DONE, true).apply()
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        finish()
+    }
+
+    private fun leaveFor(intent: Intent) {
+        waitingForReturn = true
+        SetupLinks.open(this, intent)
+    }
+
+    // --- Screens ---
+
+    private fun render() {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(20), dp(24), dp(20))
+        }
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(20))
+        }
+        if (step != Step.WELCOME) {
+            page.addView(LinearProgressIndicator(this).apply {
+                max = Step.entries.size - 1
+                progress = step.ordinal
+                trackCornerRadius = dp(4)
+            })
+            page.addView(body("Step ${step.ordinal} of ${Step.entries.size - 1}", muted = true, top = 12))
+        }
+        when (step) {
+            Step.WELCOME -> welcome(page, footer)
+            Step.MICROPHONE -> microphone(page, footer)
+            Step.BUBBLE -> bubble(page, footer)
+            Step.KEY -> key(page, footer)
+            Step.WORDS -> words(page, footer)
+            Step.UPDATES -> updates(page, footer)
+            Step.TRY -> tryIt(page, footer)
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(page) }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            setBackgroundColor(color(android.R.attr.colorBackground))
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(footer)
+        })
+    }
+
+    private fun welcome(page: LinearLayout, footer: LinearLayout) {
+        page.addView(title("Talk instead of typing"))
+        page.addView(body("A mic bubble appears next to your keyboard in any app."))
+        page.addView(numbered(1, "Hold the bubble and talk."))
+        page.addView(numbered(2, "Let go."))
+        page.addView(numbered(3, "Your message appears in the text box, cleaned up. You press Send."))
+        page.addView(body("Setup takes about 5 minutes. Each step has a button that takes you to the right place, and you come back here after.", top = 20))
+        footer.addView(primary("Start setup") { next() })
+    }
+
+    private fun microphone(page: LinearLayout, footer: LinearLayout) {
+        page.addView(title("Allow the microphone"))
+        page.addView(body("The app listens only while you hold the bubble or lock it on."))
+        if (micAllowed()) return done(page, footer)
+        page.addView(numbered(1, "Tap the button below."))
+        page.addView(numbered(2, "Choose \"While using the app\"."))
+        val blocked = askedForMic &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.RECORD_AUDIO)
+        if (blocked) {
+            page.addView(note("Your phone has stopped asking. Tap the button, then Permissions, then Microphone, then \"Allow only while using the app\"."))
+            footer.addView(primary("Open app settings") { leaveFor(SetupLinks.appInfo(this)) })
+        } else {
+            footer.addView(primary("Allow the microphone") {
+                askedForMic = true
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+            })
+        }
+    }
+
+    private fun bubble(page: LinearLayout, footer: LinearLayout) {
+        page.addView(title("Turn on the bubble"))
+        page.addView(body("Android calls this an accessibility service. It lets the bubble sit over your keyboard and type for you."))
+        if (isComplete(Step.BUBBLE)) return done(page, footer)
+        page.addView(numbered(1, "Tap \"Open accessibility settings\" below."))
+        page.addView(numbered(2, "Tap \"Installed apps\", then \"Hold to Talk\"."))
+        page.addView(numbered(3, "Turn the switch on and tap \"Allow\"."))
+        page.addView(numbered(4, "Come back to this app."))
+        page.addView(note("Does it say \"Restricted setting\", or is the switch grey? That's normal for apps from outside the Play Store. Tap the button here, tap the three dots in the top corner, and tap \"Allow restricted settings\". Then do steps 1 to 4 again."))
+        page.addView(secondary("Fix \"Restricted setting\"") { leaveFor(SetupLinks.appInfo(this)) })
+        footer.addView(primary("Open accessibility settings") { leaveFor(SetupLinks.accessibility(this)) })
+    }
+
+    private fun key(page: LinearLayout, footer: LinearLayout) {
+        page.addView(title("Get your free Google key"))
+        page.addView(body("Google Gemini turns your speech into text. The key connects the app to your own Google account."))
+        val saved = AppPrefs.geminiApiKey(prefs())
+        if (saved.isNotBlank() && keyMessage.isEmpty()) {
+            done(page, footer)
+            page.addView(secondary("Use a different key") {
+                prefs().edit().remove(AppPrefs.KEY_GEMINI_API_KEY).apply()
+                render()
+            })
+            return
+        }
+        page.addView(numbered(1, "Tap \"Get my free key\" and sign in with Google."))
+        page.addView(numbered(2, "Tap \"Create API key\", then copy the key."))
+        page.addView(numbered(3, "Come back here and tap \"Paste my key\"."))
+        page.addView(secondary("Get my free key") {
+            leaveFor(Intent(Intent.ACTION_VIEW, Uri.parse(SetupLinks.GEMINI_KEYS)))
+        })
+        if (keyMessage.isNotEmpty()) page.addView(note(keyMessage))
+        page.addView(body("Don't turn on billing if you want it to stay free. On the free plan, Google may use what you say to improve its products, so avoid private customer details.", muted = true, top = 16))
+        footer.addView(primary(if (checkingKey) "Checking your key..." else "Paste my key") { pasteKey() }
+            .apply { isEnabled = !checkingKey })
+        footer.addView(quiet("Skip for now") { keyMessage = ""; next() })
+    }
+
+    private fun words(page: LinearLayout, footer: LinearLayout) {
+        page.addView(title("Add names it should know"))
+        page.addView(body("List people, companies and products so they're always spelled right. Put one on each line. You can change this later."))
+        val input = EditText(this).apply {
+            hint = "Maria Gonzalez\nAcme Plumbing"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            minLines = 5
+            gravity = Gravity.TOP or Gravity.START
+            setText(prefs().getString(DictationPrefs.KEY_WORDS, ""))
+        }
+        page.addView(input, spaced(16))
+        footer.addView(primary("Save and continue") {
+            prefs().edit().putString(DictationPrefs.KEY_WORDS, input.text.toString().trim()).apply()
+            next()
+        })
+    }
+
+    private fun updates(page: LinearLayout, footer: LinearLayout) {
+        page.addView(title("Turn on automatic updates"))
+        page.addView(body("New versions download and install by themselves when your screen is off. You won't need to visit a website again."))
+        if (isComplete(Step.UPDATES)) return done(page, footer)
+        page.addView(numbered(1, "Tap the button below."))
+        page.addView(numbered(2, "Turn on \"Allow from this source\"."))
+        page.addView(numbered(3, "Come back to this app."))
+        page.addView(body("If your phone ever wants you to confirm an update, the app shows an Install button next to your keyboard.", muted = true, top = 16))
+        footer.addView(primary("Allow updates") { leaveFor(SetupLinks.allowUpdates(this)) })
+        footer.addView(quiet("Skip for now") { next() })
+    }
+
+    private fun tryIt(page: LinearLayout, footer: LinearLayout) {
+        page.addView(title("Try it"))
+        val missing = listOf(Step.MICROPHONE, Step.BUBBLE, Step.KEY).firstOrNull { !isComplete(it) }
+        if (missing != null) {
+            val what = when (missing) {
+                Step.MICROPHONE -> "the microphone is off"
+                Step.BUBBLE -> "the bubble is off"
+                else -> "your Google key is missing"
+            }
+            page.addView(note("It won't work yet because $what."))
+            page.addView(secondary("Fix this") { go(missing) })
+        } else {
+            page.addView(numbered(1, "Tap the box below so your keyboard opens."))
+            page.addView(numbered(2, "Hold the mic bubble and say: \"Um, let's meet Tuesday, actually Thursday.\""))
+            page.addView(numbered(3, "Let go. You should see: \"Let's meet Thursday.\""))
+            val input = EditText(this).apply {
+                hint = "Tap here first"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                minLines = 2
+                gravity = Gravity.TOP or Gravity.START
+            }
+            page.addView(input, spaced(16))
+            page.addView(body("Tip: tap the bubble once to keep listening without holding it. Tap again to finish. Drag it to move it.", muted = true, top = 16))
+        }
+        footer.addView(primary("Finish") { finishSetup() })
+    }
+
+    private fun done(page: LinearLayout, footer: LinearLayout) {
+        page.addView(TextView(this).apply {
+            text = "✓ Done"
+            textSize = 20f
+            setTextColor(color(com.google.android.material.R.attr.colorPrimary))
+        }, spaced(20))
+        footer.addView(primary("Continue") { next() })
+    }
+
+    // --- Gemini key ---
+
+    private fun pasteKey() {
+        val clip = (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+        val key = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        if (!GeminiKey.looksValid(key)) {
+            keyMessage = "That doesn't look like a key. On the Google page, tap the copy button next to your key, then try again."
+            render()
+            return
+        }
+        checkingKey = true
+        keyMessage = ""
+        render()
+        GeminiKey.check(key) { problem ->
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                checkingKey = false
+                if (problem == null) {
+                    prefs().edit()
+                        .putString(AppPrefs.KEY_GEMINI_API_KEY, key)
+                        .putString(AppPrefs.KEY_STT_PROVIDER, AppPrefs.PROVIDER_GEMINI)
+                        .apply()
+                    if (step == Step.KEY) next()
+                } else {
+                    keyMessage = problem
+                    if (step == Step.KEY) render()
+                }
+            }
+        }
+    }
+
+    // --- Building blocks ---
+
+    private fun title(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 28f
+        setTextColor(color(android.R.attr.textColorPrimary))
+        setPadding(0, dp(12), 0, dp(12))
+    }
+
+    private fun body(text: String, muted: Boolean = false, top: Int = 0) = TextView(this).apply {
+        this.text = text
+        textSize = if (muted) 15f else 17f
+        setLineSpacing(dp(3).toFloat(), 1f)
+        setTextColor(color(if (muted) android.R.attr.textColorSecondary else android.R.attr.textColorPrimary))
+        setPadding(0, dp(top), 0, 0)
+    }
+
+    private fun numbered(n: Int, text: String): View = LinearLayout(this).apply {
+        setPadding(0, dp(14), 0, 0)
+        addView(TextView(context).apply {
+            this.text = "$n."
+            textSize = 17f
+            setTextColor(color(com.google.android.material.R.attr.colorPrimary))
+        }, LinearLayout.LayoutParams(dp(28), LinearLayout.LayoutParams.WRAP_CONTENT))
+        addView(body(text), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+    }
+
+    private fun note(text: String): View = body(text).apply {
+        textSize = 15f
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(color(com.google.android.material.R.attr.colorSurfaceVariant))
+        }
+        layoutParams = spaced(20)
+    }
+
+    private fun primary(text: String, onClick: () -> Unit) = MaterialButton(this).apply {
+        this.text = text
+        textSize = 17f
+        minimumHeight = dp(56)
+        layoutParams = spaced(0)
+        setOnClickListener { onClick() }
+    }
+
+    private fun secondary(text: String, onClick: () -> Unit) =
+        MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            this.text = text
+            textSize = 16f
+            minimumHeight = dp(52)
+            layoutParams = spaced(12)
+            setOnClickListener { onClick() }
+        }
+
+    private fun quiet(text: String, onClick: () -> Unit) =
+        MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            this.text = text
+            layoutParams = spaced(0)
+            setOnClickListener { onClick() }
+        }
+
+    private fun spaced(top: Int) = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply { topMargin = dp(top) }
+
+    private fun micAllowed() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun prefs() = getSharedPreferences(AppPrefs.PREFS_NAME, MODE_PRIVATE)
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    private fun color(attr: Int): Int {
+        val ta = obtainStyledAttributes(intArrayOf(attr))
+        return ta.getColor(0, 0).also { ta.recycle() }
+    }
+}
+
+/** Checks a pasted Gemini key without spending anything: it only lists the available models. */
+object GeminiKey {
+    private val client = OkHttpClient()
+
+    fun looksValid(key: String) = key.length in 20..200 && key.none { it.isWhitespace() } && "://" !in key
+
+    internal fun problemFor(httpCode: Int): String? = when (httpCode) {
+        in 200..299 -> null
+        400, 401, 403 -> "Google didn't accept that key. Copy it again from the Google page, or create a new one."
+        429 -> "Google is limiting requests right now. Wait a minute and try again."
+        else -> "Google isn't responding properly right now (error $httpCode). Try again in a minute."
+    }
+
+    fun check(key: String, done: (String?) -> Unit) {
+        val request = Request.Builder()
+            .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1")
+            .header("x-goog-api-key", key)
+            .build()
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) =
+                done("Couldn't reach Google. Check your internet connection and try again.")
+
+            override fun onResponse(call: Call, response: Response) = response.use { done(problemFor(it.code)) }
+        })
+    }
+}

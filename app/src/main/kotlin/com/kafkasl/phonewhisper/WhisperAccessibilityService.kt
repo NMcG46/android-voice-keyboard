@@ -136,13 +136,17 @@ class WhisperAccessibilityService : AccessibilityService() {
     private var lastInserted: String? = null
     private var imeTop = 0
     private var preferredY = 0
+    private var updateOffered = false
+    private var feedbackAction: (() -> Unit)? = null
 
     private val refreshDock = Runnable { updateDockForKeyboard() }
 
     /** Installs a downloaded update once the screen is off, so it never interrupts typing. */
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (state == State.IDLE && Updater.hasDownloaded(this@WhisperAccessibilityService)) {
+            if (state == State.IDLE && Updater.confirmIntent == null &&
+                SetupActivity.isDone(this@WhisperAccessibilityService) &&
+                Updater.hasDownloaded(this@WhisperAccessibilityService)) {
                 Updater.install(this@WhisperAccessibilityService)
             }
         }
@@ -187,6 +191,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         scheduleDockRefresh()
         if (prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)) thread { initLocalModel() }
         Updater.checkIfDue(this)
+        if (Updater.justUpdated(this)) showFeedback("Hold to Talk updated to ${BuildConfig.VERSION_NAME}", durationMs = 4000L)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = scheduleDockRefresh()
@@ -217,6 +222,15 @@ class WhisperAccessibilityService : AccessibilityService() {
         if (dock.visibility != View.VISIBLE) {
             dock.visibility = View.VISIBLE
             Updater.checkIfDue(this)
+            if (Updater.confirmIntent != null && !updateOffered) {
+                updateOffered = true
+                showFeedback("A new version is ready", actionLabel = "Install", durationMs = 8000L) {
+                    Updater.confirmIntent?.let {
+                        Updater.confirmIntent = null
+                        startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }
         }
     }
 
@@ -657,13 +671,23 @@ class WhisperAccessibilityService : AccessibilityService() {
             setTextColor(COLOR_TEXT_PRIMARY)
         }
         val undo = TextView(this).apply {
-            text = "Use raw"
+            text = "Use my exact words"
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(COLOR_PRIMARY_LIGHT)
             setPadding((12 * dp).toInt(), 0, 0, 0)
             visibility = View.GONE
-            setOnClickListener { onUndoPolishClicked() }
+            setOnClickListener {
+                val action = feedbackAction
+                if (action != null) {
+                    feedbackAction = null
+                    handler.removeCallbacks(hideFeedback)
+                    handler.post(hideFeedback)
+                    action()
+                } else {
+                    onUndoPolishClicked()
+                }
+            }
         }
         val flag = TextView(this).apply {
             text = "Flag"
@@ -735,21 +759,25 @@ class WhisperAccessibilityService : AccessibilityService() {
         text: String,
         allowUndoRaw: Boolean = false,
         allowFlag: Boolean = false,
-        durationMs: Long = 2200L
+        durationMs: Long = 2200L,
+        actionLabel: String? = null,
+        action: (() -> Unit)? = null
     ) {
         handler.post {
+            feedbackAction = action
             val view = feedbackView ?: return@post
             feedbackText?.text = text
-            feedbackUndoBtn?.visibility = if (allowUndoRaw) View.VISIBLE else View.GONE
+            feedbackUndoBtn?.text = actionLabel ?: "Use my exact words"
+            feedbackUndoBtn?.visibility = if (allowUndoRaw || action != null) View.VISIBLE else View.GONE
             feedbackFlagBtn?.visibility = if (allowFlag) View.VISIBLE else View.GONE
-            val interactive = allowUndoRaw || allowFlag
+            val interactive = allowUndoRaw || allowFlag || action != null
             setFeedbackTouchable(interactive)
             handler.removeCallbacks(hideFeedback)
             view.animate().cancel()
             view.visibility = View.VISIBLE
             view.alpha = 0f
             view.animate().alpha(1f).setDuration(120).start()
-            handler.postDelayed(hideFeedback, if (interactive) 4500L else durationMs)
+            handler.postDelayed(hideFeedback, if (interactive) maxOf(4500L, durationMs) else durationMs)
         }
     }
 

@@ -6,20 +6,17 @@ A mic bubble for Android that sits next to your keyboard. Hold it, talk, let go,
 - **Drag** it to move it. It shows only while the keyboard is open, and never on password fields.
 - Cleanup removes filler words, applies spoken corrections, and spells the names on your word list correctly.
 - Speech goes to Google Gemini with your own key, or stays on the phone with a downloaded model.
-- New versions install themselves from this repository's [releases](../../releases).
+- New versions install themselves.
 
 ## Install
 
-1. On your phone, open the [latest release](../../releases/latest) and download `hold-to-talk.apk`.
-2. Open it and allow the install.
-3. In the app, allow the microphone, turn on the accessibility service, and add your Gemini API key.
-4. Tap the version row under **App updates** to let the app update itself.
+On your Android phone, [download the app](https://raw.githubusercontent.com/NMcG46/android-voice-keyboard/updates/hold-to-talk.apk), open the file, and tap **Install**. The app then walks you through setup, with a button for each step.
 
-If Android greys out the accessibility switch, open the app's page in Android settings, tap the three dots, and choose **Allow restricted settings**.
+After that, new versions install by themselves.
 
 ## Build
 
-`./gradlew assembleDebug` needs JDK 17 and the Android SDK. GitHub runs the tests on every push. On `main` it also publishes a signed release, using the key saved as `SIGNING_KEY` in the Actions secrets.
+`./gradlew assembleDebug` needs JDK 17 and the Android SDK. GitHub runs the tests on every push. `scripts/release.sh` builds a signed version, and `scripts/publish-update.sh` offers it to installed apps through the `updates` branch. The signing key is kept outside this repository.
 
 ## Credits
 

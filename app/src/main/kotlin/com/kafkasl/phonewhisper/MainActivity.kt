@@ -21,7 +21,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -49,8 +48,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cleanupModelSub: TextView
     private lateinit var cleanupKeySub: TextView
     private lateinit var promptRowSub: TextView
-    private lateinit var audioRowSub: TextView
-    private lateinit var accRowSub: TextView
 
     private lateinit var wordsSub: TextView
     private lateinit var styleSub: TextView
@@ -69,6 +66,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!SetupActivity.isDone(this)) {
+            startActivity(Intent(this, SetupActivity::class.java))
+            finish()
+            return
+        }
 
         val root = vertical(0, 0)
 
@@ -81,7 +83,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(header)
 
         // Status row
-        val statusRow = settingsRow("Status", "Checking...")
+        val statusRow = settingsRow("Status", "Checking...") { missingStep()?.let(::openSetup) }
         statusSubtitle = statusRow.findViewWithTag("subtitle")
         root.addView(statusRow)
 
@@ -107,8 +109,23 @@ class MainActivity : AppCompatActivity() {
         updateSub = updateRow.findViewWithTag("subtitle")
         root.addView(updateRow)
 
+        root.addView(sectionHeader("Help"))
+        root.addView(settingsRow("Setup guide", "Go through each step again, with buttons to the right screens") {
+            openSetup(SetupActivity.Step.WELCOME)
+        })
+        root.addView(settingsRow("Practice", "Try the bubble in a test box") { openSetup(SetupActivity.Step.TRY) })
+        root.addView(settingsRow("Bubble keeps disappearing?", "Tap here, then Battery, then Unrestricted") {
+            SetupLinks.open(this, SetupLinks.appInfo(this))
+        })
+
+        val advanced = vertical(0).apply { visibility = View.GONE }
+        root.addView(settingsRow("Advanced", "Saved recordings, speech service and cleanup. You don't need these.") {
+            advanced.visibility = if (advanced.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        })
+        root.addView(advanced)
+
         // --- Recovery Section ---
-        root.addView(sectionHeader("Recovery"))
+        advanced.addView(sectionHeader("Recovery"))
         recoveryBadge = TextView(this).apply {
             text = "Review"
             textSize = 13f
@@ -119,10 +136,10 @@ class MainActivity : AppCompatActivity() {
             showSavedRecordingsDialog()
         }
         recoverySub = recoveryRow.findViewWithTag("subtitle")
-        root.addView(recoveryRow)
+        advanced.addView(recoveryRow)
 
         // --- Transcription Section ---
-        root.addView(sectionHeader("Transcription"))
+        advanced.addView(sectionHeader("Speech to text"))
 
         val isCloud = !prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)
         cloudSwitch = MaterialSwitch(this).apply {
@@ -130,8 +147,8 @@ class MainActivity : AppCompatActivity() {
             isClickable = false
         }
         val cloudRow = settingsRow(
-            "Use cloud streaming",
-            "Real-time WebSocket transcription with live top bar preview",
+            "Use Google Gemini or another online service",
+            "Shows your words live as you talk",
             cloudSwitch
         ) {
             val newCloud = !cloudSwitch.isChecked
@@ -141,11 +158,11 @@ class MainActivity : AppCompatActivity() {
             refresh()
         }
         cloudSub = cloudRow.findViewWithTag("subtitle")
-        root.addView(cloudRow)
+        advanced.addView(cloudRow)
 
         // Cloud settings group
         cloudContainer = vertical(0)
-        val providerRow = settingsRow("Streaming provider", "ElevenLabs Scribe v3 Live") {
+        val providerRow = settingsRow("Online service", "ElevenLabs Scribe v3 Live") {
             val next = if (AppPrefs.isElevenLabs(prefs())) AppPrefs.PROVIDER_GEMINI else AppPrefs.PROVIDER_ELEVENLABS
             prefs().edit().putString(AppPrefs.KEY_STT_PROVIDER, next).apply()
             refresh()
@@ -191,16 +208,16 @@ class MainActivity : AppCompatActivity() {
         }
         retryModelSub = retryRow.findViewWithTag("subtitle")
         cloudContainer.addView(retryRow)
-        root.addView(cloudContainer)
+        advanced.addView(cloudContainer)
 
         // Local models group (hidden when cloud streaming is enabled)
         localContainer = vertical(0)
-        localContainer.addView(sectionHeader("Local models"))
+        localContainer.addView(sectionHeader("On-phone models"))
         for (m in MODEL_CATALOG) localContainer.addView(buildModelRow(m))
-        root.addView(localContainer)
+        advanced.addView(localContainer)
 
         // --- Cleanup Model Section (OpenAI-Compatible) ---
-        root.addView(sectionHeader("Cleanup Model"))
+        advanced.addView(sectionHeader("Cleanup"))
 
         val cleanupModelRow = settingsRow("Model", AppPrefs.DEFAULT_CLEANUP_MODEL) {
             promptTextSetting(
@@ -212,7 +229,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         cleanupModelSub = cleanupModelRow.findViewWithTag("subtitle")
-        root.addView(cleanupModelRow)
+        advanced.addView(cleanupModelRow)
 
         val cleanupUrlRow = settingsRow("Base URL", AppPrefs.DEFAULT_CLEANUP_BASE_URL) {
             promptTextSetting(
@@ -224,7 +241,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         cleanupUrlSub = cleanupUrlRow.findViewWithTag("subtitle")
-        root.addView(cleanupUrlRow)
+        advanced.addView(cleanupUrlRow)
 
         val cleanupKeyRow = settingsRow("Separate cleanup API key", "Using Gemini API key") {
             promptTextSetting(
@@ -235,7 +252,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         cleanupKeySub = cleanupKeyRow.findViewWithTag("subtitle")
-        root.addView(cleanupKeyRow)
+        advanced.addView(cleanupKeyRow)
 
         val promptRow = settingsRow("Cleanup prompt", PostProcessor.DEFAULT_PROMPT) {
             promptCleanupInstructions()
@@ -243,39 +260,19 @@ class MainActivity : AppCompatActivity() {
         promptRowSub = promptRow.findViewWithTag("subtitle")
         promptRowSub.maxLines = 2
         promptRowSub.ellipsize = TextUtils.TruncateAt.END
-        root.addView(promptRow)
-
-        // --- Setup Section ---
-        root.addView(sectionHeader("Setup"))
-
-        val audioRow = settingsRow("Audio permission", "Checking...") {
-            if (!hasPerm(Manifest.permission.RECORD_AUDIO)) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-            }
-        }
-        audioRowSub = audioRow.findViewWithTag("subtitle")
-        root.addView(audioRow)
-
-        val accRow = settingsRow("Accessibility service", "Checking...") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        accRowSub = accRow.findViewWithTag("subtitle")
-        root.addView(accRow)
+        advanced.addView(promptRow)
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(attrColor(android.R.attr.colorBackground))
             addView(root)
         })
 
-        if (!hasPerm(Manifest.permission.RECORD_AUDIO)) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-        }
-
         refresh()
     }
 
     override fun onResume() {
         super.onResume()
+        if (isFinishing) return
         Updater.onStatus = { runOnUiThread { refreshUpdateRow() } }
         refresh()
     }
@@ -350,9 +347,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onRequestPermissionsResult(c: Int, p: Array<String>, r: IntArray) {
-        super.onRequestPermissionsResult(c, p, r)
-        refresh()
+    private fun openSetup(step: SetupActivity.Step) =
+        startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_STEP, step.name))
+
+    /** The first setup step still in the way of dictating, or null when everything is ready. */
+    private fun missingStep(): SetupActivity.Step? = when {
+        !hasPerm(Manifest.permission.RECORD_AUDIO) -> SetupActivity.Step.MICROPHONE
+        WhisperAccessibilityService.instance == null -> SetupActivity.Step.BUBBLE
+        !prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false) && !AppPrefs.isElevenLabs(prefs()) &&
+            AppPrefs.geminiApiKey(prefs()).isBlank() -> SetupActivity.Step.KEY
+        else -> null
     }
 
     // --- Shortcuts Rows & Editor ---
@@ -377,7 +381,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val sub = if (preset.enabled) {
-                "${preset.name} · ${preset.summary()}"
+                preset.summary()
             } else {
                 "Off · Tap to enable"
             }
@@ -778,9 +782,9 @@ class MainActivity : AppCompatActivity() {
 
         cloudSwitch.isChecked = !useLocal
         cloudSub.text = if (!useLocal) {
-            "Real-time WebSocket transcription with live top bar preview"
+            "Shows your words live as you talk"
         } else {
-            "Off — transcribing locally on device"
+            "Off. Speech stays on this phone."
         }
         cloudContainer.visibility = if (!useLocal) View.VISIBLE else View.GONE
         localContainer.visibility = if (useLocal) View.VISIBLE else View.GONE
@@ -811,8 +815,6 @@ class MainActivity : AppCompatActivity() {
         cleanupKeySub.text = if (separateKey.isEmpty()) "Using Gemini API key" else AppPrefs.maskApiKey(separateKey)
         promptRowSub.text = AppPrefs.cleanupPrompt(prefs())
 
-        audioRowSub.text = if (audio) "Granted" else "Tap to grant permission"
-        accRowSub.text = if (acc) "Enabled" else "Tap to enable in settings"
 
         // Saved recordings summary
         val clips = RecordingStore.listClips(this)
@@ -845,11 +847,11 @@ class MainActivity : AppCompatActivity() {
         statusSubtitle.text = if (ready) {
             "Ready. Hold the bubble to talk, or tap it to lock the mic on."
         } else if (!audio || !acc) {
-            "Grant permissions below"
+            if (!audio) "The microphone is off. Tap to fix." else "The bubble is off. Tap to fix."
         } else if (!useLocal) {
-            if (isEl) "Set ElevenLabs API key below" else "Set Gemini API key below"
+            if (isEl) "Add your ElevenLabs key under Advanced" else "Your Google key is missing. Tap to fix."
         } else {
-            "Download a local model below"
+            "Download an on-phone model under Advanced"
         }
         statusSubtitle.setTextColor(
             if (ready) attrColor(com.google.android.material.R.attr.colorPrimary)

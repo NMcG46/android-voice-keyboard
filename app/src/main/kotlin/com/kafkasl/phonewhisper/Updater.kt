@@ -12,24 +12,26 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
- * Self-update from this app's public GitHub releases.
+ * Self-update from this repository's `updates` branch, which `scripts/publish-update.sh` fills.
  *
- * Releases are tagged `v<versionCode>` and carry one APK. Android only accepts an update signed
- * with the same key as the installed app, so a tampered download cannot replace it.
+ * `latest.json` names the newest version, its APK and the APK's checksum. Android only accepts an
+ * update signed with the same key as the installed app, so a tampered download cannot replace it.
  */
 object Updater {
     private const val TAG = "Updater"
     private const val PREFS = "updater"
     private const val KEY_LAST_CHECK = "last_check"
+    private const val KEY_SEEN_VERSION = "seen_version"
     private const val CHECK_EVERY_MS = 6 * 60 * 60 * 1000L
     const val ACTION_STATUS = "com.kafkasl.phonewhisper.UPDATE_STATUS"
 
-    data class Release(val versionCode: Int, val apkUrl: String)
+    data class Release(val versionCode: Int, val apkUrl: String, val sha256: String)
 
     private val busy = AtomicBoolean(false)
     private val client = OkHttpClient.Builder()
@@ -44,11 +46,8 @@ object Updater {
 
     internal fun parseRelease(json: String): Release? = try {
         val obj = JSONObject(json)
-        val code = obj.getString("tag_name").removePrefix("v").toInt()
-        val assets = obj.getJSONArray("assets")
-        (0 until assets.length()).map { assets.getJSONObject(it) }
-            .firstOrNull { it.getString("name").endsWith(".apk") }
-            ?.let { Release(code, it.getString("browser_download_url")) }
+        Release(obj.getInt("versionCode"), obj.getString("apkUrl"), obj.getString("sha256"))
+            .takeIf { it.apkUrl.startsWith("https://") }
     } catch (_: Exception) {
         null
     }
@@ -75,18 +74,16 @@ object Updater {
             var ready = false
             try {
                 setStatus("Checking for updates...")
-                val url = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
-                val release = client.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                    if (r.code == 404) null
-                    else if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-                    else parseRelease(r.body?.string().orEmpty())
+                val release = client.newCall(Request.Builder().url(BuildConfig.UPDATE_URL).build()).execute().use { r ->
+                    if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                    parseRelease(r.body?.string().orEmpty()) ?: throw IOException("unreadable update information")
                 }
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
-                if (release != null && release.versionCode > BuildConfig.VERSION_CODE) {
+                if (release.versionCode > BuildConfig.VERSION_CODE) {
                     download(app, release)
                     ready = true
-                    setStatus("Version ${release.versionCode} is ready to install")
+                    setStatus("Version 1.${release.versionCode} is ready. It installs when your screen turns off, or tap to install now.")
                 } else {
                     clearOld(app)
                     setStatus("Up to date")
@@ -111,7 +108,32 @@ object Updater {
             val body = r.body ?: throw IOException("Empty download")
             part.outputStream().use { out -> body.byteStream().copyTo(out) }
         }
+        if (!sha256(part).equals(release.sha256, ignoreCase = true)) {
+            part.delete()
+            throw IOException("The download was damaged")
+        }
         if (!part.renameTo(target)) throw IOException("Could not save the update")
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(65536)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** True once after each successful update, so the app can say that it happened. */
+    fun justUpdated(ctx: Context): Boolean {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val before = prefs.getInt(KEY_SEEN_VERSION, BuildConfig.VERSION_CODE)
+        prefs.edit().putInt(KEY_SEEN_VERSION, BuildConfig.VERSION_CODE).apply()
+        return before < BuildConfig.VERSION_CODE
     }
 
     private fun clearOld(ctx: Context) {

@@ -52,11 +52,18 @@ class DictationTest {
         assertEquals(600, DictationPrefs.parseMaxSeconds("9999"))
     }
 
-    @Test fun `release parsing finds the apk and rejects junk`() {
-        val json = """{"tag_name":"v12","assets":[{"name":"notes.txt","browser_download_url":"x"},
-            {"name":"hold-to-talk.apk","browser_download_url":"https://example.com/a.apk"}]}"""
-        assertEquals(Updater.Release(12, "https://example.com/a.apk"), Updater.parseRelease(json))
-        assertNull(Updater.parseRelease("""{"tag_name":"v12","assets":[]}"""))
-        assertNull(Updater.parseRelease("""{"message":"Not Found"}"""))
+    @Test fun `update information is parsed and junk is rejected`() {
+        val json = """{"versionCode":12,"apkUrl":"https://example.com/a.apk","sha256":"ab"}"""
+        assertEquals(Updater.Release(12, "https://example.com/a.apk", "ab"), Updater.parseRelease(json))
+        assertNull(Updater.parseRelease("""{"versionCode":12,"apkUrl":"http://example.com/a.apk","sha256":"ab"}"""))
+        assertNull(Updater.parseRelease("404: Not Found"))
+    }
+
+    @Test fun `pasted key gets a plain answer`() {
+        assertTrue(GeminiKey.looksValid("k".repeat(39)))
+        assertFalse(GeminiKey.looksValid("https://aistudio.google.com/api-keys"))
+        assertFalse(GeminiKey.looksValid("some text I copied earlier"))
+        assertNull(GeminiKey.problemFor(200))
+        assertTrue(GeminiKey.problemFor(400)!!.contains("didn't accept"))
     }
 }

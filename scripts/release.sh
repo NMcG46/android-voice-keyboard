@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the signed app: VERSION_CODE=2 KEYSTORE_FILE=... KEYSTORE_PASSWORD=... scripts/release.sh
-# Publish the result as a GitHub release tagged v<VERSION_CODE>; installed apps pick it up from there.
+# Then run publish-update.sh to offer it to installed apps.
 set -euo pipefail
 : "${VERSION_CODE:?}" "${KEYSTORE_FILE:?}" "${KEYSTORE_PASSWORD:?}"
 cd "$(dirname "$0")/.."

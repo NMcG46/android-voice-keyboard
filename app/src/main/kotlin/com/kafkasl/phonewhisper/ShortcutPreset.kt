@@ -123,9 +123,9 @@ data class ShortcutPreset(
     }
 
     fun summary(): String {
-        val mode = if (postProcess) "Polish" else "Raw"
-        val ctx = if (screenContext) "Screen context" else "No context"
-        return "${languageDisplayName()} · $mode · $ctx"
+        val mode = if (postProcess) "cleanup on" else "typed exactly as spoken"
+        val ctx = if (screenContext) ", uses on-screen text" else ""
+        return "${languageDisplayName()}, $mode$ctx"
     }
 }
 
