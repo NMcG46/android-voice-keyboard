@@ -14,7 +14,14 @@ class HoldToTalkApp : App() {
         KeyboardLook.current = KeyboardLook(
             accent = Look.ACCENT, onAccent = Look.ON_FILL, keyboard = Look.KEYBOARD, key = Look.KEY, sideKey = Look.KEY_SIDE,
             keyCorner = Look.KEY_CORNER, ink = Look.INK, muted = Look.MUTED, screen = Look.BACKGROUND, card = Look.CARD,
-            line = Look.LINE, tint = Look.TINT, font = Look::regular, strongFont = Look::strong, mic = { Look.mic() }, onMic = Look.INK
+            line = Look.LINE, tint = Look.TINT, font = Look::regular, strongFont = Look::strong, mic = { Look.mic() }, onMic = Look.INK,
+            action = Look.KEY_ENTER, onAction = Look.ON_KEY_ENTER,
+            night = KeyboardLook(
+                accent = Look.KEY_ENTER, onAccent = Look.ON_KEY_ENTER, keyboard = Look.NIGHT_KEYBOARD, key = Look.NIGHT_KEY,
+                sideKey = Look.NIGHT_KEY_SIDE, keyCorner = Look.KEY_CORNER, ink = Look.NIGHT_INK, muted = Look.NIGHT_MUTED,
+                action = Look.KEY_ENTER, onAction = Look.ON_KEY_ENTER, dark = true, font = Look::regular, strongFont = Look::strong,
+                mic = { Look.mic(disc = Look.NIGHT_KEY) }, onMic = Look.NIGHT_INK
+            )
         )
         super.onCreate()
         KeyboardDictation.factory = ::MicKeyDictation

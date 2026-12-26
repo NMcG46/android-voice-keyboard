@@ -125,7 +125,7 @@ object Defaults {
     // ponytail: default value to disable multi-word suggestions is false
     const val PREF_DISABLE_MULTI_WORD_SUGGESTIONS = false
     val PREF_SPLIT_SPACER_SCALE = arrayOf(DEFAULT_SIZE_SCALE, 2f)
-    val PREF_KEYBOARD_HEIGHT_SCALE = arrayOf(0.77f, 0.45f)
+    val PREF_KEYBOARD_HEIGHT_SCALE = arrayOf(1.12f, 0.62f)
     val PREF_UNFOLDED_KEYBOARD_HEIGHT_SCALE = arrayOf(0.65f, 0.40f)
     val PREF_BOTTOM_PADDING_SCALE = arrayOf(1.05f, 0f)
     val PREF_UNFOLDED_BOTTOM_PADDING_SCALE = arrayOf(0.5f, 0f)
@@ -202,7 +202,7 @@ object Defaults {
     @SuppressLint("RtlHardcoded")
     const val PREF_ONE_HANDED_GRAVITY = Gravity.LEFT
     const val PREF_ONE_HANDED_SCALE = 1f
-    const val PREF_SHOW_NUMBER_ROW = true
+    const val PREF_SHOW_NUMBER_ROW = false
     const val PREF_SHOW_NUMBER_ROW_IN_SYMBOLS = true
     const val PREF_COMPACT_NUMBER_ROW_IN_SYMBOLS = true
     const val PREF_LOCALIZED_NUMBER_ROW = true
@@ -228,7 +228,7 @@ object Defaults {
     const val PREF_FORCE_AUTO_CAPS = false
     const val PREF_SHIFT_RECAPITALIZES_WORD = false
     const val PREF_AUTOMATION_BROADCASTS = false
-    const val PREF_CLIPBOARD_SKIP_SENSITIVE = false
+    const val PREF_CLIPBOARD_SKIP_SENSITIVE = true
     const val PREF_OFFLINE_TEMP = 0.1f  // Lower for faster, more deterministic proofreading
     const val PREF_OFFLINE_TOP_P = 0.5f  // Lower for faster token sampling
     const val PREF_OFFLINE_TOP_K = 40
@@ -268,7 +268,7 @@ object Defaults {
     const val PREF_AUTO_SHOW_TOOLBAR = false
     const val PREF_AUTO_SHOW_TOOLBAR_ON_SELECT = false
     const val PREF_AUTO_HIDE_TOOLBAR = true
-    const val PREF_AUTO_SHOW_TOOLBAR_NO_SUGGESTIONS = false
+    const val PREF_AUTO_SHOW_TOOLBAR_NO_SUGGESTIONS = true
     const val PREF_TOOLBAR_SWIPE_DOWN_DISMISS = false
     const val PREF_TOOLBAR_SWIPE_UP_GESTURE = "none"
     const val PREF_TOOLBAR_SWIPE_DOWN_GESTURE = "none"

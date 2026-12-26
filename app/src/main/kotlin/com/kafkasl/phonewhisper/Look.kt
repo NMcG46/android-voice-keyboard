@@ -58,11 +58,20 @@ object Look {
     const val KEYBOARD = 0xFFE6E9F0.toInt()
     const val KEY = 0xFFFFFFFF.toInt()
     const val KEY_SIDE = 0xFFD3D8E4.toInt()
+    const val KEY_ENTER = 0xFFA8C8FB.toInt()
+    const val ON_KEY_ENTER = 0xFF062D6E.toInt()
+
+    /** The keyboard while the phone is in dark mode. */
+    const val NIGHT_KEYBOARD = 0xFF1E1F21.toInt()
+    const val NIGHT_KEY = 0xFF38393B.toInt()
+    const val NIGHT_KEY_SIDE = 0xFF454746.toInt()
+    const val NIGHT_INK = 0xFFE8EAED.toInt()
+    const val NIGHT_MUTED = 0xFFBDC1C6.toInt()
 
     /** Corner sizes, in dp. */
     const val CARD_CORNER = 28f
     const val BUTTON_CORNER = 26f
-    const val KEY_CORNER = 16f
+    const val KEY_CORNER = 7f
 
     /** Motion: quick to start, soft to land. */
     const val QUICK_MS = 180L
@@ -86,7 +95,7 @@ object Look {
     }
 
     /** The resting mic's disc and ring, standing still so it costs no battery. */
-    fun mic(ring: IntArray = RING) = MicDrawable(ring)
+    fun mic(ring: IntArray = RING, disc: Int = CARD) = MicDrawable(ring, disc)
 
     /** Turns a column into a card with thin lines between its rows. */
     fun asCard(column: LinearLayout) {
@@ -202,9 +211,9 @@ object Look {
         @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
-    /** A white disc with a gradient ring and a soft shadow. */
-    class MicDrawable(private val ring: IntArray) : Drawable() {
-        private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CARD }
+    /** A disc with a gradient ring and a soft shadow. */
+    class MicDrawable(private val ring: IntArray, fill: Int = CARD) : Drawable() {
+        private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill }
         private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val seam = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = ring[0] }
         private var radius = 0f

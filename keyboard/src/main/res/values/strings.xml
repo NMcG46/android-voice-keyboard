@@ -519,6 +519,25 @@
     <string name="url_detection_summary">Try to detect URLs and similar as a single word</string>
     <!-- Preferences item for disabling word learning -->
     <string name="incognito">Force incognito mode</string>
+    <!-- The keyboard's menu of tiles -->
+    <string name="menu_open">Menu</string>
+    <string name="menu_close">Close menu</string>
+    <string name="menu_size">Keyboard size</string>
+    <string name="menu_colors">Colors</string>
+    <string name="menu_number_row">Number row</string>
+    <string name="menu_one_handed">One-handed</string>
+    <string name="menu_floating">Floating</string>
+    <string name="menu_number_pad">Number pad</string>
+    <string name="menu_emoji">Emoji</string>
+    <string name="menu_incognito">Incognito</string>
+    <string name="menu_rearrange">Rearrange</string>
+    <string name="menu_rearrange_hint">Hold and drag to move. Tap to add or remove.</string>
+    <string name="menu_size_hint">Drag up or down</string>
+    <string name="menu_smaller">Smaller</string>
+    <string name="menu_larger">Larger</string>
+    <string name="menu_done">Done</string>
+    <string name="menu_on">On</string>
+    <string name="menu_off">Off</string>
     <string name="touchpad">Touchpad</string>
     <string name="text_edit">Text editing</string>
     <string name="select_mode">Select mode</string>

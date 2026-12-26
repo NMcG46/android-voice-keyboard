@@ -17,6 +17,13 @@ import helium314.keyboard.compat.ClipboardManagerCompat
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.updateLayoutParams
+import helium314.keyboard.latin.suggestions.SuggestionChip
 import android.view.ViewOutlineProvider
 import helium314.keyboard.latin.utils.dpToPx
 import helium314.keyboard.latin.common.ColorType
@@ -800,7 +807,60 @@ class ClipboardHistoryManager(
         textView.setTextColor(colors.get(ColorType.KEY_TEXT))
         colors.setColor(closeButton, ColorType.REMOVE_SUGGESTION_ICON)
 
-        return binding.root
+        val text = content.toString()
+        if (isClipSensitive(inputType)) return binding.root
+        val pieces = ClipPieces.known(text)
+        if (pieces == null) {
+            // reading a long clip takes a moment, so the chips follow when they are ready
+            ExecutorUtils.getBackgroundExecutor(ExecutorUtils.KEYBOARD).execute {
+                if (ClipPieces.find(latinIME, text).isNotEmpty()) mainHandler.post {
+                    if (clipboardSuggestionView === binding.root && latinIME.isInputViewShown) latinIME.tryShowClipboardSuggestion()
+                }
+            }
+        }
+        return if (pieces.isNullOrEmpty()) binding.root else withPieces(binding.root, textView, pieces)
+    }
+
+    /** The useful parts of the clip first, then all of it. They scroll sideways if there are many. */
+    private fun withPieces(whole: View, wholeText: TextView, pieces: List<String>): View {
+        val row = LinearLayout(latinIME).apply { gravity = Gravity.CENTER_VERTICAL }
+        val colors = latinIME.mSettings.current.mColors
+        for (piece in pieces) {
+            row.addView(TextView(latinIME).apply {
+                latinIME.mSettings.getCustomTypeface()?.let { typeface = it }
+                text = piece
+                textSize = 15f
+                maxLines = 1
+                maxWidth = 200.dpToPx(resources)
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                setTextColor(colors.get(ColorType.ACTION_KEY_ICON))
+                background = GradientDrawable().apply {
+                    cornerRadius = 100f * resources.displayMetrics.density
+                    setColor(colors.get(ColorType.ACTION_KEY_BACKGROUND))
+                }
+                setPadding(14.dpToPx(resources), 0, 14.dpToPx(resources), 0)
+                isHapticFeedbackEnabled = false
+                isSoundEffectsEnabled = false
+                setOnClickListener {
+                    AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, it, HapticEvent.KEY_PRESS)
+                    latinIME.onTextInput(piece)
+                    removeClipboardSuggestion()
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 34.dpToPx(latinIME.resources)).apply {
+                marginEnd = 6.dpToPx(latinIME.resources)
+            })
+        }
+        SuggestionChip.apply(whole, latinIME.resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height))
+        wholeText.maxWidth = 150.dpToPx(latinIME.resources)
+        wholeText.updateLayoutParams<LinearLayout.LayoutParams> { width = LinearLayout.LayoutParams.WRAP_CONTENT; weight = 0f }
+        row.addView(whole, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
+        return HorizontalScrollView(latinIME).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT)
+        }
     }
 
     private fun getScreenshotSuggestionView(parent: ViewGroup?): View? {

@@ -19,8 +19,11 @@ class KeyboardLook(
     val key: Int = Color.WHITE,
     /** shift, delete and the other side keys */
     val sideKey: Int = 0xFFD3D8E4.toInt(),
+    /** the enter key */
+    val action: Int = 0xFFA8C8FB.toInt(),
+    val onAction: Int = 0xFF062D6E.toInt(),
     /** in dp */
-    val keyCorner: Float = 10f,
+    val keyCorner: Float = 7f,
     val ink: Int = 0xFF12131A.toInt(),
     val muted: Int = 0xFF606675.toInt(),
     /** the settings screens */
@@ -33,8 +36,12 @@ class KeyboardLook(
     val strongFont: (Context) -> Typeface? = { null },
     /** the mic key, with its icon color */
     val mic: ((Context) -> Drawable)? = null,
-    val onMic: Int = ink
+    val onMic: Int = ink,
+    /** the same look for the phone's dark mode */
+    val night: KeyboardLook? = null
 ) {
+    fun at(night: Boolean) = if (night) this.night ?: this else this
+
     companion object {
         @Volatile
         var current = KeyboardLook()

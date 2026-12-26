@@ -153,6 +153,7 @@ class ClipboardHistoryView @JvmOverloads constructor(
         clipboardAdapter = ClipboardAdapter(clipboardLayoutParams, this).apply {
             itemBackgroundId = keyBackgroundId
             pinnedIconResId = pinIconId
+            onPieceClickListener = ::pastePiece
             onClipLongClickListener = { entry, anchor -> showClipActionPill(entry, anchor) }
             onSelectionChangedListener = { selectedCount, totalCount ->
                 updateSelectionDisplay(selectedCount, totalCount)
@@ -1650,6 +1651,13 @@ class ClipboardHistoryView @JvmOverloads constructor(
     }
  
 
+
+    private fun pastePiece(piece: String) {
+        AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
+        keyboardActionListener.onTextInput(piece)
+        if (Settings.getValues().mAlphaAfterClipHistoryEntry)
+            keyboardActionListener.onCodeInput(KeyCode.ALPHA, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
+    }
 
     fun clearUndo() {
         if (this::clipboardAdapter.isInitialized) clipboardAdapter.clearUndo()

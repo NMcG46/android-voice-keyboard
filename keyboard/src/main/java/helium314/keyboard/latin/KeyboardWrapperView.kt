@@ -189,7 +189,8 @@ class KeyboardWrapperView @JvmOverloads constructor(
                 it.id != R.id.btn_stop_one_handed_mode &&
                 it.id != R.id.btn_switch_one_handed_mode &&
                 it.id != R.id.btn_resize_one_handed_mode &&
-                it.id != R.id.touchpad_view
+                it.id != R.id.touchpad_view &&
+                it.id != R.id.keyboard_menu_view
             }
             if (activeChild != null) {
                 activeChild.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))

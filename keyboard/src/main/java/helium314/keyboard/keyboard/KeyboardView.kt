@@ -446,14 +446,17 @@ open class KeyboardView @JvmOverloads constructor(
         
         if (mColors.hasKeyBorders) {
             val sv = mSettingsValues ?: Settings.getValues()
+            val ownSideRadius = key.hasFunctionalBackground() && sv.mKeyBorderRadiusFunctional == Defaults.PREF_KEY_BORDER_RADIUS_FUNCTIONAL
             val radiusDp = when {
                 key.hasActionKeyBackground() -> sv.mKeyBorderRadiusAction
+                // by default only the keys that switch the page are fully round, the others match the letters
+                ownSideRadius -> if (key.code == KeyCode.SYMBOL_ALPHA || key.code == KeyCode.SYMBOL || key.code == KeyCode.ALPHA) PILL_KEY_RADIUS else sv.mKeyBorderRadius
                 key.hasFunctionalBackground() -> sv.mKeyBorderRadiusFunctional
                 else -> sv.mKeyBorderRadius
             }
             val isDefault = radiusDp < 0f || when {
                 key.hasActionKeyBackground() -> radiusDp == Defaults.PREF_KEY_BORDER_RADIUS_ACTION
-                key.hasFunctionalBackground() -> radiusDp == Defaults.PREF_KEY_BORDER_RADIUS_FUNCTIONAL
+                key.hasFunctionalBackground() -> false
                 else -> radiusDp == DRAWN_KEY_RADIUS
             }
             if (!isDefault) {
@@ -837,6 +840,7 @@ open class KeyboardView @JvmOverloads constructor(
     companion object {
         /** corners of the key drawables themselves, in dp */
         private const val DRAWN_KEY_RADIUS = 10f
+        private const val PILL_KEY_RADIUS = 500f
 
         private fun blendAlpha(paint: Paint, alpha: Int) {
             val color = paint.color

@@ -172,6 +172,14 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         prefs.edit().putBoolean(key, enabled).apply()
     }
 
+    fun writeHeightScale(scale: Float) {
+        val prefs = mPrefs ?: return
+        val landscape = current.mDisplayOrientation == Configuration.ORIENTATION_LANDSCAPE
+        val key = createPrefKeyForBooleanSettings(PREF_KEYBOARD_HEIGHT_SCALE_PREFIX, findIndexOfDefaultSetting(landscape), 1)
+        val context = mContext ?: return
+        prefs.edit().putFloat(getProfileAwarePrefKey(key, helium314.keyboard.latin.utils.ScreenProfileProvider.getScreenProfile(context)), scale).apply()
+    }
+
     fun writeOneHandedModeScale(scale: Float?) {
         if (scale == null) return
         val settingsValues = mSettingsValues ?: return
@@ -477,6 +485,7 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         const val PREF_ONE_HANDED_GRAVITY_PREFIX = "one_handed_mode_gravity"
         const val PREF_ONE_HANDED_SCALE_PREFIX = "one_handed_mode_scale"
 
+        const val PREF_MENU_TILES = "menu_tiles"
         const val PREF_SHOW_NUMBER_ROW = "show_number_row"
         const val PREF_SHOW_NUMBER_ROW_IN_SYMBOLS = "show_number_row_in_symbols"
         const val PREF_COMPACT_NUMBER_ROW_IN_SYMBOLS = "compact_number_row_in_symbols"
@@ -867,6 +876,8 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
             val normalKey = createPrefKeyForBooleanSettings(PREF_SIDE_PADDING_SCALE_PREFIX, index, 2)
             return prefs.getFloat(normalKey, defaultValue)
         }
+
+        fun defaultHeightScale(landscape: Boolean) = Defaults.PREF_KEYBOARD_HEIGHT_SCALE[findIndexOfDefaultSetting(landscape)]
 
         fun readHeightScale(prefs: SharedPreferences, landscape: Boolean): Float {
             return readHeightScale(prefs, landscape, helium314.keyboard.latin.utils.ScreenProfile.COMPACT)

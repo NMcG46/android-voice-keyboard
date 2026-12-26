@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.keyboard
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.text.TextUtils
+import android.util.AttributeSet
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
+import helium314.keyboard.event.HapticEvent
+import helium314.keyboard.keyboard.internal.KeyboardIconsSet
+import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
+import helium314.keyboard.latin.AudioAndHapticFeedbackManager
+import helium314.keyboard.latin.FloatingKeyboardManager
+import helium314.keyboard.latin.R
+import helium314.keyboard.latin.common.ColorType
+import helium314.keyboard.latin.settings.Defaults
+import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.ToolbarKey
+import helium314.keyboard.latin.utils.dpToPx
+import helium314.keyboard.latin.utils.prefs
+
+/** What the keyboard's menu can hold. The order is the one a new user sees. */
+enum class MenuTile(val key: ToolbarKey?, @StringRes val label: Int, @DrawableRes val icon: Int = 0) {
+    SETTINGS(ToolbarKey.SETTINGS, R.string.settings),
+    CLIPBOARD(ToolbarKey.CLIPBOARD, R.string.clipboard),
+    SIZE(null, R.string.menu_size, R.drawable.ic_keyboard_size),
+    COLORS(null, R.string.menu_colors, R.drawable.ic_keyboard_colors),
+    NUMBER_ROW(null, R.string.menu_number_row, R.drawable.ic_keyboard_number_row),
+    ONE_HANDED(ToolbarKey.ONE_HANDED, R.string.menu_one_handed),
+    FLOATING(ToolbarKey.FLOATING, R.string.menu_floating),
+    TEXT_EDIT(ToolbarKey.TEXT_EDIT, R.string.text_edit),
+    NUMPAD(ToolbarKey.NUMPAD, R.string.menu_number_pad),
+    EMOJI(ToolbarKey.EMOJI, R.string.menu_emoji),
+    AUTOCORRECT(ToolbarKey.AUTOCORRECT, R.string.autocorrect),
+    INCOGNITO(ToolbarKey.INCOGNITO, R.string.menu_incognito),
+    TOUCHPAD(ToolbarKey.TOUCHPAD, R.string.touchpad),
+    SPLIT(ToolbarKey.SPLIT, R.string.split),
+    REDO(ToolbarKey.REDO, R.string.redo);
+
+    /** these only switch something, so the menu stays open and shows the new state */
+    val staysOpen get() = this == AUTOCORRECT || this == INCOGNITO
+
+    companion object {
+        private val shownByDefault = entries - setOf(TOUCHPAD, SPLIT, REDO)
+
+        fun shown(prefs: SharedPreferences): List<MenuTile> =
+            prefs.getString(Settings.PREF_MENU_TILES, null)
+                ?.split(",")?.mapNotNull { name -> entries.firstOrNull { it.name == name } }?.distinct()
+                ?.takeIf { it.isNotEmpty() }
+                ?: shownByDefault
+
+        fun save(prefs: SharedPreferences, tiles: List<MenuTile>) =
+            prefs.edit { putString(Settings.PREF_MENU_TILES, tiles.joinToString(",") { it.name }) }
+    }
+}
+
+/** The panel of large tiles behind the toolbar's grid button. It covers the keys, and can resize the keyboard. */
+class KeyboardMenuView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : FrameLayout(context, attrs) {
+
+    /** While this is on, the keyboard is rebuilt below the panel and the panel must stay. */
+    var isResizing = false
+        private set
+
+    var onVisibilityChange: ((Boolean) -> Unit)? = null
+
+    private val colors get() = Settings.getValues().mColors
+    private val ink get() = colors.get(ColorType.KEY_TEXT)
+    private val muted get() = colors.get(ColorType.KEY_HINT_TEXT)
+    private val prefs get() = context.prefs()
+    private var page = 0
+
+    init {
+        isClickable = true // touches must not reach the keys below
+    }
+
+    fun open() {
+        isResizing = false
+        page = 0
+        showTiles()
+        visibility = VISIBLE
+        val duration = Settings.getAnimationDuration(140)
+        if (duration > 0L) {
+            alpha = 0f
+            translationY = 12f.dp
+            animate().alpha(1f).translationY(0f).setDuration(duration).setInterpolator(EASE).withLayer().start()
+        }
+    }
+
+    fun close() {
+        isResizing = false
+        animate().cancel()
+        alpha = 1f
+        translationY = 0f
+        visibility = GONE
+        removeAllViews()
+    }
+
+    override fun setVisibility(visibility: Int) {
+        val changed = visibility != this.visibility
+        super.setVisibility(visibility)
+        if (changed) onVisibilityChange?.invoke(visibility == VISIBLE)
+    }
+
+    // ---- tiles ----
+
+    private fun showTiles() {
+        removeAllViews()
+        setBackgroundColor(colors.get(ColorType.MAIN_BACKGROUND))
+        val pages = MenuTile.shown(prefs).chunked(TILES_PER_PAGE)
+        val column = column()
+
+        val dots = LinearLayout(context).apply { gravity = Gravity.CENTER }
+        fun markPage(position: Int) {
+            page = position
+            for (i in 0 until dots.childCount) dots.getChildAt(i).background = pill(if (i == position) ink else ColorUtils.setAlphaComponent(ink, 0x40))
+        }
+        pages.indices.forEach { _ ->
+            dots.addView(View(context), LinearLayout.LayoutParams(6.dp, 6.dp).apply { marginStart = 3.dp; marginEnd = 3.dp })
+        }
+
+        val pager = ViewPager2(context).apply {
+            adapter = Pages(pages)
+            setCurrentItem(page.coerceAtMost(pages.lastIndex), false)
+            registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+                override fun onPageSelected(position: Int) = markPage(position)
+            })
+        }
+        column.addView(pager, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val bottom = FrameLayout(context)
+        if (pages.size > 1) bottom.addView(dots, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        val edit = ImageView(context).apply {
+            setImageResource(R.drawable.ic_edit)
+            setColorFilter(ink)
+            setPadding(0, 7.dp, 0, 7.dp)
+            background = pressable(outline())
+            contentDescription = context.getString(R.string.menu_rearrange)
+            onTap { showEditor() }
+        }
+        bottom.addView(edit, LayoutParams(56.dp, 32.dp, Gravity.END or Gravity.CENTER_VERTICAL))
+        column.addView(bottom, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 40.dp).apply { marginStart = 6.dp; marginEnd = 6.dp })
+        addView(column)
+        markPage(page.coerceAtMost(pages.lastIndex))
+    }
+
+    private inner class Pages(val pages: List<List<MenuTile>>) : RecyclerView.Adapter<Holder>() {
+        override fun getItemCount() = pages.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        })
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val rows = holder.itemView as LinearLayout
+            rows.removeAllViews()
+            for (row in 0 until ROWS) {
+                val line = LinearLayout(context)
+                for (place in 0 until COLUMNS) {
+                    val tile = pages[position].getOrNull(row * COLUMNS + place)
+                    val view = if (tile == null) View(context) else tileView(tile, isOn(tile)).apply { onTap { run(tile) } }
+                    line.addView(view, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(5.dp, 5.dp, 5.dp, 5.dp) })
+                }
+                rows.addView(line, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            }
+        }
+    }
+
+    private class Holder(view: View) : RecyclerView.ViewHolder(view)
+
+    private fun tileView(tile: MenuTile, on: Boolean) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(18.dp, 0, 12.dp, 0)
+        val fill = if (on) colors.get(ColorType.ACTION_KEY_BACKGROUND) else colors.get(ColorType.KEY_BACKGROUND)
+        val content = if (on) colors.get(ColorType.ACTION_KEY_ICON) else ink
+        background = pressable(pill(fill))
+        addView(ImageView(context).apply {
+            setImageDrawable(icon(tile))
+            setColorFilter(content)
+        }, LinearLayout.LayoutParams(22.dp, 22.dp).apply { marginEnd = 14.dp })
+        addView(label(context.getString(tile.label), 15f, content), LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        contentDescription = context.getString(tile.label)
+        if (tile in SWITCHES) ViewCompat.setStateDescription(this, context.getString(if (on) R.string.menu_on else R.string.menu_off))
+    }
+
+    private fun icon(tile: MenuTile): Drawable? =
+        if (tile.key == null) ContextCompat.getDrawable(context, tile.icon)?.mutate()
+        else KeyboardIconsSet.instance.getNewDrawable(tile.key.name, context)
+
+    private fun isOn(tile: MenuTile): Boolean {
+        val values = Settings.getValues()
+        return when (tile) {
+            MenuTile.NUMBER_ROW -> values.mShowsNumberRow
+            MenuTile.ONE_HANDED -> values.mOneHandedModeEnabled
+            MenuTile.FLOATING -> FloatingKeyboardManager.isFloatingMode(context)
+            MenuTile.AUTOCORRECT -> values.mAutoCorrectionEnabledPerUserSettings
+            MenuTile.INCOGNITO -> prefs.getBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, Defaults.PREF_ALWAYS_INCOGNITO_MODE)
+            MenuTile.SPLIT -> values.mIsSplitKeyboardEnabled
+            else -> false
+        }
+    }
+
+    private fun run(tile: MenuTile) {
+        val switcher = KeyboardSwitcher.getInstance()
+        when (tile) {
+            MenuTile.SIZE -> showSize()
+            MenuTile.COLORS -> {
+                switcher.closeMenu()
+                switcher.latinIME?.launchSettings("appearance_theme")
+            }
+            MenuTile.NUMBER_ROW -> {
+                prefs.edit { putBoolean(Settings.PREF_SHOW_NUMBER_ROW, !Settings.getValues().mShowsNumberRow) }
+                switcher.closeMenu()
+                switcher.reloadKeyboard()
+            }
+            else -> {
+                if (!tile.staysOpen) switcher.closeMenu()
+                switcher.sendToolbarKey(tile.key!!)
+                if (tile.staysOpen) showTiles()
+            }
+        }
+    }
+
+    // ---- rearranging ----
+
+    @SuppressLint("NotifyDataSetChanged")
+    private fun showEditor() {
+        removeAllViews()
+        val shown = MenuTile.shown(prefs).toMutableList()
+        val column = column()
+        column.addView(header(R.string.menu_rearrange_hint) { showTiles() })
+
+        val list = RecyclerView(context)
+        lateinit var helper: ItemTouchHelper
+        val adapter = object : RecyclerView.Adapter<Holder>() {
+            private fun hidden() = MenuTile.entries - shown.toSet()
+            override fun getItemCount() = MenuTile.entries.size
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(FrameLayout(context).apply {
+                layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, 54.dp)
+            })
+
+            @SuppressLint("ClickableViewAccessibility")
+            override fun onBindViewHolder(holder: Holder, position: Int) {
+                val box = holder.itemView as FrameLayout
+                box.removeAllViews()
+                val used = position < shown.size
+                val tile = if (used) shown[position] else hidden()[position - shown.size]
+                val view = tileView(tile, false)
+                view.alpha = if (used) 1f else 0.45f
+                ViewCompat.setStateDescription(view, context.getString(if (used) R.string.menu_on else R.string.menu_off))
+                view.addView(label(if (used) "−" else "+", 20f, muted))
+                view.onTap {
+                    if (tile !in shown) shown += tile
+                    else if (shown.size > 1) shown -= tile
+                    MenuTile.save(prefs, shown)
+                    notifyDataSetChanged()
+                }
+                if (used) view.setOnLongClickListener { helper.startDrag(holder); true }
+                box.addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply { setMargins(5.dp, 5.dp, 5.dp, 5.dp) })
+            }
+        }
+        helper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT, 0
+        ) {
+            override fun isLongPressDragEnabled() = false // the tiles take the long press, see above
+            override fun onMove(recyclerView: RecyclerView, from: RecyclerView.ViewHolder, to: RecyclerView.ViewHolder): Boolean {
+                val start = from.bindingAdapterPosition
+                val end = to.bindingAdapterPosition
+                if (start !in shown.indices || end !in shown.indices) return false
+                shown.add(end, shown.removeAt(start))
+                adapter.notifyItemMoved(start, end)
+                return true
+            }
+            override fun onSwiped(holder: RecyclerView.ViewHolder, direction: Int) = Unit
+            override fun clearView(recyclerView: RecyclerView, holder: RecyclerView.ViewHolder) {
+                super.clearView(recyclerView, holder)
+                MenuTile.save(prefs, shown)
+                recyclerView.post { adapter.notifyDataSetChanged() }
+            }
+        })
+        list.layoutManager = GridLayoutManager(context, COLUMNS)
+        list.adapter = adapter
+        helper.attachToRecyclerView(list)
+        column.addView(list, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(column)
+    }
+
+    // ---- size ----
+
+    /** The keys stay visible below, so the new size is seen while the finger moves. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showSize() {
+        isResizing = true
+        removeAllViews()
+        setBackgroundColor(ColorUtils.setAlphaComponent(colors.get(ColorType.MAIN_BACKGROUND), 0xB8))
+        KeyboardSwitcher.getInstance().showKeysBelowMenu()
+
+        val column = column()
+        column.addView(header(R.string.menu_size_hint) { KeyboardSwitcher.getInstance().closeMenu() })
+        val row = LinearLayout(context).apply { gravity = Gravity.CENTER }
+        val percent = label(sizeText(), 22f, ink).apply { gravity = Gravity.CENTER }
+        fun button(text: String, description: Int, action: () -> Unit) = label(text, 22f, ink).apply {
+            gravity = Gravity.CENTER
+            background = pressable(pill(colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND)))
+            contentDescription = context.getString(description)
+            onTap { action(); percent.text = sizeText() }
+        }
+        val reset = label(context.getString(R.string.button_default), 15f, ink).apply {
+            gravity = Gravity.CENTER
+            setPadding(18.dp, 0, 18.dp, 0)
+            background = pressable(pill(colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND)))
+            onTap { setScale(defaultScale()); percent.text = sizeText() }
+        }
+        row.addView(button("−", R.string.menu_smaller) { setScale(scale() - STEP) }, LinearLayout.LayoutParams(56.dp, 48.dp))
+        row.addView(percent, LinearLayout.LayoutParams(88.dp, 48.dp))
+        row.addView(button("+", R.string.menu_larger) { setScale(scale() + STEP) }, LinearLayout.LayoutParams(56.dp, 48.dp))
+        row.addView(reset, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, 48.dp).apply { marginStart = 16.dp })
+        column.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(column)
+
+        var startY = 0f
+        var startScale = 0f
+        setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { startY = event.rawY; startScale = scale() }
+                MotionEvent.ACTION_MOVE -> {
+                    // the keyboard's top edge follows the finger
+                    val perScale = (height - paddingBottom).coerceAtLeast(1) / scale()
+                    setScale(startScale + (startY - event.rawY) / perScale)
+                    percent.text = sizeText()
+                }
+            }
+            true
+        }
+    }
+
+    private fun landscape() = Settings.getValues().mDisplayOrientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    private fun scale() = Settings.getValues().mKeyboardHeightScale
+    private fun defaultScale() = Settings.defaultHeightScale(landscape())
+    private fun sizeText() = "${Math.round(scale() / defaultScale() * 100)}%"
+
+    private fun setScale(value: Float) {
+        // whole steps, because each one rebuilds the keys
+        val steps = Math.round((value / defaultScale()) * 50) / 50f
+        val new = steps.coerceIn(0.7f, 1.4f) * defaultScale()
+        if (Math.abs(new - scale()) < 0.005f) return
+        Settings.getInstance().writeHeightScale(new)
+        KeyboardSwitcher.getInstance().reloadKeyboard()
+        KeyboardSwitcher.getInstance().showKeysBelowMenu()
+    }
+
+    // ---- parts ----
+
+    private fun column() = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(6.dp, 4.dp, 6.dp, 4.dp)
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+    }
+
+    private fun header(@StringRes text: Int, onDone: () -> Unit) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(8.dp, 0, 4.dp, 4.dp)
+        addView(label(context.getString(text), 14f, ink), LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(label(context.getString(R.string.menu_done), 15f, colors.get(ColorType.ACTION_KEY_ICON)).apply {
+            gravity = Gravity.CENTER
+            background = pressable(pill(colors.get(ColorType.ACTION_KEY_BACKGROUND)))
+            setPadding(20.dp, 0, 20.dp, 0)
+            onTap(onDone)
+        }, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, 36.dp))
+    }
+
+    private fun label(text: String, size: Float, color: Int) = TextView(context).apply {
+        this.text = text
+        textSize = size
+        setTextColor(color)
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        Settings.getInstance().customTypeface?.let { typeface = it }
+    }
+
+    private fun View.onTap(action: () -> Unit) {
+        isHapticFeedbackEnabled = false
+        isSoundEffectsEnabled = false
+        setOnClickListener {
+            AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, it, HapticEvent.KEY_PRESS)
+            action()
+        }
+    }
+
+    private fun pill(color: Int) = GradientDrawable().apply {
+        cornerRadius = 100f.dp
+        setColor(color)
+    }
+
+    private fun outline() = pill(Color.TRANSPARENT).apply { setStroke(1.dp, ColorUtils.setAlphaComponent(ink, 0x80)) }
+
+    private fun pressable(shape: GradientDrawable) =
+        RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(ink, 0x30)), shape, pill(Color.WHITE))
+
+    private val Int.dp get() = dpToPx(resources)
+    private val Float.dp get() = this * resources.displayMetrics.density
+
+    private companion object {
+        const val COLUMNS = 2
+        const val ROWS = 3
+        const val TILES_PER_PAGE = COLUMNS * ROWS
+        const val STEP = 0.04f
+        val SWITCHES = setOf(MenuTile.NUMBER_ROW, MenuTile.ONE_HANDED, MenuTile.FLOATING, MenuTile.AUTOCORRECT, MenuTile.INCOGNITO, MenuTile.SPLIT)
+        val EASE = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
+    }
+}
