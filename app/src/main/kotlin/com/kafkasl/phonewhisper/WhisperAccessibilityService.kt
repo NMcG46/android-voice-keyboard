@@ -72,20 +72,18 @@ class WhisperAccessibilityService : AccessibilityService() {
         private const val IDLE_ALPHA = 0.6f
         private const val LONG_PRESS_MS = 280L
 
-        private const val COLOR_IDLE = 0xDE1C1C1E.toInt()
-        private const val COLOR_RECORDING = 0xE6EF4444.toInt()
-        private const val COLOR_BUSY = 0xDE6B6B6B.toInt()
-        private const val COLOR_ERROR = 0xE6B42318.toInt()
-        private const val COLOR_PRIMARY = 0xFF1A73E8.toInt()
-        private const val COLOR_PRIMARY_LIGHT = 0xFF8AB4F8.toInt()
-        private const val COLOR_RING = 0xFFE8EAED.toInt()
-        private const val COLOR_BAR_BG = 0xF218191C.toInt()
-        private const val COLOR_BAR_STROKE = 0x26FFFFFF
-        private const val COLOR_TEXT_PRIMARY = 0xFFFFFFFF.toInt()
-        private const val COLOR_TEXT_PARTIAL = 0x80E8EAED.toInt()
-        private const val COLOR_TEXT_MUTED = 0xFF9AA0A6.toInt()
-        private const val COLOR_DOT_OFFLINE = 0xFFF59E0B.toInt()
-        private const val COLOR_DOT_ERROR = 0xFFF28B82.toInt()
+        private const val COLOR_RECORDING = Look.DANGER
+        private const val COLOR_ERROR = Look.DANGER
+        private const val COLOR_PRIMARY = Look.VIOLET
+        private const val COLOR_PRIMARY_LIGHT = Look.ACCENT
+        private const val COLOR_RING = Look.INK
+        private const val COLOR_BAR_BG = Look.CARD
+        private const val COLOR_BAR_STROKE = Look.LINE
+        private const val COLOR_TEXT_PRIMARY = Look.INK
+        private const val COLOR_TEXT_PARTIAL = Look.MUTED
+        private const val COLOR_TEXT_MUTED = Look.MUTED
+        private const val COLOR_DOT_OFFLINE = Look.WARNING
+        private const val COLOR_DOT_ERROR = Look.DANGER
     }
 
     private enum class State { IDLE, RECORDING, POLISHING, ERROR_RETRY }
@@ -365,20 +363,20 @@ class WhisperAccessibilityService : AccessibilityService() {
             setImageResource(R.drawable.ic_mic)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(pad, pad, pad, pad)
-            background = circle(COLOR_IDLE)
+            background = Look.orb()
         }
 
 
         val badge = TextView(this).apply {
             textSize = 9f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Look.strong(context)
             setTextColor(COLOR_TEXT_PRIMARY)
             setPadding((4 * dp).toInt(), (1 * dp).toInt(), (4 * dp).toInt(), (1 * dp).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 6 * dp
                 setColor(COLOR_PRIMARY)
-                setStroke((1.5f * dp).toInt(), 0xFF121212.toInt())
+                setStroke((1.5f * dp).toInt(), Look.BACKGROUND)
             }
             visibility = View.GONE
         }
@@ -536,7 +534,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 16 * dp
+                cornerRadius = Look.CARD_CORNER * dp
                 setColor(COLOR_BAR_BG)
                 setStroke((1 * dp).toInt(), COLOR_BAR_STROKE)
             }
@@ -557,18 +555,19 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
         val statusTv = TextView(this).apply {
             textSize = 11.5f
+            typeface = Look.regular(context)
             setTextColor(COLOR_TEXT_MUTED)
             text = "Streaming"
         }
         val chipTv = TextView(this).apply {
             textSize = 10.5f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Look.strong(context)
             setTextColor(COLOR_PRIMARY_LIGHT)
             setPadding((6 * dp).toInt(), (1 * dp).toInt(), (6 * dp).toInt(), (1 * dp).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 5 * dp
-                setColor(0x288AB4F8)
+                setColor(Look.TINT)
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -577,6 +576,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
         val modeTv = TextView(this).apply {
             textSize = 11f
+            typeface = Look.regular(context)
             setTextColor(COLOR_TEXT_MUTED)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -602,6 +602,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         // Scrollable transcript text (capped to ~92dp height)
         val transcriptTv = TextView(this).apply {
             textSize = 14f
+            typeface = Look.regular(context)
             setLineSpacing(2 * dp, 1f)
             setTextColor(COLOR_TEXT_PRIMARY)
         }
@@ -689,7 +690,7 @@ class WhisperAccessibilityService : AccessibilityService() {
     ): TextView = TextView(this).apply {
         text = label
         textSize = 12.5f
-        if (bold) typeface = Typeface.DEFAULT_BOLD
+        typeface = if (bold) Look.strong(context) else Look.regular(context)
         setTextColor(textColor)
         setPadding((12 * dp).toInt(), (6 * dp).toInt(), (12 * dp).toInt(), (6 * dp).toInt())
         if (bgColor != 0) {
@@ -713,7 +714,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             setPadding((13 * dp).toInt(), (8 * dp).toInt(), (13 * dp).toInt(), (8 * dp).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 16 * dp
+                cornerRadius = Look.CARD_CORNER * dp
                 setColor(COLOR_BAR_BG)
                 setStroke((1 * dp).toInt(), COLOR_BAR_STROKE)
             }
@@ -723,12 +724,13 @@ class WhisperAccessibilityService : AccessibilityService() {
 
         val tv = TextView(this).apply {
             textSize = 13f
+            typeface = Look.regular(context)
             setTextColor(COLOR_TEXT_PRIMARY)
         }
         val undo = TextView(this).apply {
             text = "Use my exact words"
             textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Look.strong(context)
             setTextColor(COLOR_PRIMARY_LIGHT)
             setPadding((12 * dp).toInt(), 0, 0, 0)
             visibility = View.GONE
@@ -747,7 +749,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         val flag = TextView(this).apply {
             text = "Flag"
             textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Look.strong(context)
             setTextColor(COLOR_DOT_OFFLINE)
             setPadding((12 * dp).toInt(), 0, 0, 0)
             visibility = View.GONE
@@ -935,7 +937,7 @@ class WhisperAccessibilityService : AccessibilityService() {
             setDockAway(busy || stage?.isOut == true, busy && !fingerDown)
             when (state) {
                 State.IDLE -> {
-                    micButton?.background = circle(COLOR_IDLE)
+                    micButton?.background = Look.orb()
                     spinner?.visibility = View.GONE
                     micBadge?.visibility = View.GONE
                 }
@@ -950,7 +952,7 @@ class WhisperAccessibilityService : AccessibilityService() {
                     }
                 }
                 State.POLISHING -> {
-                    micButton?.background = circle(COLOR_BUSY)
+                    micButton?.background = Look.orb()
                     spinner?.visibility = if (stage?.isOut == true) View.GONE else View.VISIBLE
                     if (!activePreset.isDefault) {
                         micBadge?.text = activePreset.badge

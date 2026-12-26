@@ -39,10 +39,11 @@ class OrbStage(
         addView(orb, FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.START))
         visibility = View.GONE
     }
-    private val bars = WaveView(context, 7, 0xFFFFFFFF.toInt(), intArrayOf(0xFF8E7BFF.toInt(), 0xFFE07BFF.toInt(), 0xFFFF7F9F.toInt()))
+    private val bars = WaveView(context, 7, 0xFFFFFFFF.toInt(), Look.WAVES)
     private val label = TextView(context).apply {
         textSize = 12.5f
-        setTextColor(0xFFF1F1F4.toInt())
+        setTextColor(Look.INK)
+        typeface = Look.strong(context)
         maxLines = 1
         gravity = Gravity.CENTER
     }
@@ -56,8 +57,8 @@ class OrbStage(
     private val pill = FrameLayout(context).apply {
         background = GradientDrawable().apply {
             cornerRadius = PILL_HEIGHT_DP / 2f * dp
-            setColor(0xF2141419.toInt())
-            setStroke((1 * dp).toInt(), 0x24FFFFFF)
+            setColor(Look.CARD)
+            setStroke((1 * dp).toInt(), Look.LINE)
         }
     }
     private val button = FrameLayout(context).apply {

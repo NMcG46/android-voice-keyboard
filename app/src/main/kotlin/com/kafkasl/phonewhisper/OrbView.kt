@@ -29,9 +29,9 @@ class OrbView(context: Context) : View(context) {
     private class Glow(val color: Int, val speed: Double, val start: Double)
 
     private val glows = listOf(
-        Glow(0xFF7C5CFF.toInt(), 0.9, 0.0),
-        Glow(0xFFFF6FA5.toInt(), -0.7, 2.1),
-        Glow(0xFF35C3FF.toInt(), 1.15, 4.2)
+        Glow(Look.VIOLET, 0.9, 0.0),
+        Glow(Look.PINK, -0.7, 2.1),
+        Glow(Look.BLUE, 1.15, 4.2)
     )
     private val glowPaints = glows.map { Paint(Paint.ANTI_ALIAS_FLAG) }
     private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -49,7 +49,7 @@ class OrbView(context: Context) : View(context) {
                 floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         }
         corePaint.shader = LinearGradient(-core, -core, core, core,
-            intArrayOf(0xFF6A5BFF.toInt(), 0xFFB45CFF.toInt(), 0xFFFF6F91.toInt()), null, Shader.TileMode.CLAMP)
+            intArrayOf(Look.BLUE, Look.VIOLET, Look.PINK), null, Shader.TileMode.CLAMP)
         shinePaint.shader = RadialGradient(-core * 0.35f, -core * 0.45f, core * 1.1f, 0x59FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         val half = (core * 0.52f).toInt()
         mic.setBounds(-half, -half, half, half)
