@@ -430,8 +430,8 @@ object Updater {
 
     internal fun set(ctx: Context, new: State, log: Boolean = true) {
         state = new
-        if (log) Diag.log(ctx, "update: ${new.text}")
         onChange?.invoke()
+        if (log) Diag.log(ctx, "update: ${new.text}")
     }
 }
 

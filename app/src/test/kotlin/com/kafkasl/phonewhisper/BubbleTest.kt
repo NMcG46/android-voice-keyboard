@@ -51,6 +51,7 @@ class BubbleTest {
             }
         } }
         Updater.updateUrl = "http://127.0.0.1:1/none"
+        Updater.freshUrl = null
         WhisperAccessibilityService::class.java.getDeclaredMethod("showOverlays").apply { isAccessible = true }.invoke(service)
         idle()
     }
