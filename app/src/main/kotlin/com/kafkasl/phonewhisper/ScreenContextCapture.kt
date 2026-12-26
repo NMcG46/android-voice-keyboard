@@ -1,6 +1,7 @@
 package com.kafkasl.phonewhisper
 
 import android.accessibilityservice.AccessibilityService
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 
 data class ScreenContext(
@@ -16,6 +17,8 @@ data class ScreenContext(
 object ScreenContextCapture {
     private const val MAX_NODES = 250
     private const val MAX_DEPTH = 24
+    private const val MAX_CHAT_NODES = 400
+    private const val MAX_READ_MS = 400L
     private const val MAX_BEFORE_CURSOR_CHARS = 500
     private const val MAX_SCREEN_CHARS = 1400
     private val NOISE_TIME_RE = Regex("^\\d{1,2}:\\d{2}(\\s?[AP]M)?$", RegexOption.IGNORE_CASE)
@@ -71,20 +74,34 @@ object ScreenContextCapture {
         }
     }
 
-    /** What is on screen in [root], top to bottom, without anything the person is typing. Slow: not on the main thread. */
+    /**
+     * What is on screen in [root], top to bottom, without anything the person is typing. Read from the bottom up, so a full
+     * screen loses its top and not the newest messages. Slow: not on the main thread.
+     */
     fun visibleText(root: AccessibilityNodeInfo): String {
-        val lines = StringBuilder()
+        val found = ArrayList<String>() // the lowest first
+        val until = SystemClock.uptimeMillis() + MAX_READ_MS
         var visited = 0
+        fun full() = visited >= MAX_CHAT_NODES || SystemClock.uptimeMillis() > until
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
-            if (++visited > MAX_NODES || !node.isVisibleToUser || node.isPassword || node.isEditable) return
-            node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && !isNoiseText(it) }?.let { lines.append(it).append('\n') }
-            if (depth < MAX_DEPTH) for (i in 0 until node.childCount) {
-                if (visited >= MAX_NODES) return
+            visited++
+            if (!node.isVisibleToUser || node.isPassword || node.isEditable) return
+            val before = found.size
+            if (depth < MAX_DEPTH) for (i in node.childCount - 1 downTo 0) {
+                if (full()) break
                 node.getChild(i)?.let { walk(it, depth + 1) }
             }
+            val text = node.text?.toString()?.trim().orEmpty().ifEmpty {
+                // Some apps draw their text themselves and only describe it. What is inside says it already, and a picture's
+                // description or a button's name is no message.
+                val said = node.contentDescription?.toString()?.trim().orEmpty()
+                val button = node.isClickable && said.count { it == ' ' } < 3
+                if (found.size > before || button || node.className?.contains("Image") == true) "" else said
+            }
+            if (text.isNotEmpty() && !isNoiseText(text)) found += text
         }
         walk(root, 0)
-        return lines.toString()
+        return found.asReversed().joinToString("\n")
     }
 
     internal fun extractTextBeforeCursor(focusedNode: AccessibilityNodeInfo?): String {

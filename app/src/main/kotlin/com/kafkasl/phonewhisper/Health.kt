@@ -29,7 +29,7 @@ object Health {
         val said = answer
         return when {
             !SelfCheck.micAllowed(ctx) -> Now(false, "The microphone is off", "Tap to fix", Fix.MICROPHONE)
-            WhisperAccessibilityService.instance == null -> Now(false, "The bubble is off", "Tap to fix", Fix.BUBBLE)
+            WhisperAccessibilityService.instance == null -> Now(false, "The bubble is off", "Suggestions can't see your chats. Tap to fix", Fix.BUBBLE)
             onPhone && !PhoneBackup.isReady(ctx) -> if (PhoneBackup.downloading) Now(null, "Getting ready to listen", PhoneBackup.status)
                 else Now(false, "One download left", "Tap to get speech for your phone, ${PhoneBackup.MODEL.sizeMb} MB", Fix.MODEL)
             !onPhone && !said.isNullOrEmpty() -> when {

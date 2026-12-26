@@ -13,6 +13,7 @@ import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.suggestions.CleanWords
+import helium314.keyboard.latin.suggestions.Conversation
 import helium314.keyboard.latin.utils.ScriptUtils
 import org.junit.Assume.assumeTrue
 import org.junit.runner.RunWith
@@ -147,6 +148,89 @@ class SuggestQualityTest {
             assertFalse(CleanWords.isBad(it), it)
     }
 
+    private enum class Slip { NONE, NEIGHBOR, MISSING, DOUBLE, SWAPPED }
+
+    /** [word] with one mistake at [at], or null if it would not be one */
+    private fun slip(word: String, at: Int, slip: Slip): String? = when (slip) {
+        Slip.NONE -> word
+        Slip.NEIGHBOR -> NEIGHBORS[word[at]]?.let { word.replaceRange(at, at + 1, it.toString()) }
+        Slip.MISSING -> word.removeRange(at, at + 1)
+        Slip.DOUBLE -> word.substring(0, at) + word[at] + word.substring(at)
+        Slip.SWAPPED -> if (at + 1 >= word.length || word[at] == word[at + 1]) null
+            else word.substring(0, at) + word[at + 1] + word[at] + word.substring(at + 2)
+    }
+
+    private class Kept(val shown: Int, val steps: Int, val lost: List<String>, val hadBefore: Int)
+
+    /** Types [SAID] letter by letter. A word is lost if it was among the first three and is not after one more letter. */
+    private fun typeAll(slip: Slip): Kept {
+        var shown = 0; var steps = 0; var hadBefore = 0
+        val lost = ArrayList<String>()
+        for (sentence in SAID) {
+            val words = sentence.split(' ')
+            for ((i, word) in words.withIndex()) {
+                if (word.length < 4) continue
+                val before = words.take(i).joinToString(" ")
+                val typed = slip(word, 1 + (i + word.length) % (word.length - 2), slip) ?: continue
+                var had = word in offers(before).take(3)
+                for (n in 1..typed.length) {
+                    val now = typed.take(n)
+                    if (now == word) break
+                    val top = offers(before, now).take(3)
+                    val has = top.any { it.equals(word, true) }
+                    steps++
+                    if (has) shown++
+                    if (had) { hadBefore++; if (!has) lost += "$before [$now] $word: $top" }
+                    had = has
+                }
+            }
+        }
+        return Kept(shown, steps, lost, hadBefore)
+    }
+
+    private fun see(screen: String) {
+        Conversation.forget()
+        Conversation.reader = { _, done -> done(screen) }
+        Conversation.follow("chat") {}
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        suggest.clearNextWordSuggestionsCache()
+    }
+
+    /** How often a word is among the first three after one, two and three letters */
+    private fun answers(withChat: Boolean): List<Int> {
+        val hits = IntArray(3)
+        for ((screen, answer) in CHATS) {
+            see(if (withChat) screen else "")
+            val words = answer.split(' ')
+            for ((i, word) in words.withIndex()) if (word.length > 3) for (n in 1..3)
+                if (offers(words.take(i).joinToString(" "), word.take(n)).take(3).any { it.equals(word, true) }) hits[n - 1]++
+        }
+        see("")
+        return hits.toList()
+    }
+
+    @Test fun `answers use the words of the chat`() {
+        val all = CHATS.sumOf { (_, answer) -> answer.split(' ').count { it.length > 3 } }
+        val (one, two, _) = answers(true)
+        // 9 and 20 of 68 before words of the chat were offered on their own
+        assertTrue(one >= all / 2 && two >= all * 6 / 10, "$one and $two of $all")
+        // a chat about something else must not get in the way
+        see(CHATS.joinToString("\n") { it.first })
+        val kept = typeAll(Slip.NONE)
+        see("")
+        assertTrue(kept.shown > kept.steps * 7 / 10 && kept.lost.size < 5, "${kept.shown} of ${kept.steps}: ${kept.lost}")
+    }
+
+    @Test fun `a good suggestion stays while typing goes on`() {
+        // how many percent of the words that were shown may disappear with the next letter; 6, 16, 18, 10 and 13 before
+        for ((slip, allowed) in listOf(Slip.NONE to 1, Slip.NEIGHBOR to 8, Slip.MISSING to 8, Slip.DOUBLE to 4, Slip.SWAPPED to 6)) {
+            val kept = typeAll(slip)
+            println("KEEP $slip shown ${kept.shown} of ${kept.steps}, lost ${kept.lost.size} of ${kept.hadBefore}")
+            assertTrue(kept.lost.size * 100 <= kept.hadBefore * allowed, "$slip ${kept.lost}")
+        }
+        assertTrue("birthday" in offers("happy", "b").take(2))
+    }
+
     /** Every blocked word, typed whole and without its end, after nothing and in a sentence */
     @Test fun `nothing bad ever comes out`() {
         val bad = CleanWords.all.filter { word -> word.all { it in 'a'..'z' } }
@@ -168,6 +252,47 @@ class SuggestQualityTest {
     }
 
     private companion object {
+        val NEIGHBORS = mapOf('a' to 's', 'b' to 'v', 'c' to 'x', 'd' to 'f', 'e' to 'r', 'f' to 'g', 'g' to 'h', 'h' to 'j', 'i' to 'o',
+            'j' to 'k', 'k' to 'l', 'l' to 'k', 'm' to 'n', 'n' to 'b', 'o' to 'p', 'p' to 'o', 'q' to 'w', 'r' to 't', 's' to 'd', 't' to 'y',
+            'u' to 'i', 'v' to 'c', 'w' to 'e', 'x' to 'c', 'y' to 'u', 'z' to 'x')
+        val CHATS = listOf(
+            "Marcus Bell\nActive now\nhey did you get the quote for the gutters\nthe downspout on the garage is leaking too\nMessage" to
+                "yes the quote for the gutters is done and I can fix the downspout by the garage",
+            "Mom\nYour cousin Brianna is graduating in June\nthe ceremony starts at noon\nReply\nLike" to
+                "tell Brianna congratulations I will be at the ceremony before noon",
+            "Community group\nLost dog near Maple Street\nHe is a brown terrier with a red collar\n12 comments\nShare\nWrite a comment" to
+                "I think I saw a terrier with a collar on Maple this morning",
+            "Coach Ray\nPractice is cancelled because of the thunderstorm\ntournament is still on Saturday\nSeen" to
+                "okay is the tournament cancelled if there is another thunderstorm on Saturday",
+            "Dana\nthe realtor sent the inspection report\nthere is mold in the basement\nwe should negotiate the price" to
+                "can the realtor negotiate the price after the inspection because of the basement",
+            "Sam\nare you bringing the casserole or the brownies to the potluck\nI made lemonade" to
+                "I will bring the brownies to the potluck and maybe a casserole",
+            "Client\nThe invoice shows two sessions but we only had one\ncan you refund the difference" to
+                "sorry about the invoice I will refund the difference for the second session",
+            "Alex Romero\nmy flight lands in Denver at nine\nthe airline lost my luggage last time\nDelivered" to
+                "I can get you from the airport in Denver hopefully the airline keeps your luggage",
+            "Neighbors\nThe plumber said the water heater needs a new valve\nit might flood the laundry room" to
+                "did the plumber replace the valve on the heater before the laundry room flooded",
+            "Tess\nthe concert tickets go on sale at ten\nbalcony seats are cheaper\nLike\nReply" to
+                "get two balcony tickets for the concert if they are cheaper")
+        val SAID = listOf(
+            "hey are you still coming over tonight", "let me know when you get home", "I will send you the address later",
+            "can you pick up some milk on the way back", "thanks for helping me yesterday", "the meeting got moved to thursday morning",
+            "sorry I missed your call I was driving", "what time does the store close today", "we should grab lunch sometime next week",
+            "do you have a ladder I could borrow this weekend", "happy birthday hope you have an amazing day",
+            "I just finished work and I am heading home", "did you hear back from the customer about the invoice",
+            "please call me when you have a minute", "it was great seeing everyone last night", "the package should arrive tomorrow afternoon",
+            "are we still meeting at the restaurant", "I forgot my charger at your house", "my phone is about to die",
+            "could you please send me those pictures", "that sounds good to me", "I really appreciate your business",
+            "the weather is supposed to be beautiful", "how much would it cost to paint the kitchen",
+            "we need to order more supplies before friday", "she said the doctor appointment went well",
+            "I think the problem is with the computer", "remember to bring your jacket because it will be cold",
+            "maybe we could watch a movie together", "I have been waiting for almost an hour",
+            "congratulations on your new job", "where did you park the truck", "the kids are finally asleep",
+            "give me about fifteen minutes", "I am running a little late", "please let your brother know",
+            "we had such a wonderful time", "how is your mother feeling", "there is something wrong with the engine",
+            "I would rather stay here tonight")
         val SENTENCES = listOf("", "you are a", "I want to", "what the", "kill", "go")
     }
 }

@@ -15,13 +15,28 @@ import kotlin.math.abs
  * Lives in memory only: never saved, learned from, logged or sent, and forgotten when the keyboard closes.
  */
 object Conversation {
-    /** Reads the text on screen of an app away from the main thread, oldest first. The app provides it. */
+    /** Reads the text on screen of an app away from the main thread, oldest first. The app provides it, and calls [failed] if it can't. */
     @Volatile
     var reader: ((appPackage: String, done: (String) -> Unit) -> Unit)? = null
 
     @Volatile
     var talk: Talk = Talk.NONE
         private set
+
+    /** Why the screen could not be read the last time, null if it could */
+    @Volatile
+    private var problem: String? = "not tried yet"
+    @Volatile
+    private var found = 0
+    private var helped = 0
+
+    /** The app could not read the screen. [why] is shown in "Copy report", so it says nothing about what is on it. */
+    fun failed(why: String) { problem = why }
+
+    /** For "Copy report": whether it works and how many words there were, never which. */
+    fun summary(): String = problem ?: "read, $found different words found the last time, $helped of them offered while typing"
+
+    internal fun offered() { helped++ }
 
     private val main = Handler(Looper.getMainLooper())
     private var app = ""
@@ -42,6 +57,8 @@ object Conversation {
             // still away from the main thread
             val short = seen.takeLast(MAX_CHARS)
             val said = Talk.of(short)
+            problem = null
+            found = said.size
             main.post {
                 if (asked != visit || short == text) return@post
                 text = short
@@ -66,12 +83,28 @@ object Conversation {
 /** What was said, ready to look up while typing. Never changes, so any thread can use it. */
 class Talk private constructor(private val words: Map<String, Said>, private val next: Map<String, List<Next>>) {
     /** [sure]: seen often enough, or written like a name, to trust the spelling although no dictionary has it */
-    private class Said(val form: String, val recency: Float, val sure: Boolean)
+    private class Said(val form: String, val recency: Float, val sure: Boolean, val count: Int)
 
     /** [again]: said after the same word more than once. A single time says nothing, it can even be a button's label. */
     private class Next(val form: String, val again: Boolean)
 
     val isEmpty get() = words.isEmpty()
+    val size get() = words.size
+
+    /** The words of the conversation [typed] could become, the likeliest first. [isWord] asks the dictionaries. */
+    fun goingOn(typed: String, isWord: (String) -> Boolean): List<String> {
+        if (isEmpty || typed.isEmpty() || !typed.all { it.isLetter() || it == '\'' }) return emptyList()
+        val lower = typed.lowercase()
+        return words.entries
+            .filter { (key, said) -> key.length > lower.length && key.startsWith(lower) && isTelling(key) && key !in BUTTONS && (said.sure || isWord(key)) }
+            .sortedByDescending { (_, said) -> said.count.coerceAtMost(3) + 2 * said.recency }
+            .take(3).map { it.value.form }
+    }
+
+    /** As suggestions, best first */
+    fun infos(words: List<String>, locale: Locale) = SuggestionResults(words.size.coerceAtLeast(1), false, false).apply {
+        words.forEachIndexed { i, word -> add(info(word, WEAK_SCORE - i, SuggestedWordInfo.KIND_COMPLETION, locale)) }
+    }
 
     /** Moves words from the conversation up, and adds the ones no dictionary has. [isWord] asks the dictionaries. */
     fun adjust(results: SuggestionResults, typed: String, wordBefore: String?, locale: Locale, isWord: (String) -> Boolean) {
@@ -155,6 +188,11 @@ class Talk private constructor(private val words: Map<String, Said>, private val
         private val everyday = ("that this with have your from they will just what when were been would could should there their then than them " +
             "some about like know want need going good yeah okay here more also into over only very much well make").split(' ').toSet()
 
+        /** On the screen of nearly every chat app, without anyone saying it */
+        private val BUTTONS = ("comment comments share shares reply replies like likes follow following message messages send sent seen delivered " +
+            "active photo photos camera voice video call search write type today yesterday online minutes hours option options button menu " +
+            "back profile picture settings notification notifications emoji sticker attachment attach press double open close").split(' ').toSet()
+
         private fun isTelling(word: String) = word.length > 3 && word.lowercase() !in everyday
 
         fun of(text: String): Talk {
@@ -187,7 +225,7 @@ class Talk private constructor(private val words: Map<String, Said>, private val
             }
             if (at == 0) return NONE
             val words = seen.entries.sortedByDescending { it.value.at }.take(MAX_WORDS)
-                .associate { (key, w) -> key to Said(w.form, w.at.toFloat() / at, w.name || w.count > 1) }
+                .associate { (key, w) -> key to Said(w.form, w.at.toFloat() / at, w.name || w.count > 1, w.count) }
             val next = pairs.mapValues { (_, after) ->
                 after.entries.sortedByDescending { it.value.sum() }.mapNotNull { (key, places) -> words[key]?.let { Next(it.form, places.size > 1) } }.take(3)
             }

@@ -11,6 +11,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
 import helium314.keyboard.latin.sound.KeyClick
+import helium314.keyboard.latin.suggestions.Conversation
 import helium314.keyboard.latin.utils.FrameMeter
 import helium314.keyboard.latin.utils.WordBoxes
 import java.text.SimpleDateFormat
@@ -123,6 +124,7 @@ object Diag {
         if (!AppPrefs.isElevenLabs(prefs)) appendLine("Speech model: ${AppPrefs.streamingModel(prefs)}")
         for (c in checks) appendLine("${if (c.ok) "OK" else "PROBLEM"}: ${c.text}${c.detail?.let { " [${redact(it)}]" } ?: ""}")
         appendLine("Keyboard: screen at ${FrameMeter.screen.ifEmpty { "?" }}, ${FrameMeter.keyboard.summary()}")
+        appendLine("Words from the screen: ${Conversation.summary()}")
         WordBoxes.summary(withApps).forEach(::appendLine)
         appendLine("Key sounds: ${KeyClick.summary(ctx)}")
         appendLine("Recent events:")

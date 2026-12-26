@@ -24,6 +24,8 @@ import helium314.keyboard.latin.gesture.SwipeDecoder
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.suggestions.CleanWords
+import helium314.keyboard.latin.suggestions.Conversation
+import helium314.keyboard.latin.suggestions.KeepShown
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
 import helium314.keyboard.latin.utils.Log
@@ -42,6 +44,7 @@ import kotlin.math.min
 class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     private var mAutoCorrectionThreshold = 0f
     private val mPlausibilityThreshold = 0f
+    private val mKeepShown = KeepShown()
     // Use LRU cache with size limit instead of HashMap to avoid clearing and preserve frequently used entries
     // Cache size of 50 should cover most typing scenarios while limiting memory usage
     private val nextWordSuggestionsCache = object : LruCache<NgramContext, SuggestionResults>(50) {
@@ -164,6 +167,20 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         ) { first, second -> ShortWordGuard.areNeighborKeys(keyboard, first, second) }
         // typed on purpose, so it stays: it is only never offered
         val hasAutoCorrection = mayAutoCorrect && !(CleanWords.isBad(typedWordString) && mDictionaryFacilitator.isValidSpellingWord(typedWordString.lowercase()))
+        if (typedWordString.isNotEmpty() && trailingSingleQuotesCount == 0 && !wordComposer.isResumed()) {
+            val expected = getTransformedSuggestedWordInfoList(wordComposer,
+                getNextWordSuggestions(ngramContext, keyboard, inputStyleIfNotPrediction, settingsValuesForSuggestion),
+                0, mDictionaryFacilitator.mainLocale, keyboard).filter { !it.isEmoji && !CleanWords.isBad(it.mWord) }
+            val talk = Conversation.talk
+            val words = talk.goingOn(typedWordString) { mDictionaryFacilitator.isValidSpellingWord(it) }
+                .filter { !CleanWords.isBad(it) && !mDictionaryFacilitator.isBlacklisted(it) }
+            val talked = if (words.isEmpty()) emptyList() else getTransformedSuggestedWordInfoList(wordComposer,
+                talk.infos(words, mDictionaryFacilitator.mainLocale), 0, mDictionaryFacilitator.mainLocale, keyboard)
+            // only the order, what is corrected is decided
+            mKeepShown.apply(typedWordString, typedWordFirstOccurrenceWordInfo != null, ngramContext, expected, talked,
+                suggestionsContainer, if (hasAutoCorrection) 1 else 0)
+            if (talked.any { word -> suggestionsContainer.take(KeepShown.VISIBLE).any { it.mWord == word.mWord } }) Conversation.offered()
+        }
         val typedWordInfo = SuggestedWordInfo(capitalizedTypedWord, "", SuggestedWordInfo.MAX_SCORE,
             SuggestedWordInfo.KIND_TYPED, typedWordFirstOccurrenceWordInfo?.mSourceDict ?: Dictionary.DICTIONARY_USER_TYPED,
             SuggestedWordInfo.NOT_AN_INDEX , SuggestedWordInfo.NOT_A_CONFIDENCE)

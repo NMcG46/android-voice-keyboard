@@ -42,6 +42,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import helium314.keyboard.latin.suggestions.Conversation
 import com.voicerewriter.textproc.VocabEntry
 import okhttp3.Call
 import java.io.File
@@ -342,13 +343,16 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     /** Reads the chat for our keyboard's suggestions. The text stays in memory on the phone. */
     fun readChat(app: String, done: (String) -> Unit) {
-        if (app in DictationPrefs.blockedApps(prefs())) return
-        if (chatReader.isShutdown) return
+        if (app in DictationPrefs.blockedApps(prefs())) return Conversation.failed("off in this app")
+        if (chatReader.isShutdown) return Conversation.failed("the bubble is stopping")
         chatReader.execute {
             val text = try {
-                rootInActiveWindow?.takeIf { it.packageName?.toString() == app }?.let(ScreenContextCapture::visibleText)
+                // the keyboard itself can be the active window
+                val root = rootInActiveWindow?.takeIf { it.packageName?.toString() == app }
+                    ?: windows.firstNotNullOfOrNull { window -> window.root?.takeIf { it.packageName?.toString() == app } }
+                root?.let(ScreenContextCapture::visibleText)
             } catch (_: RuntimeException) { null } // the screen changed while reading
-            text?.let(done)
+            if (text == null) Conversation.failed("Android didn't show the app's screen") else done(text)
         }
     }
 

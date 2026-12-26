@@ -51,6 +51,13 @@ class ConversationTest {
         assertFalse("reservation" in after("", "the", "same" to 180, talk = Talk.of("See the reservation")))
     }
 
+    @Test fun `words of the chat go on from what is typed`() {
+        assertEquals(listOf("salmon"), chat.goingOn("sa") { it in known })
+        assertEquals(listOf("Priya"), chat.goingOn("pri") { it in known })
+        // buttons are not said by anyone, and a word nobody knows may be a typo
+        assertEquals(emptyList(), Talk.of("Send message\nsome mesage").goingOn("me") { it == "message" })
+    }
+
     @Test fun `numbers, addresses and an empty screen give nothing`() {
         assertFalse(after("hom", null).any { it.contains("home") })
         assertTrue(Talk.of("12:30\n555-1234").isEmpty)

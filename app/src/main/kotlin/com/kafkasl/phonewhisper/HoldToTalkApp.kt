@@ -41,7 +41,9 @@ class HoldToTalkApp : App() {
         KeyboardDictation.onKeyboardOpen = { if (users.isUserUnlocked) StartTone.ready(this) }
         KeyboardDictation.onMicTouched = { if (users.isUserUnlocked) StartTone.touched(this) }
         LastTyped.isAllowedApp = { it !in DictationPrefs.blockedApps(getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)) }
-        Conversation.reader = { app, done -> WhisperAccessibilityService.instance?.readChat(app, done) }
+        Conversation.reader = { app, done ->
+            WhisperAccessibilityService.instance?.readChat(app, done) ?: Conversation.failed("not possible, the bubble is off")
+        }
     }
 }
 
