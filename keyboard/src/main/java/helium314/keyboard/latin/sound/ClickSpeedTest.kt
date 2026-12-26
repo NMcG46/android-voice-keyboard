@@ -68,7 +68,12 @@ object ClickSpeedTest {
             for (way in Way.entries) {
                 step(way)
                 KeyClick.prepare(context, KeyClick.Style.CRISP, true, way)
-                Thread.sleep(800)
+                var waited = 0
+                while (way != Way.ANDROID && KeyClick.openedWay != way && waited < 3000) {
+                    Thread.sleep(50)
+                    waited += 50
+                }
+                Thread.sleep(600) // it is open now, and settles
                 // with media turned down that way would be too soft, and isn't used
                 if (way != Way.ANDROID && KeyClick.openedWay != way) continue
                 fun click(afterPause: Boolean) {
