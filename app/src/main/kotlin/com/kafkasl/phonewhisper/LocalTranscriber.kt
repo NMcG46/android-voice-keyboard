@@ -51,7 +51,7 @@ class LocalTranscriber private constructor(private val config: OfflineRecognizer
         recognizer.decode(stream)
         val result = recognizer.getResult(stream)
         stream.release()
-        return result.text.trim()
+        return NotSpeech.strip(result.text.trim())
     }
 
     companion object {

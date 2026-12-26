@@ -154,6 +154,47 @@ class DictationSessionTest {
         waitFor("nothing") { it == "nothing" }
     }
 
+    private fun answer(text: String) = """{"candidates":[{"content":{"parts":[{"text":"$text"}]}}]}"""
+
+    @Test fun `an answer that nobody spoke is never typed`() {
+        liveRejects = true
+        for (said in listOf("No speech.", "NO_SPEECH", "[no speech detected]", "<noise>", NotSpeech.MARK, "There is no clear speech in this audio.")) {
+            log.clear()
+            restBody = answer(said)
+            val s = session()
+            s.start()
+            waitFor("sound") { it == "loud" }
+            Thread.sleep(100)
+            s.stop()
+            waitFor("nothing after $said") { it == "nothing" }
+            assertTrue("$said: $log", log.none { it.startsWith("final") || it.startsWith("error") })
+        }
+    }
+
+    @Test fun `saying no speech out loud is typed`() {
+        liveRejects = true
+        cleaned = "No speech."
+        restBody = answer("No speech.")
+        // Half a second of quiet, then talking.
+        var reads = 0
+        val s = DictationSession(ctx, listener, "", "") {
+            object : AudioSource {
+                override fun read(buffer: ByteArray): Int {
+                    Thread.sleep(5)
+                    val loud = if (reads++ < 8) 4 else 8000
+                    for (i in buffer.indices) buffer[i] = (if (i % 2 == 0) loud else loud shr 8).toByte()
+                    return buffer.size
+                }
+                override fun release() {}
+            }
+        }
+        s.start()
+        waitFor("sound") { it == "loud" }
+        Thread.sleep(300)
+        s.stop()
+        waitFor("final") { it == "final No speech. / No speech." }
+    }
+
     @Test fun `silence is explained`() {
         val s = session(amplitude = 0)
         s.start()

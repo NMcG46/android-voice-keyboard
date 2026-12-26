@@ -680,6 +680,19 @@ class BubbleTest {
         assertEquals("IDLE", state())
     }
 
+    @Test fun `an answer that nobody spoke is never typed`() {
+        for (said in listOf("No speech", "NO_SPEECH", "(no speech detected)", NotSpeech.MARK)) {
+            cutOff("", said)
+            assertTrue("$said: $boxText", !boxText.contains("spe", ignoreCase = true) && !boxText.contains("NOBODY"))
+            assertEquals("IDLE", state())
+        }
+    }
+
+    @Test fun `words on screen stay when Google says nobody spoke`() {
+        cutOff(start, "NO_SPEECH")
+        assertTrue(boxText, start in boxText && "SPEECH" !in boxText)
+    }
+
     @Test fun `stopping in the middle of a word keeps everything`() {
         afterLongTalk("I will bring the ladder on Thursd") {
             WhisperAccessibilityService::class.java.getDeclaredMethod("stopRecordingAndFinalize").apply { isAccessible = true }.invoke(service)

@@ -6,6 +6,9 @@
 - The pill around the camera shows when you use the keyboard's mic too.
 - About says which Claude built the app.
 
+1.21
+- Starting and stopping right away no longer types "no speech" into your chat. If you say those words yourself, they still go in.
+
 1.20
 - Fix a word the keyboard's mic got wrong, and it learns the right one. It all stays on your phone.
 - Deleting a message can no longer teach it half a word.

@@ -119,7 +119,7 @@ class ScreensTest {
             SetupLinks.accessibility(ctx).last(), android.content.pm.ResolveInfo().apply {
                 activityInfo = android.content.pm.ActivityInfo().apply { packageName = "com.android.settings"; name = "A" }
             })
-        val a = setup(SetupActivity.Step.WORDS)
+        val a = setup(SetupActivity.Step.TRY)
         SetupLinks.open(a, *SetupLinks.accessibility(a))
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(a).nextStartedActivity.action)
     }
