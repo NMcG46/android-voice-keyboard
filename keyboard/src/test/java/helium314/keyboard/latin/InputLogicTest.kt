@@ -3188,6 +3188,7 @@ class InputLogicTest {
         override fun stop() = listener.onWorking()
         override fun cancel() { cancelled = true }
         override fun retry() { retried = true; listener.onWorking() }
+        override fun waves(context: android.content.Context): android.view.View? = null
     }
 
     private fun startDictation(): Pair<VoiceInputManager, FakeDictation> {

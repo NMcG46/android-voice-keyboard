@@ -2,8 +2,10 @@
 package helium314.keyboard.latin.voice
 
 import androidx.annotation.VisibleForTesting
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import helium314.keyboard.latin.LatinIME
@@ -23,10 +25,6 @@ class VoiceInputManager(private val ims: LatinIME) {
         fun onError(message: String, retry: Runnable?, fix: Runnable?)
     }
 
-    @Volatile
-    var currentAudioLevel: Float = 0f
-        private set
-
     val isKeepScreenOnLeaseActive: Boolean get() = session != null
 
     private var state = VoiceState.IDLE
@@ -45,6 +43,9 @@ class VoiceInputManager(private val ims: LatinIME) {
     fun getState(): VoiceState = state
 
     fun isRecording(): Boolean = state == VoiceState.RECORDING || state == VoiceState.STARTING_SESSION
+
+    /** Live bars for the running dictation. */
+    fun waves(context: Context): View? = session?.waves(context)
 
     fun startVoice() {
         if (isRecording()) return stopVoice()
@@ -82,7 +83,6 @@ class VoiceInputManager(private val ims: LatinIME) {
     fun cancelVoice() {
         val running = session
         session = null
-        currentAudioLevel = 0f
         running?.cancel()
         if (running != null) clearComposingText()
         if (state != VoiceState.IDLE) updateState(VoiceState.IDLE)
@@ -113,12 +113,7 @@ class VoiceInputManager(private val ims: LatinIME) {
             if (current) syncRecognizedText(text, isFinal = false)
         }
 
-        override fun onLevel(level: Float) {
-            currentAudioLevel = level
-        }
-
         override fun onWorking() {
-            currentAudioLevel = 0f
             if (current) updateState(VoiceState.PROCESSING_FINAL)
         }
 
@@ -131,7 +126,6 @@ class VoiceInputManager(private val ims: LatinIME) {
 
         override fun onError(message: String, retry: Boolean, fix: Runnable?) {
             if (!current) return
-            currentAudioLevel = 0f
             val failed = owner
             // live words stay in the field if there is no second chance to get them
             if (!retry) {

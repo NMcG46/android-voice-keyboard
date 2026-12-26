@@ -3,6 +3,7 @@ package com.kafkasl.phonewhisper
 import android.content.Context
 import android.content.Intent
 import android.os.UserManager
+import helium314.keyboard.keyboard.KeyboardLook
 import helium314.keyboard.latin.App
 import helium314.keyboard.latin.voice.KeyboardDictation
 
@@ -22,6 +23,7 @@ internal class MicKeyDictation(
 ) : KeyboardDictation, DictationSession.Listener {
 
     private var session: DictationSession? = null
+    @Volatile private var waves: WaveView? = null
 
     override fun start(): Boolean {
         // The key and settings can't be read between a restart and the first unlock.
@@ -37,10 +39,11 @@ internal class MicKeyDictation(
     override fun stop() { session?.stop() }
     override fun cancel() { session?.cancel() }
     override fun retry() { session?.retry() }
+    override fun waves(context: Context) = WaveView(context, 32, KeyboardLook.current.accent).also { waves = it }
 
     override fun onListening() = listener.onListening()
     override fun onPartial(text: String) = listener.onPartial(text)
-    override fun onLevel(level: Float) = listener.onLevel(level)
+    override fun onLevel(level: Float) { waves?.level = level }
     override fun onWorking() = listener.onWorking()
     override fun onFinal(text: String, raw: String) = listener.onFinal(text)
 

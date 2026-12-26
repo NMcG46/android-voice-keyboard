@@ -49,6 +49,8 @@ private constructor(val themeId: Int, val mStyleId: Int) {
         const val STYLE_ROUNDED = "Rounded"
 
         // new themes that are just colors
+        /** the look of the whole app, see [KeyboardLook] */
+        const val THEME_APP = "app"
         const val THEME_LIGHT = "light"
         const val THEME_LEANBITLAB_LIGHT = "leanbitlab_light"
         const val THEME_LEANBITLAB_DARK = "leanbitlab_dark"
@@ -90,11 +92,12 @@ private constructor(val themeId: Int, val mStyleId: Int) {
         )
         /** names that user themes can't be given, whether or not the theme is currently available */
         private val BUILT_IN_THEMES = NEWER_THEMES + setOf(
-            THEME_LIGHT, THEME_LEANBITLAB_LIGHT, THEME_LEANBITLAB_DARK, THEME_HOLO_WHITE, THEME_DARK, THEME_DARKER,
+            THEME_APP, THEME_LIGHT, THEME_LEANBITLAB_LIGHT, THEME_LEANBITLAB_DARK, THEME_HOLO_WHITE, THEME_DARK, THEME_DARKER,
             THEME_BLACK, THEME_DYNAMIC, THEME_BLUE_GRAY, THEME_BROWN, THEME_CHOCOLATE, THEME_CLOUDY, THEME_FOREST,
             THEME_INDIGO, THEME_MINT_AND_PINK, THEME_PINK, THEME_SAND, THEME_VIOLETTE,
         )
         fun getAvailableDefaultColors(prefs: SharedPreferences, isNight: Boolean) = listOfNotNull(
+            THEME_APP,
             if (!isNight) THEME_LIGHT else null,
             if (!isNight) THEME_LEANBITLAB_LIGHT else null,
             THEME_LEANBITLAB_DARK,
@@ -211,6 +214,12 @@ private constructor(val themeId: Int, val mStyleId: Int) {
                 typedWordOverride = typedWord.toColorInt(), suggestionOverride = suggestion?.toColorInt()
             )
             return when (builtInName) {
+                THEME_APP -> KeyboardLook.current.run {
+                    DefaultColors(
+                        themeStyle, hasBorders, accent, keyboard, key, sideKey, key, ink, muted,
+                        keyboardBackground = backgroundImage, autoCorrectOverride = ink, suggestionOverride = ink
+                    )
+                }
                 THEME_DYNAMIC, THEME_DYNAMIC_VIVID, THEME_DYNAMIC_SUBTLE -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
                         DynamicColors(

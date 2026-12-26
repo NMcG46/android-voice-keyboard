@@ -1,9 +1,0 @@
-# ninja log v5
-17	3422	1798255495086591224	CMakeFiles/jni_swipe.dir/engine/src/swipe_net.cpp.o	635919133c03c44
-21	3824	1798255495482591238	CMakeFiles/jni_swipe.dir/engine/src/swipe_beam.cpp.o	1aa212d6f6c3c784
-7	3181	1798255494854591215	CMakeFiles/jni_swipe.dir/engine/src/swipe_engine.cpp.o	4230af4a966f9646
-6	2404	1798255494066591187	CMakeFiles/jni_swipe.dir/jni_swipe.cpp.o	1b3dec8dd6a647a8
-0	2953	1798255494618591207	CMakeFiles/jni_swipe.dir/engine/src/swipe_layout.cpp.o	14c0d0239e8e6245
-2	73	1798255582014594332	CMakeFiles/jni_swipe.dir/engine/src/swipe_fp16.cpp.o	d9e19f54dbc76446
-16	1733	1798255583674594392	CMakeFiles/jni_swipe.dir/engine/src/swipe_geo.cpp.o	967b56a9f211d880
-1733	3580	1798255585518594458	/home/user/android-voice-keyboard/swipe/build/intermediates/cxx/Release/3e1x31s1/obj/x86_64/libjni_swipe.so	1760858842380200

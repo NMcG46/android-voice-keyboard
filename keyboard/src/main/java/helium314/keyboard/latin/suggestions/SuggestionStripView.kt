@@ -5,6 +5,7 @@
  */
 package helium314.keyboard.latin.suggestions
 
+import helium314.keyboard.keyboard.KeyboardLook
 import helium314.keyboard.latin.databinding.InlineSuggestionBinding
 import helium314.keyboard.latin.utils.applyKeyboardStyle
 import helium314.keyboard.latin.utils.keyboardCornerRadiusPx
@@ -751,90 +752,56 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private var isVoiceActive = false
     private var isVoiceError = false
     private var voiceErrorDismiss: Runnable? = null
-    private var voiceVisualizerView: VoiceVisualizerView? = null
 
-    @JvmOverloads
-    fun showVoiceStatus(
-        statusText: String,
-        isProcessing: Boolean,
-        onStop: Runnable? = null,
-        onCancel: Runnable? = null,
-        mode: VoiceVisualizerView.Mode = if (isProcessing) VoiceVisualizerView.Mode.PROCESSING else VoiceVisualizerView.Mode.RECORDING,
-        audioLevelProvider: (() -> Float)? = null
-    ) {
+    /** [waves] fill the row while listening. Without them it says [statusText]. [onStop] sits where the mic key was. */
+    fun showVoiceStatus(statusText: String, waves: View?, onStop: Runnable?, onCancel: Runnable) {
         clear()
         isExternalSuggestionVisible = true
         isVoiceActive = true
         isVoiceError = false
 
         val colors = Settings.getValues().mColors
-        val accentColor = colors.get(ColorType.GESTURE_TRAIL)
-        val textColor = colors.get(ColorType.KEY_TEXT)
-        val actionColor = if (accentColor != 0) accentColor else textColor
+        val size = getEffectiveKeyDimension()
+        fun key(icon: Drawable?, description: String, action: Runnable) = ImageButton(context, null, R.attr.suggestionWordStyle).apply {
+            setImageDrawable(icon)
+            setBackgroundResource(R.drawable.toolbar_key_background)
+            background?.let { colors.setColor(it, ColorType.TOOL_BAR_EXPAND_KEY_BACKGROUND) }
+            colors.setColor(this, ColorType.TOOL_BAR_KEY)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+            val pad = (size * 0.15f).toInt()
+            minimumWidth = 0
+            minimumHeight = 0
+            setPadding(pad, pad, pad, pad)
+            layoutParams = LinearLayout.LayoutParams(size, size)
+            contentDescription = description
+            setOnClickListener {
+                AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this@SuggestionStripView, HapticEvent.KEY_PRESS)
+                action.run()
+            }
+        }
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-            setPadding(12.dpToPx(resources), 0, 4.dpToPx(resources), 0)
         }
-
-        // Animated Audio Waveform Visualizer occupying the full free space
-        val visualizer = VoiceVisualizerView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
-                marginStart = 4.dpToPx(resources)
-                marginEnd = 6.dpToPx(resources)
-            }
-            contentDescription = statusText
-            setColor(actionColor)
-            this.audioLevelProvider = audioLevelProvider
-            setMode(mode)
+        container.addView(key(ContextCompat.getDrawable(context, R.drawable.ic_close)?.mutate(), context.getString(android.R.string.cancel), onCancel))
+        val middle = waves ?: TextView(context).apply {
+            text = statusText
+            setTextColor(colors.get(ColorType.KEY_TEXT))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Settings.getInstance().customTypeface
+            gravity = Gravity.CENTER
         }
-        voiceVisualizerView = visualizer
-        container.addView(visualizer)
-
-        // Done / Stop Button (Checkmark)
-        if (!isProcessing && onStop != null) {
-            val doneButton = ImageButton(context, null, R.attr.suggestionWordStyle).apply {
-                val doneIcon = KeyboardIconsSet.instance.getNewDrawable(KeyboardIconsSet.NAME_DONE_KEY, context)
-                    ?: ContextCompat.getDrawable(context, R.drawable.sym_keyboard_done_lxx)?.mutate()
-                setImageDrawable(doneIcon)
-                setBackgroundResource(R.drawable.toolbar_key_background)
-                background?.let { colors.setColor(it, ColorType.TOOL_BAR_EXPAND_KEY_BACKGROUND) }
-                colors.setColor(this, ColorType.TOOL_BAR_KEY)
-                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-                val pad = 9.dpToPx(resources)
-                setPadding(pad, pad, pad, pad)
-                layoutParams = LinearLayout.LayoutParams(40.dpToPx(resources), LayoutParams.MATCH_PARENT)
-                contentDescription = context.getString(R.string.voice_action_done)
-                setOnClickListener {
-                    AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this@SuggestionStripView, HapticEvent.KEY_PRESS)
-                    onStop.run()
-                }
-            }
-            container.addView(doneButton)
-        }
-
-        // Close / Cancel Button (X)
-        if (onCancel != null) {
-            val closeButton = ImageButton(context, null, R.attr.suggestionWordStyle).apply {
-                val closeIcon = KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.CLOSE_HISTORY.name.lowercase(Locale.US), context)
-                    ?: ContextCompat.getDrawable(context, R.drawable.ic_close)?.mutate()
-                setImageDrawable(closeIcon)
-                setBackgroundResource(R.drawable.toolbar_key_background)
-                background?.let { colors.setColor(it, ColorType.TOOL_BAR_EXPAND_KEY_BACKGROUND) }
-                colors.setColor(this, ColorType.TOOL_BAR_KEY)
-                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-                val pad = 9.dpToPx(resources)
-                setPadding(pad, pad, pad, pad)
-                layoutParams = LinearLayout.LayoutParams(40.dpToPx(resources), LayoutParams.MATCH_PARENT)
-                contentDescription = context.getString(android.R.string.cancel)
-                setOnClickListener {
-                    AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this@SuggestionStripView, HapticEvent.KEY_PRESS)
-                    onCancel.run()
-                }
-            }
-            container.addView(closeButton)
+        middle.contentDescription = statusText
+        container.addView(middle, LinearLayout.LayoutParams(0, (size * 0.8f).toInt(), 1f).apply {
+            marginStart = 12.dpToPx(resources)
+            marginEnd = 12.dpToPx(resources)
+        })
+        if (onStop != null) {
+            val mic = key(KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.VOICE.name, context), context.getString(R.string.voice_action_done), onStop)
+            dressMic(mic)
+            container.addView(mic)
         }
 
         suggestionsStrip.addView(container)
@@ -842,6 +809,14 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         suggestionsStrip.isVisible = true
         toolbarContainer.isVisible = false
         updateSplitToolbarState()
+    }
+
+    /** The mic key has the app's mic colors in the app's own theme. */
+    private fun dressMic(button: ImageButton) {
+        val look = KeyboardLook.current
+        val mic = look.mic ?: return
+        button.background = mic(context)
+        button.setColorFilter(look.onMic)
     }
 
     fun showVoiceErrorWithRetry(
@@ -939,8 +914,6 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         isVoiceActive = false
         isVoiceError = false
         isExternalSuggestionVisible = false
-        voiceVisualizerView?.setMode(VoiceVisualizerView.Mode.IDLE)
-        voiceVisualizerView = null
         clear()
         setToolbarVisibility(isToolbarManuallyOpen, saveState = false)
         updateSplitToolbarState()
@@ -1729,6 +1702,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 }
                 button.setPadding(keyPadding, keyPadding, keyPadding, keyPadding)
                 setupKey(button, colors)
+                if (key == ToolbarKey.VOICE) dressMic(button)
                 toolbar.addView(button)
             }
         }
@@ -1743,6 +1717,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 }
                 button.setPadding(keyPadding, keyPadding, keyPadding, keyPadding)
                 setupKey(button, colors)
+                if (pinnedKey == ToolbarKey.VOICE) dressMic(button)
                 pinnedKeys.addView(button)
             }
         }

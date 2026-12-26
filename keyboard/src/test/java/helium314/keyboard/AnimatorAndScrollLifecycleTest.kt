@@ -19,7 +19,6 @@ import helium314.keyboard.latin.SuggestedWords
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.prefs
-import helium314.keyboard.latin.suggestions.VoiceVisualizerView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -106,37 +105,6 @@ class AnimatorAndScrollLifecycleTest {
         assertFalse("animator ended on detach", animBeforeDetach.isStarted)
         assertNull(getField<ValueAnimator?>(strip, "loadingAnimator"))
         assertFalse(getField<Boolean>(strip, "isLoadingAnimationActive"))
-        shadowOf(Looper.getMainLooper()).idle()
-    }
-
-    @Test
-    fun voiceVisualizerAnimatorStopsOnWindowHiddenAndDetach() {
-        val visualizer = VoiceVisualizerView(latinIme)
-        hostRoot.addView(visualizer)
-        shadowOf(Looper.getMainLooper()).idle()
-        setWindowVisibility(hostRoot, View.VISIBLE)
-        assertTrue("visualizer attached", visualizer.isAttachedToWindow)
-        assertEquals("visualizer window visible", View.VISIBLE, visualizer.windowVisibility)
-
-        visualizer.setMode(VoiceVisualizerView.Mode.RECORDING)
-        val animBeforeHide = getField<ValueAnimator?>(visualizer, "animator")
-        assertNotNull("visualizer animator started", animBeforeHide)
-        assertTrue("visualizer animator running", animBeforeHide!!.isRunning)
-
-        setWindowVisibility(hostRoot, View.GONE)
-        assertFalse("visualizer animator stopped on window hide", animBeforeHide.isRunning)
-        assertFalse("visualizer animator ended on window hide", animBeforeHide.isStarted)
-        assertNull(getField<ValueAnimator?>(visualizer, "animator"))
-
-        setWindowVisibility(hostRoot, View.VISIBLE)
-        val animBeforeDetach = getField<ValueAnimator?>(visualizer, "animator")
-        assertNotNull("visualizer animator auto-resumed on visible", animBeforeDetach)
-        assertTrue("visualizer animator running after resume", animBeforeDetach!!.isRunning)
-
-        hostRoot.removeView(visualizer)
-        assertFalse("visualizer animator stopped on detach", animBeforeDetach.isRunning)
-        assertFalse("visualizer animator ended on detach", animBeforeDetach.isStarted)
-        assertNull(getField<ValueAnimator?>(visualizer, "animator"))
         shadowOf(Looper.getMainLooper()).idle()
     }
 

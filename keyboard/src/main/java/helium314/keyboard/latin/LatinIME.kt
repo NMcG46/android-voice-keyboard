@@ -90,7 +90,6 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
-import helium314.keyboard.latin.suggestions.VoiceVisualizerView
 import helium314.keyboard.latin.touchinputconsumer.GestureConsumer
 import helium314.keyboard.latin.utils.createInputMethodPickerDialog
 import helium314.keyboard.latin.utils.getDisplayContext
@@ -629,28 +628,15 @@ class LatinIME : InputMethodService(),
         updateVoiceKeepScreenOn(state)
         suggestionStripView?.let { strip ->
             when (state) {
-                VoiceInputManager.VoiceState.CONNECTING_PLUGIN, VoiceInputManager.VoiceState.STARTING_SESSION -> {
-                    strip.showVoiceStatus(
-                        getString(R.string.voice_status_connecting), false,
-                        { voiceInputManager?.stopVoice() }, { voiceInputManager?.cancelVoice() },
-                        VoiceVisualizerView.Mode.CONNECTING
-                    )
-                }
-                VoiceInputManager.VoiceState.RECORDING -> {
-                    strip.showVoiceStatus(
-                        getString(R.string.voice_status_listening), false,
-                        { voiceInputManager?.stopVoice() }, { voiceInputManager?.cancelVoice() },
-                        VoiceVisualizerView.Mode.RECORDING,
-                        { voiceInputManager?.currentAudioLevel ?: 0f }
-                    )
-                }
-                VoiceInputManager.VoiceState.PROCESSING_FINAL -> {
-                    strip.showVoiceStatus(
-                        getString(R.string.voice_status_processing), true,
-                        null, { voiceInputManager?.cancelVoice() },
-                        VoiceVisualizerView.Mode.PROCESSING
-                    )
-                }
+                // flat bars until the mic is open
+                VoiceInputManager.VoiceState.CONNECTING_PLUGIN, VoiceInputManager.VoiceState.STARTING_SESSION,
+                VoiceInputManager.VoiceState.RECORDING -> strip.showVoiceStatus(
+                    getString(R.string.voice_status_listening), voiceInputManager?.waves(this),
+                    { voiceInputManager?.stopVoice() }, { voiceInputManager?.cancelVoice() }
+                )
+                VoiceInputManager.VoiceState.PROCESSING_FINAL -> strip.showVoiceStatus(
+                    getString(R.string.voice_status_processing), null, null, { voiceInputManager?.cancelVoice() }
+                )
                 VoiceInputManager.VoiceState.ERROR -> {} // keep the error strip shown by onError
                 VoiceInputManager.VoiceState.IDLE -> strip.hideVoiceStatus()
             }

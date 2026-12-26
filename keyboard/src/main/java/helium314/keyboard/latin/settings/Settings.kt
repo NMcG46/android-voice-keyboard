@@ -8,6 +8,7 @@ package helium314.keyboard.latin.settings
 
 import android.provider.Settings.Global
 import kotlinx.serialization.json.Json
+import helium314.keyboard.keyboard.KeyboardLook
 import helium314.keyboard.latin.settings.SettingsSubtype.Companion.toSettingsSubtype
 
 import android.annotation.SuppressLint
@@ -276,6 +277,7 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
                 try {
                     sCachedTypeface = Typeface.createFromFile(getCustomFontFile(context))
                 } catch (ignored: Exception) {
+                    sCachedTypeface = KeyboardLook.current.font(context)
                 }
             }
         }
