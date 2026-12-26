@@ -1,4 +1,5 @@
 1.24
+Size: 22.3 MB
 - Your keyboard now follows the conversation. Words from the messages on your screen come up first, and new ones count as they arrive.
 - Names in the chat are offered as you type, and small typos in them get fixed, even if no dictionary knows them.
 - The words it reads stay on your phone and are forgotten when the keyboard closes. Passwords, private boxes and apps you've blocked are never read.
