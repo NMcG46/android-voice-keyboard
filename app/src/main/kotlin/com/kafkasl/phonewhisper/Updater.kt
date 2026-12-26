@@ -166,6 +166,7 @@ object Updater {
         e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException ->
             "Couldn't check for updates. Check your internet connection."
         "ENOSPC" in e.message.orEmpty() -> "Your phone is out of space, so the update couldn't download."
+        e is java.io.IOException -> "Couldn't get the update. The app tries again by itself."
         else -> "Couldn't get the update: ${e.message ?: e.javaClass.simpleName}"
     }
 
