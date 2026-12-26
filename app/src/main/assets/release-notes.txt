@@ -1,4 +1,5 @@
 1.31
+Size: 22.8 MB
 - Suggested words and names now show up in more apps. Some apps ask keyboards not to suggest anything in their text boxes, and ours used to listen. Now it helps you there too.
 - Password, email and web address boxes stay as they were: no suggestions there. Web pages that ask for none are left alone too, because words can get mixed up there.
 - Start a new sentence and you get guesses for its first word. An empty box still shows your tools.
