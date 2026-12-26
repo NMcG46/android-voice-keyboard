@@ -379,16 +379,16 @@ private val excludedKeys by lazy {
 }
 
 val defaultToolbarPref by lazy {
-    val default = listOf(SETTINGS, CLIPBOARD, EMOJI, TEXT_EDIT, TOUCHPAD, UNDO, REDO, ONE_HANDED, FLOATING, NUMPAD, INCOGNITO, COPY, PASTE, SELECT_ALL)
+    val default = listOf(EMOJI, CLIPBOARD, NUMPAD, TEXT_EDIT, ONE_HANDED, UNDO, REDO, SETTINGS)
     val others = entries.filterNot { it in default || it in excludedKeys }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
 }
 
 val defaultPinnedToolbarPref by lazy {
-    val pinnedDefault = listOf(VOICE, CLIPBOARD)
+    val pinnedDefault = listOf(CLIPBOARD, VOICE) // the mic stays in the corner, easy to reach
 
-    entries.filterNot { it in excludedKeys }.joinToString(Separators.ENTRY) {
+    (pinnedDefault + entries.filterNot { it in excludedKeys || it in pinnedDefault }).joinToString(Separators.ENTRY) {
         it.name + Separators.KV + (it in pinnedDefault)
     }
 }
