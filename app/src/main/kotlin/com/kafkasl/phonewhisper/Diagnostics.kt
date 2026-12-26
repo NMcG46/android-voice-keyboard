@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.SystemClock
 import helium314.keyboard.latin.sound.KeyClick
 import helium314.keyboard.latin.utils.FrameMeter
+import helium314.keyboard.latin.utils.WordBoxes
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -110,7 +111,7 @@ object Diag {
         try { ctx.filesDir.resolve(FILE).takeIf { it.exists() }?.readLines()?.let(lines::addAll) } catch (_: Exception) {}
     }
 
-    fun report(ctx: Context, checks: List<SelfCheck.Line> = emptyList()): String = buildString {
+    fun report(ctx: Context, checks: List<SelfCheck.Line> = emptyList(), withApps: Boolean = true): String = buildString {
         val prefs = ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
         appendLine("Hold to Talk ${BuildConfig.VERSION_NAME} report")
         appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
@@ -122,6 +123,7 @@ object Diag {
         if (!AppPrefs.isElevenLabs(prefs)) appendLine("Speech model: ${AppPrefs.streamingModel(prefs)}")
         for (c in checks) appendLine("${if (c.ok) "OK" else "PROBLEM"}: ${c.text}${c.detail?.let { " [${redact(it)}]" } ?: ""}")
         appendLine("Keyboard: screen at ${FrameMeter.screen.ifEmpty { "?" }}, ${FrameMeter.keyboard.summary()}")
+        WordBoxes.summary(withApps).forEach(::appendLine)
         appendLine("Key sounds: ${KeyClick.summary(ctx)}")
         appendLine("Recent events:")
         append(recent(ctx))
@@ -134,7 +136,7 @@ object Diag {
 
     /** The same report for a public place: also without the names of the apps the person writes in. */
     fun publicReport(ctx: Context): String {
-        val all = report(ctx).lines()
+        val all = report(ctx, withApps = false).lines()
         val events = all.indexOfFirst { it == "Recent events:" } + 1
         return (all.take(events) + all.drop(events).takeLast(PUBLIC_LINES).map { APP.replace(it, "start in an app") }).joinToString("\n")
     }

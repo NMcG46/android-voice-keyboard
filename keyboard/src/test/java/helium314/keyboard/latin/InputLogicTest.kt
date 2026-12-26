@@ -48,6 +48,7 @@ import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.InputTypeUtils
 import helium314.keyboard.latin.utils.ScriptUtils
+import helium314.keyboard.latin.utils.WordBoxes
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.ToolbarKey
 import helium314.keyboard.latin.utils.createToolbarKey
@@ -2829,6 +2830,45 @@ class InputLogicTest {
             handleMessages()
             assertEquals(learned, lastAddedWord, "auto-correction $autoCorrect")
         }
+    }
+
+    @Test fun `only an empty box keeps the tools, a later sentence gets guesses`() {
+        for ((written, first) in listOf("" to true, "  " to true, "Hello there. " to false, "Hello\n" to false, "Hello " to false)) {
+            reset()
+            setText(written)
+            val context = inputLogic.getNgramContextFromNthPreviousWordForSuggestion(settingsValues.mSpacingAndPunctuations, 1)
+            assertEquals(first, inputLogic.isFirstWordOfText(context), "[$written]")
+        }
+    }
+
+    @Test fun `user names are not learned, messages are, where an app wants no suggestions`() {
+        val none = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        for ((type, learned) in listOf(none to "", (none or InputType.TYPE_TEXT_FLAG_MULTI_LINE) to "hello")) {
+            reset()
+            setInputType(type)
+            setText("")
+            chainInput("hello ")
+            handleMessages()
+            assertEquals(learned, lastAddedWord, "input type $type")
+        }
+    }
+
+    @Test fun `the report says why a box shows no words, without a password box or the app when shared`() {
+        WordBoxes.clear()
+        fun open(type: Int) {
+            reset()
+            setInputType(type)
+            val editor = EditorInfo().apply { inputType = type; packageName = "some.app" }
+            WordBoxes.opened(editor, settingsValues, true)
+        }
+        open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        WordBoxes.offered(true)
+        open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        WordBoxes.offered(true)
+        assertEquals(listOf("Text box some.app 0x80001: words on, although the box asks for none, " +
+            "offered 1 times while typing and 0 times for the next word"), WordBoxes.summary(true).filter { "some.app" in it })
+        assertFalse(WordBoxes.summary(false).any { "some.app" in it })
+        WordBoxes.clear()
     }
 
     // terminals declare no input class and report no text around the cursor, the swipe must still move (#1038)

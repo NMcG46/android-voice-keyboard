@@ -31,6 +31,8 @@ class InputAttributes(
     val mIsPasswordField: Boolean
     val mShouldShowSuggestions: Boolean
     val mMayOverrideShowingSuggestions: Boolean
+    /** The app wants no suggestions and it does not look like a box for messages: maybe a user name or a code. Nothing is learned there. */
+    val mMayHoldNonWords: Boolean
     val mApplicationSpecifiedCompletionOn: Boolean
     val mShouldInsertSpacesAutomatically: Boolean
     val mShouldShowVoiceInputKey: Boolean
@@ -58,6 +60,7 @@ class InputAttributes(
             }
             mShouldShowSuggestions = false
             mMayOverrideShowingSuggestions = false
+            mMayHoldNonWords = false
             mInputTypeShouldAutoCorrect = false
             mApplicationSpecifiedCompletionOn = false
             mShouldInsertSpacesAutomatically = false
@@ -73,6 +76,8 @@ class InputAttributes(
 
             mShouldShowSuggestions = !mIsPasswordField && !flagNoSuggestions
             mMayOverrideShowingSuggestions = !mIsPasswordField
+            mMayHoldNonWords = flagNoSuggestions && mInputType and MESSAGE_FLAGS == 0
+                && variation != InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE && variation != InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE
             mShouldInsertSpacesAutomatically = InputTypeUtils.isAutoSpaceFriendlyType(mInputType)
 
             val noMicrophone = mIsPasswordField ||
@@ -147,6 +152,8 @@ class InputAttributes(
 
     companion object {
         private val TAG = InputAttributes::class.java.simpleName
+        private const val MESSAGE_FLAGS = InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE or
+            InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
 
         fun inPrivateImeOptions(packageName: String?, key: String?, editorInfo: EditorInfo?): Boolean {
             if (editorInfo == null || key == null) return false
