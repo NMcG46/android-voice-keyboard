@@ -4,6 +4,12 @@
 - Every menu and pop-up has the same look, and screens move smoothly.
 - An About page with these notes, a link to GitHub, and a way to report a bug.
 
+1.17
+- Our own keyboard is here, with dictation built in. Turn it on under Keyboard.
+- It looks like the keyboard you know, light or dark with your phone.
+- Copy a message and its codes and phone numbers are ready to tap.
+- Size, colors, number row and one-handed mode are in the menu at the left.
+
 1.16
 - Your words always land in the box. If the connection drops, the app keeps what it heard and fills in the rest by itself.
 - The live mic is a slim pill around the camera, about as tall as the camera itself.

@@ -16,7 +16,10 @@ object About {
     data class Credit(val name: String, val about: String, val link: String)
 
     val CREDITS = listOf(
-        Credit("Phone Whisper", "By kafkasl. The app this one started from. Apache 2.0.", "https://github.com/kafkasl/phone-whisper"),
+        Credit("LeanType", "The keyboard. GPL 3.", "https://github.com/LeanBitLab/LeanType"),
+        Credit("HeliBoard", "The keyboard LeanType is made from, itself made from Android's own. GPL 3.", "https://github.com/Helium314/HeliBoard"),
+        Credit("LeanType Swipe Plugin", "Typing by swiping. MIT.", "https://github.com/LeanBitLab/LeanType-Swipe-Plugin"),
+        Credit("Phone Whisper", "By kafkasl. The bubble and dictation started from it. Apache 2.0.", "https://github.com/kafkasl/phone-whisper"),
         Credit("OpenWispr", "Rules for cleaning up words on the phone. MIT.", "https://github.com/RohitAg13/openWispr"),
         Credit("sherpa-onnx", "Speech to text on the phone. Apache 2.0.", "https://github.com/k2-fsa/sherpa-onnx"),
         Credit("Manrope", "The typeface. Open Font License.", "https://github.com/sharanda/manrope"),

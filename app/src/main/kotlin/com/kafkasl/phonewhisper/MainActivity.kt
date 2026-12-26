@@ -12,6 +12,7 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsetsController
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -24,6 +25,8 @@ import com.kafkasl.phonewhisper.Parts.Companion.MATCH
 import com.kafkasl.phonewhisper.Parts.Companion.WRAP
 import com.kafkasl.phonewhisper.Parts.Companion.add
 import com.kafkasl.phonewhisper.Parts.Kind
+import helium314.keyboard.latin.utils.UncachedInputMethodManagerUtils
+import helium314.keyboard.settings.SettingsActivity
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -31,7 +34,7 @@ import kotlin.concurrent.thread
 class MainActivity : AppCompatActivity() {
     enum class Page(val title: String) {
         HOME("Hold to Talk"), BUBBLE("Bubble"), VOICE("Voice"), WORDS("Your words"), MESSAGES("Messages"),
-        RECENT("Recent dictations"), LOOK("Theme"), HELP("Help"), BLOCKED("Blocked apps"), ABOUT("About"), BUG("Report a bug"), CREDITS("Credits"), ADVANCED("Advanced")
+        RECENT("Recent dictations"), LOOK("Theme"), HELP("Help"), BLOCKED("Blocked apps"), ABOUT("About"), BUG("Report a bug"), CREDITS("Credits"), SPEECH("Speech")
     }
 
     private lateinit var stage: FrameLayout
@@ -185,7 +188,7 @@ class MainActivity : AppCompatActivity() {
             Page.LOOK -> appearance(column)
             Page.HELP -> help(column)
             Page.BLOCKED -> blocked(column)
-            Page.ADVANCED -> advanced(column)
+            Page.SPEECH -> speech(column)
             Page.ABOUT -> about(column)
             Page.BUG -> bug(column)
             Page.CREDITS -> credits(column)
@@ -205,16 +208,16 @@ class MainActivity : AppCompatActivity() {
         column.add(UpdateBanner(this).also { banner -> refreshers += { banner.refresh() } }, 10)
         fun count(n: Int, one: String, none: String) = if (n == 0) none else "$n $one${if (n == 1) "" else "s"}"
         val tiles = listOf(
+            tile(Icon.KEYBOARD, "Keyboard", ::keyboardShort) { startActivity(Intent(this, SettingsActivity::class.java)) },
             tile(Icon.BUBBLE, "Bubble", { if (DictationPrefs.alwaysShow(prefs())) "Always on" else "With keyboard" }) { show(Page.BUBBLE) },
             tile(Icon.MIC, "Voice", { DictationPrefs.startSound(prefs()).label }) { show(Page.VOICE) },
             tile(Icon.BOOK, "Your words", { count(DictationPrefs.words(prefs()).size, "word", "Add names") }) { show(Page.WORDS) },
             tile(Icon.CHAT, "Messages", { ShortcutStore.defaultPreset(prefs()).languageDisplayName() }) { show(Page.MESSAGES) },
             tile(Icon.CLOCK, "Recent", { count(RecordingStore.listClips(this).size, "message", "None yet") }) { show(Page.RECENT) },
             tile(Icon.PHONE, "Backup", ::backupShort) { offerBackup() },
+            tile(Icon.TEXT, "Speech", ::speechShort) { show(Page.SPEECH) },
             tile(Icon.MOON, "Theme", { when (Look.mode(this)) { Look.Mode.AUTO -> "Automatic"; else -> Look.mode(this).label } }) { show(Page.LOOK) },
-            tile(Icon.PLAY, "Practice", { "Try it out" }) { openSetup(SetupActivity.Step.TRY) },
             tile(Icon.HELP, "Help", { "Check and fix" }) { show(Page.HELP) },
-            tile(Icon.MORE, "Advanced", { "Speech setup" }) { show(Page.ADVANCED) },
         )
         for ((i, pair) in tiles.chunked(2).withIndex()) {
             column.add(LinearLayout(this).apply {
@@ -225,6 +228,21 @@ class MainActivity : AppCompatActivity() {
         }
         column.addView(tile(Icon.INFO, "About", { "Version ${BuildConfig.VERSION_NAME}, what's new, report a bug" }) { show(Page.ABOUT) },
             LinearLayout.LayoutParams(MATCH, parts.dp(64)).apply { topMargin = parts.dp(10) })
+    }
+
+    private fun speechShort() = when {
+        prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false) -> "On this phone"
+        AppPrefs.isElevenLabs(prefs()) -> "ElevenLabs"
+        else -> "Google Gemini"
+    }
+
+    private fun keyboardShort(): String {
+        val keyboards = getSystemService(InputMethodManager::class.java)
+        return when {
+            !UncachedInputMethodManagerUtils.isThisImeEnabled(this, keyboards) -> "Turn it on"
+            !UncachedInputMethodManagerUtils.isThisImeCurrent(this, keyboards) -> "On, not in use"
+            else -> "In use"
+        }
     }
 
     private fun tile(icon: Icon, title: String, text: () -> String, onClick: () -> Unit) =
@@ -271,8 +289,8 @@ class MainActivity : AppCompatActivity() {
     private fun fix() = when (Health.now(this).fix) {
         Health.Fix.MICROPHONE -> openSetup(SetupActivity.Step.MICROPHONE)
         Health.Fix.BUBBLE -> openSetup(SetupActivity.Step.BUBBLE)
-        Health.Fix.KEY -> if (AppPrefs.isElevenLabs(prefs())) show(Page.ADVANCED) else openSetup(SetupActivity.Step.KEY)
-        Health.Fix.MODEL -> show(Page.ADVANCED)
+        Health.Fix.KEY -> if (AppPrefs.isElevenLabs(prefs())) show(Page.SPEECH) else openSetup(SetupActivity.Step.KEY)
+        Health.Fix.MODEL -> show(Page.SPEECH)
         Health.Fix.UPDATE -> Updater.installNow(this)
         Health.Fix.CHECK, Health.Fix.NONE -> {
             Health.check(this, again = true) { refresh() }
@@ -575,10 +593,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun advanced(column: LinearLayout) {
+    private fun speech(column: LinearLayout) {
         val local = prefs().getBoolean(AppPrefs.KEY_USE_LOCAL, false)
         val eleven = AppPrefs.isElevenLabs(prefs())
-        column.add(parts.text("You don't need to change anything here.", 14f).apply { setPadding(parts.dp(12), 0, parts.dp(12), 0) }, 10)
+        column.add(parts.text("What turns your voice into words. It works as it is, so you can leave this alone.", 14f).apply { setPadding(parts.dp(12), 0, parts.dp(12), 0) }, 10)
         column.add(parts.label("Speech to text"))
         val speech = mutableListOf<View>(parts.switchRow(Icon.MIC, "Use an online service", "On: your words show live. Off: speech stays on this phone.", !local) { on ->
             prefs().edit().putBoolean(AppPrefs.KEY_USE_LOCAL, !on).apply()
@@ -659,7 +677,7 @@ class MainActivity : AppCompatActivity() {
                     when (state) {
                         is DownloadState.Downloading -> downloads[model.archive] = "Downloading: ${(state.progress * 100).toInt()}%"
                         is DownloadState.Extracting -> downloads[model.archive] = "Unpacking..."
-                        is DownloadState.Done -> { downloads -= model.archive; selectModel(model.archive); if (page == Page.ADVANCED) redraw() }
+                        is DownloadState.Done -> { downloads -= model.archive; selectModel(model.archive); if (page == Page.SPEECH) redraw() }
                         is DownloadState.Error -> downloads[model.archive] = "Stopped. Check your internet and free space."
                     }
                     refresh()
