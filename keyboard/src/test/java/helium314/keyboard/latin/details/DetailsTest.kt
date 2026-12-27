@@ -51,7 +51,9 @@ class DetailsTest {
             assertEquals(nothing, kind(TYPE_CLASS_TEXT or variation), "$variation")
         for (hint in listOf("Password", "Enter code", "Card number", "One-time PIN", "OTP", "Social Security number", "Username or password"))
             assertEquals(nothing, kind(TYPE_CLASS_TEXT, hint), hint)
-        assertEquals(nothing, kind(TYPE_CLASS_TEXT, options = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))
+        val private = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        assertEquals(nothing, kind(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_PASSWORD, options = private))
+        assertEquals(nothing, kind(TYPE_CLASS_TEXT, "Security code", private))
         assertEquals(nothing, kind(TYPE_CLASS_NUMBER))
         assertEquals(nothing, kind(TYPE_NULL))
     }
@@ -64,6 +66,23 @@ class DetailsTest {
         assertEquals(phoneBox, kind(TYPE_CLASS_PHONE))
         assertEquals(phoneBox, kind(TYPE_CLASS_NUMBER, "Phone"))
         assertEquals(BoxKind(setOf(ADDRESS), false), kind(TYPE_CLASS_TEXT, "Street address"))
+    }
+
+    @Test fun `sign-in boxes that ask keyboards not to learn still get the account`() {
+        val private = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        val box = kind(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_EMAIL_ADDRESS, options = private)
+        assertEquals(emailBox, box)
+        assertEquals("jane.doe@outlook.com", offered("", box).first())
+    }
+
+    @Test fun `an account name is one word that was typed`() {
+        fun name(opened: String, text: String, typed: String = text, box: BoxKind = chat) =
+            DetailsInBox().run { open(opened, box); see(text, typed, false); accountName(typed) }
+        assertEquals("janedoe88", name("", "janedoe88"))
+        assertEquals("janedoe88", name("", "janedoe", "janedoe88"))
+        assertEquals(null, name("janedoe88", "janedoe88"), "it was there before")
+        for (text in listOf("two words", "482913", "")) assertEquals(null, name("", text), text)
+        assertEquals(null, name("", "janedoe88", box = emailBox))
     }
 
     @Test fun `offered whole, right away where asked for, after two letters elsewhere`() {

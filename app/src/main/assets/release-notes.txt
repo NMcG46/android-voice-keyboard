@@ -1,3 +1,11 @@
+1.37
+- No more incognito by itself. Some sign-in pages ask keyboards to go incognito, and then your saved email or user name didn't show up. Now it does.
+- User names are remembered when you type one right before a password.
+- Your saved email shows the moment you tap an email box. Before, the tools could cover it.
+- Suggestions from your password manager still come first.
+- Passwords, codes and card numbers are still never kept, and new words aren't learned where an app asks for that.
+- If you had incognito switched on, it's off now. You can turn it back on in the keyboard's menu.
+
 1.36
 Size: 22.9 MB
 - What you copied comes first. When you've just copied something, it shows above the keys to paste, and "Bring back" stays out of the way. A cleared text is still in the keyboard's menu under "Last typed".

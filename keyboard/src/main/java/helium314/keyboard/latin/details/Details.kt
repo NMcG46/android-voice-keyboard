@@ -27,11 +27,13 @@ data class BoxKind(val asked: Set<Detail.Kind>, val free: Boolean) {
         private val USERNAME = Regex("\\b(user ?(name|id)|login|handle)\\b")
         private val ADDRESS = Regex("\\b(street|(home|shipping|billing|mailing|delivery) address|address( line)? ?1?)\\b")
 
-        /** Nothing for passwords, private boxes, codes and web addresses. */
+        /**
+         * Nothing for passwords, codes, cards and web addresses. Whether the app asks keyboards not to learn makes no
+         * difference: sign-in pages do, and that is where an account name is needed most.
+         */
         fun of(info: EditorInfo): BoxKind {
             val type = info.inputType
-            if (InputTypeUtils.isAnyPasswordInputType(type) || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
-                return NOTHING
+            if (InputTypeUtils.isAnyPasswordInputType(type)) return NOTHING
             val name = "${info.hintText ?: ""} ${info.label ?: ""} ${info.fieldName ?: ""}".lowercase().replace('_', ' ')
             if (SECRET.containsMatchIn(name)) return NOTHING
             val asked = mutableSetOf<Detail.Kind>()
@@ -92,6 +94,9 @@ object Details {
             found[whole] = Detail.Kind.USERNAME
         return found.toList()
     }
+
+    /** [text] if it can be the name of an account, for a box that was followed by one for a password. */
+    fun accountName(text: String): String? = text.trim().takeIf { USERNAME.matches(it) && it.any { char -> char.isLetter() } }
 
     /** Ten digits or with a country code, and nothing that could be a card number. */
     private fun isPhone(text: String): Boolean {
@@ -189,11 +194,13 @@ class DetailsInBox {
     private var box = BoxKind(emptySet(), false)
     private var before = emptySet<String>()
     private var latest = ""
+    private var opened = ""
 
     /** What is already in the box wasn't typed now. */
     fun open(text: String, box: BoxKind) {
         this.box = box
         latest = text
+        opened = text
         before = Details.find(text, box).map { it.first }.toSet()
     }
 
@@ -209,6 +216,12 @@ class DetailsInBox {
         val found = if (byHand) emptyList() else found(typed)
         open("", box)
         return found
+    }
+
+    /** What was typed, if it is only an account name. Asked before [leave]. */
+    fun accountName(typed: String): String? {
+        if (!box.free || latest == opened) return null
+        return Details.accountName(if (typed.startsWith(latest)) typed else latest)
     }
 
     fun leave(typed: String): List<Pair<String, Detail.Kind>> = found(typed).also { open("", BoxKind(emptySet(), false)) }

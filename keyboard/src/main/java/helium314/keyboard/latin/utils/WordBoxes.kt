@@ -22,7 +22,7 @@ object WordBoxes {
     @Synchronized
     fun opened(editor: EditorInfo, values: SettingsValues, hasWords: Boolean) {
         val box = values.mInputAttributes
-        if (box.mIsPasswordField || values.mIncognitoModeEnabled) {
+        if (box.mIsPasswordField || values.mUserWantsIncognito) {
             open = null
             return
         }

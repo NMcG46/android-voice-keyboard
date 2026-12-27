@@ -461,7 +461,7 @@ class MainKeyboardView @JvmOverloads constructor(
         if (key.altCodeWhileTyping() && key.isEnabled) params.mAnimAlpha = Constants.Color.ALPHA_OPAQUE
         super.onDrawKeyTopVisuals(key, canvas, paint, params)
         if (key.code == Constants.CODE_SPACE) {
-            val isIncognito = (mSettingsValues ?: Settings.getValues()).mIncognitoModeEnabled && mIncognitoIcon != null
+            val isIncognito = (mSettingsValues ?: Settings.getValues()).mUserWantsIncognito && mIncognitoIcon != null
             val showLanguage = mLanguageOnSpacebarFormatType != LanguageOnSpacebarUtils.FORMAT_TYPE_NONE
             // with language text the incognito icon is placed next to it, so the text gets less room
             val iconReserve = if (isIncognito && showLanguage) incognitoIconSize(key) + incognitoIconGap(key) else 0

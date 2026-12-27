@@ -55,6 +55,11 @@ object AppUpgrade {
         val oldVersion = prefs.getInt(Settings.PREF_VERSION_CODE, 0)
         if (oldVersion == BuildConfig.VERSION_CODE)
             return
+        // incognito is easily left on by accident, and then nothing typed is remembered: off for everyone once
+        if (!prefs.getBoolean(Settings.PREF_INCOGNITO_RESET, false)) prefs.edit {
+            putBoolean(Settings.PREF_INCOGNITO_RESET, true)
+            remove(Settings.PREF_ALWAYS_INCOGNITO_MODE)
+        }
         // the warm wood sounded late on phone speakers, so everyone who had it starts with the crisp click once
         if (!prefs.getBoolean(Settings.PREF_CRISP_CLICK_GIVEN, false)) prefs.edit {
             putBoolean(Settings.PREF_CRISP_CLICK_GIVEN, true)

@@ -215,10 +215,11 @@ class LatinIME : InputMethodService(),
 
     private var voiceInputManager: VoiceInputManager? = null
     var lastTyped: LastTyped? = null
+        private set
     var myDetails: MyDetails? = null
+        private set
     /** The password manager's suggestions are above the keys. */
     private var isAutofillShown = false
-        private set
     private var lastVoiceState = VoiceInputManager.VoiceState.IDLE
     private var lastVoiceKeepScreenOn: Boolean? = null
     private var lastEditorKey: EditorKey? = null
@@ -1207,7 +1208,7 @@ class LatinIME : InputMethodService(),
     private fun followConversation() {
         val values = settings.current
         val app = currentInputEditorInfo?.packageName
-        if (!values.mFollowConversation || values.mIncognitoModeEnabled || values.mInputAttributes.mIsPasswordField
+        if (!values.mFollowConversation || values.mUserWantsIncognito || values.mInputAttributes.mIsPasswordField
             || app == null || app == packageName || !values.needsToLookupSuggestions()) return Conversation.forget()
         Conversation.follow(app) {
             inputLogic.suggest.clearNextWordSuggestionsCache()
@@ -2184,6 +2185,7 @@ class LatinIME : InputMethodService(),
     private fun setNeutralPunctuationSuggestionStrip(currentSettings: SettingsValues) {
         val neutralSuggestions = if (currentSettings.mSuggestPunctuation) currentSettings.mSpacingAndPunctuations.mSuggestPuncList else SuggestedWords.getEmptyInstance()
         setSuggestedWords(neutralSuggestions)
+        if (areDetailsShown) return // the tools must not cover them
         suggestionStripView?.let { strip ->
             if (currentSettings.mInputAttributes.mIsPasswordField && strip.isExternalSuggestionVisible) {
                 strip.setToolbarVisibility(false)

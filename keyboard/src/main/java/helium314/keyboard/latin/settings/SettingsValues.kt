@@ -253,7 +253,10 @@ open class SettingsValues(
     val mInlineMathCalculation: Boolean
     val mCompressScreenshots: Boolean
     val mSettingsValuesForSuggestion: SettingsValuesForSuggestion
+    /** No new words are learned: the user or the app wants that, or it is a password box. */
     val mIncognitoModeEnabled: Boolean
+    /** The user turned on incognito, always or for this app. An app that asks for it doesn't count here. */
+    val mUserWantsIncognito: Boolean
     val mLongPressSymbolsForNumpad: Boolean
     val mFoldableMode: Boolean
     val mColors: Colors
@@ -452,6 +455,9 @@ open class SettingsValues(
         } else {
             prefs.getBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, Defaults.PREF_ALWAYS_INCOGNITO_MODE) || mInputAttributes.mNoLearning || mInputAttributes.mIsPasswordField
         }
+        mUserWantsIncognito = !AppQuirksManager.isNonIncognitoApp(mInputAttributes.mTargetApplicationPackageName)
+            && (prefs.getBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, Defaults.PREF_ALWAYS_INCOGNITO_MODE)
+                || AppQuirksManager.isIncognitoApp(mInputAttributes.mTargetApplicationPackageName))
         mKeyboardHeightScale = Settings.readHeightScale(prefs, isLandscape, mScreenProfile)
         mSpaceSwipeHorizontal = Settings.readHorizontalSpaceSwipe(prefs)
         mSpaceSwipeVertical = Settings.readVerticalSpaceSwipe(prefs)

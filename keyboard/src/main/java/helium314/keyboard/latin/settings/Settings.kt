@@ -463,6 +463,7 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         /** Which way key sounds take to the speaker, see KeyClick.Way */
         const val PREF_KEYPRESS_SOUND_WAY = "keypress_sound_way"
         const val PREF_CLICK_SPEED_RESULT = "click_speed_result"
+        const val PREF_INCOGNITO_RESET = "incognito_reset"
         const val PREF_CRISP_CLICK_GIVEN = "crisp_click_given"
         const val PREF_SOUND_MUTE_IN_SILENT = "sound_mute_in_silent"
         const val PREF_SOUND_MUTE_IN_DND = "sound_mute_in_dnd"
