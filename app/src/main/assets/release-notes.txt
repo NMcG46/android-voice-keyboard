@@ -1,4 +1,5 @@
 1.45
+Size: 22.9 MB
 - Lose your phone, keep your memory. Your phone's own Google backup now keeps what the app learned: your words, name fixes, writing style, settings, and your saved emails, user names, phone numbers and addresses, also those typed in private browser tabs.
 - It's encrypted with your screen lock before it leaves your phone. Without a screen lock, nothing is sent.
 - What you type in password boxes, your Google key, recordings, clipboard history and your last typed texts are never in it.
