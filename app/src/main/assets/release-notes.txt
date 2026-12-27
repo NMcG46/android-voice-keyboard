@@ -1,4 +1,5 @@
 1.37
+Size: 22.9 MB
 - No more incognito by itself. Some sign-in pages ask keyboards to go incognito, and then your saved email or user name didn't show up. Now it does.
 - Your saved email shows the moment you tap an email box. Before, the tools could cover it.
 - Suggestions from your password manager still come first.
