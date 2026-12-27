@@ -39,6 +39,7 @@ class UpdaterTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
     private val server = MockWebServer()
     @Volatile private var newest = next
+    @Volatile private var percent = 100
 
     private fun texts(v: View): List<TextView> = when {
         v.visibility != View.VISIBLE -> emptyList()
@@ -84,12 +85,14 @@ class UpdaterTest {
     @Before fun setUp() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = when (request.path) {
-                "/latest.json" -> MockResponse().setBody("""{"versionCode":$newest,"apkUrl":"https://unused.invalid/a.apk","sha256":"x"}""")
+                "/latest.json" -> MockResponse().setBody("""{"versionCode":$newest,"apkUrl":"https://unused.invalid/a.apk","sha256":"x","percent":$percent}""")
                 else -> MockResponse().setResponseCode(404)
             }
         }
         Updater.updateUrl = server.url("/latest.json").toString()
         Updater.freshUrl = null
+        Repair.working.clear() // left over from other tests
+        MicKeyDictation.running = null
         Updater.confirmIntent = null
         Updater.visibleScreen = null
         Updater.set(ctx, Updater.State(Updater.Stage.IDLE))
@@ -214,5 +217,57 @@ class UpdaterTest {
         val a = Robolectric.buildActivity(SetupActivity::class.java).setup().get()
         assertNotNull(texts(a.window.decorView).firstOrNull { it.text.toString() == "Almost there" })
         assertNull(Updater.confirmIntent)
+    }
+
+    @Test fun `a new version reaches a part of the phones first`() {
+        val release = Updater.parseRelease("""{"versionCode":$next,"apkUrl":"https://a/b.apk","sha256":"x","percent":10}""")!!
+        assertEquals(10, (0..99).count { Updater.isOffered(release, it, asked = false) })
+        assertTrue("someone who asks gets it", Updater.isOffered(release, 99, asked = true))
+        val everyone = Updater.parseRelease("""{"versionCode":$next,"apkUrl":"https://a/b.apk","sha256":"x"}""")!!
+        assertEquals(100, (0..99).count { Updater.isOffered(everyone, it, asked = false) })
+    }
+
+    @Test fun `a stopped version goes to nobody, and one that is already downloaded is thrown away`() {
+        percent = 0
+        Updater.check(ctx, asked = true)
+        waitFor(Updater.Stage.CURRENT)
+        assertTrue(!Updater.hasUpdate(ctx))
+    }
+
+    @Test fun `after a failed check it waits before asking again`() {
+        Updater.updateUrl = server.url("/missing.json").toString()
+        File(ctx.cacheDir, "update-$next.apk").delete()
+        Updater.check(ctx)
+        waitFor(Updater.Stage.FAILED)
+        assertTrue(Updater.untilDue(ctx) > 25 * 60_000L)
+    }
+
+    @Test fun `the keyboard alone installs an update once the screen is off`() {
+        Updater.check(ctx)
+        waitFor(Updater.Stage.READY)
+        val screen = shadowOf(ctx.getSystemService(android.os.PowerManager::class.java))
+        screen.turnScreenOn(true)
+        KeyboardUpdates.installWhenAway(ctx)
+        assertEquals(Updater.Stage.READY, Updater.state.stage)
+        screen.turnScreenOn(false)
+        KeyboardUpdates.installWhenAway(ctx)
+        assertEquals(Updater.Stage.INSTALLING, Updater.state.stage)
+        screen.turnScreenOn(true)
+    }
+
+    @Test fun `an update waits while missing words are on their way`() {
+        Updater.check(ctx)
+        waitFor(Updater.Stage.READY)
+        val screen = shadowOf(ctx.getSystemService(android.os.PowerManager::class.java))
+        val repair = Repair(ctx, ShortcutStore.defaultPreset(ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)), "", { null }) {}
+        repair.start()
+        screen.turnScreenOn(false)
+        assertTrue(Repair.isWorking())
+        KeyboardUpdates.installWhenAway(ctx)
+        assertEquals(Updater.Stage.READY, Updater.state.stage)
+        repair.stop()
+        KeyboardUpdates.installWhenAway(ctx)
+        assertEquals(Updater.Stage.INSTALLING, Updater.state.stage)
+        screen.turnScreenOn(true)
     }
 }

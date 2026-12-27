@@ -22,6 +22,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.random.Random
 
 /**
  * Self-update from this repository's `updates` branch, which `scripts/publish-update.sh` fills.
@@ -32,13 +33,16 @@ import kotlin.concurrent.thread
 object Updater {
     private const val TAG = "Updater"
     private const val PREFS = "updater"
-    private const val KEY_LAST_CHECK = "last_check"
+    private const val KEY_NEXT_CHECK = "next_check"
+    private const val KEY_PLACE = "place"
     private const val KEY_TRIED = "tried"
     private const val KEY_TRIED_AT = "tried_at"
-    /** The file is tiny, and this only runs while the phone is awake. */
-    private const val CHECK_EVERY_MS = 15 * 60 * 1000L
+    /** Opening the app always looks at once. This is for phones where nobody does, and there may be very many. */
+    private const val CHECK_EVERY_MS = 3 * 60 * 60 * 1000L
     /** Waking the mobile network costs far more battery than the check itself. */
-    private const val CHECK_ON_MOBILE_DATA_MS = 60 * 60 * 1000L
+    private const val CHECK_ON_MOBILE_DATA_MS = 6 * 60 * 60 * 1000L
+    /** After a failed check. Many phones on one network share its limits, so they must not all knock again at once. */
+    private const val CHECK_AFTER_FAILURE_MS = 30 * 60 * 1000L
     private const val TRY_AGAIN_MS = 6 * 60 * 60 * 1000L
     private const val KEY_NOTIFIED = "notified_version"
     private const val INSTALL_TIMEOUT_MS = 90_000L
@@ -50,7 +54,9 @@ object Updater {
     /** [patchUrl] leads to only what changed since [patchFrom], which is a small part of the whole app. */
     data class Release(val versionCode: Int, val apkUrl: String, val sha256: String, val patchFrom: Int = 0, val patchUrl: String = "",
         /** The list of code that Android should prepare during the install, so the new version is fast at once. */
-        val profileUrl: String = "")
+        val profileUrl: String = "",
+        /** How many of every 100 phones may have it so far. At 0 the release is stopped, for everyone. */
+        val percent: Int = 100)
 
     @Volatile private var busy = false
     private val waiting = mutableListOf<(Boolean) -> Unit>()
@@ -100,7 +106,8 @@ object Updater {
         val obj = JSONObject(json)
         Release(obj.getInt("versionCode"), obj.getString("apkUrl"), obj.getString("sha256"),
             obj.optInt("patchFrom"), obj.optString("patchUrl").takeIf { it.startsWith("https://") }.orEmpty(),
-            obj.optString("profileUrl").takeIf { it.startsWith("https://") }.orEmpty())
+            obj.optString("profileUrl").takeIf { it.startsWith("https://") }.orEmpty(),
+            obj.optInt("percent", 100))
             .takeIf { it.apkUrl.startsWith("https://") }
     } catch (_: Exception) {
         null
@@ -118,22 +125,39 @@ object Updater {
         ?.maxByOrNull { it.name.removePrefix("update-").removeSuffix(".apk").toInt() }
 
     fun checkIfDue(ctx: Context, done: (Boolean) -> Unit = {}) {
-        if (untilDue(ctx) <= 0) check(ctx, done)
+        if (untilDue(ctx) <= 0) check(ctx, done = done)
     }
 
     /** How long until the next check, or 0 when it is time. */
     fun untilDue(ctx: Context): Long {
         val metered = try { ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered } catch (_: SecurityException) { false }
-        val every = if (metered) CHECK_ON_MOBILE_DATA_MS else CHECK_EVERY_MS
-        val since = System.currentTimeMillis() - ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_CHECK, 0L)
+        val left = prefs(ctx).getLong(KEY_NEXT_CHECK, 0L) - System.currentTimeMillis() +
+            if (metered) CHECK_ON_MOBILE_DATA_MS - CHECK_EVERY_MS else 0
         // A clock that was set back must not stop the checks.
-        return if (since < 0) 0 else (every - since).coerceAtLeast(0)
+        return if (left > 2 * CHECK_ON_MOBILE_DATA_MS) 0 else left.coerceAtLeast(0)
     }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Up to a third later than [ms], so phones that started together drift apart. */
+    private fun nextCheckIn(ctx: Context, ms: Long) = prefs(ctx).edit()
+        .putLong(KEY_NEXT_CHECK, System.currentTimeMillis() + ms + Random.nextLong(ms / 3)).apply()
+
+    /** This phone's place from 0 to 99 in the line for a new version. It draws a new one for each version. */
+    private fun place(ctx: Context, version: Int): Int {
+        val saved = prefs(ctx).getString(KEY_PLACE, null)?.split(":")?.mapNotNull { it.toIntOrNull() }
+        if (saved?.size == 2 && saved[0] == version) return saved[1]
+        return Random.nextInt(100).also { prefs(ctx).edit().putString(KEY_PLACE, "$version:$it").apply() }
+    }
+
+    /** Someone who [asked] for the update doesn't wait in line, but a stopped release goes to nobody. */
+    internal fun isOffered(release: Release, place: Int, asked: Boolean) =
+        release.versionCode > BuildConfig.VERSION_CODE && release.percent > if (asked) 0 else place
 
     fun hasUpdate(ctx: Context) = readyApk(ctx) != null
 
     /** Looks for a newer release and downloads it. [done] gets true when an update is ready. */
-    fun check(ctx: Context, done: (Boolean) -> Unit = {}) {
+    fun check(ctx: Context, asked: Boolean = false, done: (Boolean) -> Unit = {}) {
         if (state.stage == Stage.INSTALLING) return
         synchronized(waiting) {
             waiting += done
@@ -146,10 +170,9 @@ object Updater {
             var ready = false
             try {
                 if (state.version == 0) set(app, State(Stage.CHECKING))
-                val release = newest(app)
-                app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
-                if (release.versionCode > BuildConfig.VERSION_CODE) {
+                nextCheckIn(app, CHECK_AFTER_FAILURE_MS)
+                val release = newest(app, asked || visibleScreen != null)
+                if (isOffered(release, place(app, release.versionCode), asked)) {
                     val confirming = confirmIntent != null && state.version == release.versionCode
                     download(app, release)
                     ready = true
@@ -159,8 +182,10 @@ object Updater {
                     }
                 } else {
                     clearOld(app)
+                    confirmIntent = null
                     set(app, State(Stage.CURRENT))
                 }
+                nextCheckIn(app, CHECK_EVERY_MS)
             } catch (e: Exception) {
                 Log.w(TAG, "Update check failed", e)
                 // An update that is already downloaded can still be installed without a connection.
@@ -173,8 +198,9 @@ object Updater {
         }
     }
 
-    private fun newest(ctx: Context): Release {
-        freshUrl?.let { url -> runCatching { fetch(ctx, url) }.getOrNull() }?.let { return it }
+    /** [atOnce] when someone is looking. Otherwise five minutes don't matter, and the uncached address allows few requests. */
+    private fun newest(ctx: Context, atOnce: Boolean): Release {
+        if (atOnce) freshUrl?.let { url -> runCatching { fetch(ctx, url) }.getOrNull() }?.let { return it }
         return fetch(ctx, updateUrl)
     }
 
@@ -295,7 +321,7 @@ object Updater {
             !screen.packageManager.canRequestPackageInstalls() ->
                 SetupLinks.open(screen, SetupLinks.allowUpdates(screen))
             confirm != null -> openConfirmation(screen, confirm)
-            else -> check(screen) { ready -> if (ready) install(screen) }
+            else -> check(screen, asked = true) { ready -> if (ready) install(screen) }
         }
     }
 

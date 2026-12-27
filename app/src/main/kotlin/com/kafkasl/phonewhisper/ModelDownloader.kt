@@ -6,6 +6,7 @@ import okhttp3.Request
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.*
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 data class Model(
@@ -14,11 +15,14 @@ data class Model(
     val sizeMb: Int,
     val quality: String,
     val recommended: Boolean = false,
+    /** Of the packed download. Empty if it isn't checked. */
+    val sha256: String = "",
 )
 
 val MODEL_CATALOG = listOf(
     Model("Parakeet 110M", "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
-        104, "Fast and light · English", recommended = true),
+        104, "Fast and light · English", recommended = true,
+        sha256 = "17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b"),
     Model("Whisper Turbo", "sherpa-onnx-whisper-turbo",
         538, "Slow, many languages"),
     Model("Parakeet 0.6B v3", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
@@ -59,6 +63,7 @@ object ModelDownloader {
                 downloadFile(url, tmpFile, onState)
                 whole = true
                 onState(DownloadState.Extracting)
+                if (model.sha256.isNotEmpty() && sha256(tmpFile) != model.sha256) throw IOException("The download was damaged")
                 // Unpacked elsewhere first, so a half-finished model is never mistaken for a working one.
                 partDir.deleteRecursively()
                 extractTarBz2(tmpFile, partDir)
@@ -75,6 +80,19 @@ object ModelDownloader {
             // only now, or a new try right after this could lose its file to the cleaning up above
             onState(end)
         }.start()
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(65536)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     fun delete(ctx: Context, model: Model) =

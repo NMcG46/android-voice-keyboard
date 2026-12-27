@@ -5,13 +5,12 @@
 package helium314.keyboard.latin.personalization
 
 import android.content.Context
+import helium314.keyboard.latin.utils.KeptFile
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.WordTokenizer
 import java.io.BufferedReader
-import java.io.BufferedWriter
 import java.io.File
 import java.io.FileReader
-import java.io.FileWriter
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.exp
@@ -186,13 +185,7 @@ class SessionWordBoost private constructor(
 
     private fun saveToDisk() {
         try {
-            boostFile.parentFile?.mkdirs()
-            BufferedWriter(FileWriter(boostFile)).use { writer ->
-                for (entry in entries.values) {
-                    writer.write("${entry.word}\t${entry.count}\t${entry.firstSeenMs}\t${entry.lastSeenMs}")
-                    writer.newLine()
-                }
-            }
+            KeptFile.write(boostFile, entries.values.joinToString("") { "${it.word}\t${it.count}\t${it.firstSeenMs}\t${it.lastSeenMs}\n" }, sync = false)
         } catch (e: IOException) {
             Log.w(TAG, "Failed to save session boost file", e)
         }

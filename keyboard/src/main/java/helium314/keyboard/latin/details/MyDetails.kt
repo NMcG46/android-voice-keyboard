@@ -15,6 +15,7 @@ import helium314.keyboard.latin.SuggestedWords
 import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.typed.LastTyped
+import helium314.keyboard.latin.utils.KeptFile
 import helium314.keyboard.latin.utils.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -218,26 +219,29 @@ class MyDetails(private val ims: LatinIME) {
         private fun fileOf(context: Context) = File(context.noBackupFilesDir, "my_details.json")
 
         /** What was kept, also while the keyboard isn't running. Reads the file. */
-        fun read(context: Context): List<Detail> = try {
-            val list = JSONArray(fileOf(context).readText())
-            List(list.length()) {
-                val one = list.getJSONObject(it)
-                Detail(one.getString("text"), Detail.Kind.valueOf(one.getString("kind")), one.getInt("uses"), one.getLong("last"))
+        fun read(context: Context): List<Detail> = KeptFile.read(fileOf(context), ::parse).orEmpty()
+
+        internal fun parse(text: String): List<Detail> {
+            val list = JSONArray(text)
+            // one entry that this version doesn't know must not cost the others
+            return (0 until list.length()).mapNotNull {
+                runCatching {
+                    val one = list.getJSONObject(it)
+                    Detail(one.getString("text"), Detail.Kind.valueOf(one.getString("kind")), one.getInt("uses"), one.getLong("last"))
+                }.getOrNull()
             }
-        } catch (_: Exception) { emptyList() }
+        }
 
         private fun write(context: Context, details: List<Detail>) {
             val file = fileOf(context)
             try {
                 if (details.isEmpty()) {
-                    file.delete()
+                    KeptFile.delete(file)
                     return
                 }
                 val list = JSONArray()
                 for (it in details) list.put(JSONObject().put("text", it.text).put("kind", it.kind.name).put("uses", it.uses).put("last", it.lastUse))
-                val fresh = File(file.path + ".new")
-                fresh.writeText(list.toString())
-                fresh.renameTo(file)
+                KeptFile.write(file, list.toString())
             } catch (e: java.io.IOException) {
                 Log.w("MyDetails", "could not save", e)
             }
@@ -249,7 +253,7 @@ class MyDetails(private val ims: LatinIME) {
 
         fun deleteAll(context: Context, running: MyDetails?) {
             running?.clear()
-            fileOf(context).delete()
+            KeptFile.delete(fileOf(context))
         }
     }
 }

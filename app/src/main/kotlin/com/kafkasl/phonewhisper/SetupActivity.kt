@@ -402,6 +402,7 @@ class SetupActivity : AppCompatActivity() {
         page.addView(title("Turn on the bubble"))
         page.addView(body("Android calls this an accessibility service. It lets the bubble sit over your keyboard and type for you."))
         if (isComplete(Step.BUBBLE)) return done(page, footer)
+        page.addView(body("With our keyboard, it also reads the words on your screen to suggest better ones. Those stay on your phone and aren't saved.", muted = true))
         when (RestrictedSettings.stage(RestrictedSettings.isBlocked(this), triedSwitch, triedAllow)) {
             RestrictedSettings.Stage.GET_BLOCKED_FIRST -> {
                 page.addView(note("Your phone will block this the first time. That's expected for an app from outside the Play Store, and the next screen fixes it."))
