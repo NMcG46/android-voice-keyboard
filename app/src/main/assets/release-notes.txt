@@ -1,4 +1,5 @@
 1.42
+Size: 22.9 MB
 - Translate is here. Type your message, open the keyboard's menu and tap Translate, then pick a language and tap "Use this". Your original stays under "Last typed".
 - It also reads messages for you. Copy one someone sent you, open Translate with an empty box, and see it in your own language.
 - It uses your free Google key, and sends text only when you open Translate.
