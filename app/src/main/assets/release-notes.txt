@@ -1,4 +1,5 @@
 1.38
+Size: 22.9 MB
 - Your settings and everything the app learned are safer. They're saved so that an update or a crash at a bad moment can't damage them, and every new version is now tested to keep them.
 - The app updates by itself even if you only use the keyboard and never turned on the bubble. It waits until your screen is off.
 - It looks for updates less often in the background, which saves battery and data. Opening the app still checks right away.
