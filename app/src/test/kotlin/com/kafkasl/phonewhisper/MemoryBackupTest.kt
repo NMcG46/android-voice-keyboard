@@ -119,7 +119,9 @@ class MemoryBackupTest {
         assertEquals(5, asked)
         val real = java.util.concurrent.CompletableFuture.runAsync { Memory.waitWhile({ true }, longest = 0, step = 1) }
         real.get(5, java.util.concurrent.TimeUnit.SECONDS)
-        // the updater is shared, so another test may have left it in the middle of something
+        // shared, so other tests may have left them in the middle of something
+        Repair.working.clear()
+        WhisperAccessibilityService.instance = null
         val state = Updater::class.java.getDeclaredField("state").apply { isAccessible = true }
         state.set(Updater, Updater.State(Updater.Stage.INSTALLING))
         assertTrue(Memory.isBusy())
