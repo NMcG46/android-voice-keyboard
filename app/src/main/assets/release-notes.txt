@@ -1,4 +1,5 @@
 1.44
+Size: 22.9 MB
 - Translate has an undo. After you tap "Use this", "Undo translation" shows above the keys and puts your own words back, even if "Last typed" is off.
 - When you translate only part of a message, "Last typed" now keeps your whole original message. Before, the part you translated was missing from it.
 
