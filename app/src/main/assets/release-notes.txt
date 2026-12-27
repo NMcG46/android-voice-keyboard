@@ -1,3 +1,6 @@
+1.39
+- Updating is calmer. Tap Install and the same card shows that it's installing, with a moving bar. It also asks your phone to skip its own window whenever that's allowed.
+
 1.38
 Size: 22.9 MB
 - Your settings and everything the app learned are safer. They're saved so that an update or a crash at a bad moment can't damage them, and every new version is now tested to keep them.

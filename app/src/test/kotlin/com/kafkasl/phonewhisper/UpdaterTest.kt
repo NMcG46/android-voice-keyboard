@@ -94,6 +94,7 @@ class UpdaterTest {
         Repair.working.clear() // left over from other tests
         MicKeyDictation.running = null
         Updater.confirmIntent = null
+        Updater.javaClass.getDeclaredField("asked").apply { isAccessible = true }.setBoolean(Updater, false)
         Updater.visibleScreen = null
         Updater.set(ctx, Updater.State(Updater.Stage.IDLE))
         ctx.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE).edit()
@@ -141,6 +142,29 @@ class UpdaterTest {
         answer(PackageInstaller.STATUS_PENDING_USER_ACTION) { putExtra(Intent.EXTRA_INTENT, Intent("confirm.install")) }
         assertEquals("confirm.install", shadowOf(a).nextStartedActivity.action)
         assertTrue(a.shows("Something new for you"))
+    }
+
+    @Test fun `the update card shows the install instead of a button`() {
+        Updater.set(ctx, Updater.State(Updater.Stage.CONFIRM, next)) // Android wanted a tap earlier
+        Updater.confirmIntent = Intent("old.window")
+        val a = main()
+        a.shoot("14-card")
+        texts(a.window.decorView).first { it.text.toString() == "Install" }.performClick()
+        fun installing() {
+            assertTrue(a.shows("Installing version 1.$next"))
+            assertTrue(texts(a.window.decorView).none { it.text.toString() == "Install" })
+        }
+        installing()
+        waitFor(Updater.Stage.INSTALLING)
+        Thread.sleep(300)
+        installing()
+        assertNull("no window from the earlier try", shadowOf(a).nextStartedActivity)
+        a.shoot("15-installing")
+        // If Android still insists, the card goes on behind its window, and a no brings the button back.
+        answer(PackageInstaller.STATUS_PENDING_USER_ACTION) { putExtra(Intent.EXTRA_INTENT, Intent("confirm.install")) }
+        installing()
+        answer(PackageInstaller.STATUS_FAILURE_ABORTED)
+        assertTrue(a.shows("Try again"))
     }
 
     @Test fun `updates install with nothing on screen`() {
