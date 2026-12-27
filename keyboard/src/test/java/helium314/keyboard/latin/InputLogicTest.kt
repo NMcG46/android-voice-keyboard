@@ -3226,6 +3226,41 @@ class InputLogicTest {
         assertEquals(8, connection.expectedSelectionEnd)
     }
 
+    @Test fun `a translation can be undone, also when nothing typed is kept`() {
+        reset()
+        latinIME.prefs().edit { putBoolean(Settings.PREF_KEEP_LAST_TYPED, false) }
+        val logic = latinIME.mInputLogic
+        setText("see you at noon")
+        assertTrue(logic.useTranslation(logic.textToTranslate()!!, "nos vemos al mediodía"))
+        assertEquals("nos vemos al mediodía", text)
+        assertTrue(logic.canUndoTranslation())
+        logic.undoTranslation()
+        assertEquals("see you at noon", text)
+        assertFalse(logic.canUndoTranslation())
+    }
+
+    @Test fun `a translated part is undone with the rest of the message intact`() {
+        reset()
+        val logic = latinIME.mInputLogic
+        setText("Hi Sam, see you at noon")
+        setCursorPosition(8, 23)
+        assertTrue(logic.useTranslation(logic.textToTranslate()!!, "nos vemos"))
+        assertEquals("Hi Sam, nos vemos", text)
+        logic.undoTranslation()
+        assertEquals("Hi Sam, see you at noon", text)
+    }
+
+    @Test fun `undoing a translation never removes what was typed after it`() {
+        reset()
+        val logic = latinIME.mInputLogic
+        setText("see you")
+        logic.useTranslation(logic.textToTranslate()!!, "nos vemos")
+        chainInput(" ok")
+        assertFalse(logic.canUndoTranslation())
+        logic.undoTranslation()
+        assertEquals("nos vemos ok", text)
+    }
+
     @Test fun `custom AI key result replaces all text while a word is composing`() {
         reset()
         chainInput("hello wor")

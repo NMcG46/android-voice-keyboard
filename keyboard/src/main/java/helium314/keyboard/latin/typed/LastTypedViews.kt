@@ -15,7 +15,21 @@ import helium314.keyboard.latin.utils.ToolbarKey
 
 object LastTypedViews {
     /** The button above the keys that puts [lost] back. It looks like the one for a fresh clip. */
-    fun chip(ims: LatinIME, lost: String, parent: ViewGroup): View {
+    fun chip(ims: LatinIME, lost: String, parent: ViewGroup): View =
+        chip(ims, parent, ims.getString(R.string.last_typed_bring_back, lost.trim().take(200).replace('\n', ' ')),
+            { ims.lastTyped?.bringBack(lost) }, { ims.lastTyped?.dismissOffer() })
+
+    /** The button above the keys that puts the text from before a translation back. */
+    fun undoTranslation(ims: LatinIME, parent: ViewGroup): View =
+        chip(ims, parent, ims.getString(R.string.translate_undo), {
+            ims.removeExternalSuggestions()
+            ims.inputLogic.undoTranslation()
+        }, {
+            ims.inputLogic.forgetTranslation()
+            ims.removeExternalSuggestions()
+        })
+
+    private fun chip(ims: LatinIME, parent: ViewGroup, label: String, onUse: () -> Unit, onClose: () -> Unit): View {
         val binding = ClipboardSuggestionBinding.inflate(LayoutInflater.from(ims), parent, false)
         val colors = ims.mSettings.current.mColors
         fun View.onTap(action: () -> Unit) = setOnClickListener {
@@ -24,15 +38,15 @@ object LastTypedViews {
         }
         binding.clipboardSuggestionText.apply {
             ims.mSettings.getCustomTypeface()?.let { typeface = it }
-            text = ims.getString(R.string.last_typed_bring_back, lost.trim().take(200).replace('\n', ' '))
+            text = label
             setTextColor(colors.get(ColorType.KEY_TEXT))
-            onTap { ims.lastTyped?.bringBack(lost) }
+            onTap(onUse)
         }
         binding.clipboardSuggestionClose.apply {
             setImageDrawable(ims.mKeyboardSwitcher.keyboard?.mIconsSet?.getIconDrawable(ToolbarKey.CLOSE_HISTORY.name.lowercase()))
             contentDescription = ims.getString(R.string.last_typed_dismiss)
             colors.setColor(this, ColorType.REMOVE_SUGGESTION_ICON)
-            onTap { ims.lastTyped?.dismissOffer() }
+            onTap(onClose)
         }
         return binding.root
     }

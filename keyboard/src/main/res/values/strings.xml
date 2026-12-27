@@ -2483,6 +2483,7 @@ New dictionary:
     <string name="translate_allow">OK, translate</string>
     <string name="translate_working">Translating\u2026</string>
     <string name="translate_use">Use this</string>
+    <string name="translate_undo">Undo translation</string>
     <string name="translate_set_up">Set it up</string>
     <!-- GIFs -->
     <string name="gif">GIF</string>

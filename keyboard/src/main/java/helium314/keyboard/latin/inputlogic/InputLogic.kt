@@ -713,9 +713,12 @@ class InputLogic(
         mLatinIME.onTextInput(clipboardContent)
     }
 
-    /** The text an AI action works on: the selection, or else the whole text. It is not selected for that. */
-    /** The text for an AI action, or null if the whole text of the field can't be read. */
-    private fun readAiInput(hasSelection: Boolean): String? {
+    /**
+     * The text an AI action works on: the selection, or else the whole text (it is not selected for that).
+     * Null if the whole text of the field can't be read. Android leaves selected text out of what is around
+     * the cursor, so [selected] puts it back.
+     */
+    private fun readAiInput(hasSelection: Boolean, selected: String = ""): String? {
         if (hasSelection) return mConnection.getSelectedText(0)?.toString() ?: ""
         val maxChars = 60000
         val textBefore: CharSequence?
@@ -730,7 +733,7 @@ class InputLogic(
         // the result replaces the whole field, so a part of the text would lose the rest
         if (textBefore == null || textAfter == null || textBefore.length >= maxChars || textAfter.length >= maxChars)
             return null
-        return textBefore.toString() + textAfter
+        return textBefore.toString() + selected + textAfter
     }
 
     // the AI keys send the text of the field away, which must not happen with a password
@@ -803,11 +806,32 @@ class InputLogic(
     fun useTranslation(source: Translate.Source, translation: String): Boolean {
         if (isPasswordField() || mConnection.hasSelection() != source.selection || readAiInput(source.selection) != source.text) return false
         // a part of the text stays in the box, so the whole of it has to be kept
-        val whole = if (source.selection) readAiInput(false) else source.text
-        if (!whole.isNullOrBlank()) mLatinIME.lastTyped?.beforeReplacing(whole)
+        val whole = readAiInput(false, source.text.takeIf { source.selection }.orEmpty())
+        mLatinIME.lastTyped?.beforeReplacing(whole ?: source.text)
         insertCustomAiResult(translation, false, source.selection)
+        val after = readAiInput(false)
+        beforeTranslation = if (whole != null && after != null) Translate.Undo(whole, after) else null
+        mLatinIME.tryShowExternalSuggestion()
         return true
     }
+
+    /** What the box held before its text was translated. In memory only, whatever "Last typed" may keep. */
+    private var beforeTranslation: Translate.Undo? = null
+
+    /** Whether the translation is still there just as it was put in, so it can be undone without losing anything. */
+    fun canUndoTranslation(): Boolean {
+        val undo = beforeTranslation ?: return false
+        if (readAiInput(false) != undo.after) beforeTranslation = null
+        return beforeTranslation != null
+    }
+
+    fun undoTranslation() {
+        val undo = beforeTranslation.takeIf { canUndoTranslation() }
+        beforeTranslation = null
+        if (undo != null) insertCustomAiResult(undo.before, false, false)
+    }
+
+    fun forgetTranslation() { beforeTranslation = null }
 
     private fun handleTranslate() {
         if (isPasswordField()) return
