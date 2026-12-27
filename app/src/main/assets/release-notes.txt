@@ -1,4 +1,5 @@
 1.39
+Size: 22.9 MB
 - Updating is calmer. Tap Install and the same card shows that it's installing, with a moving bar. It also asks your phone to skip its own window whenever that's allowed.
 
 1.38
