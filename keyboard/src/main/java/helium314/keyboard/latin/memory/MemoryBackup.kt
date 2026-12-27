@@ -3,8 +3,9 @@ package helium314.keyboard.latin.memory
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.provider.Settings
+import android.provider.Settings.Secure
 import helium314.keyboard.latin.details.MyDetails
+import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.DeviceProtectedUtils
 import helium314.keyboard.latin.utils.DictionaryInfoUtils
 import helium314.keyboard.latin.utils.KeptFile
@@ -47,7 +48,8 @@ object MemoryBackup {
     )
 
     /** Secrets by any name, and what only fits the phone it was found on. */
-    fun mayLeave(key: String) = key !in neverRestoredKeys && key !in setOf("keypress_sound_way", "emoji_max_sdk", "pinned_clips")
+    fun mayLeave(key: String) = key !in neverRestoredKeys && key !in setOf("keypress_sound_way", "emoji_max_sdk", "pinned_clips",
+        Settings.PREF_TRANSLATE_ALLOWED) // it asks again on a new phone
         && !key.startsWith("pref_extracted_asset") && key != "pref_gesture_lib_just_installed" // about files that are not in the backup
         && listOf("api_key", "apikey", "secret", "password").none { it in key.lowercase() } && !key.lowercase().endsWith("token")
 
@@ -104,7 +106,7 @@ object MemoryBackup {
      */
     private fun addPersonalWords(context: Context) {
         val file = waitingWords(context)
-        val inUse = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+        val inUse = Secure.getString(context.contentResolver, Secure.DEFAULT_INPUT_METHOD).orEmpty()
             .startsWith("${context.packageName}/")
         val copy = File(context.filesDir, "personal_words_copy.txt")
         if (!file.exists() && inUse) {

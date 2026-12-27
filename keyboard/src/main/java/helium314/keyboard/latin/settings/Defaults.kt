@@ -163,6 +163,8 @@ object Defaults {
     const val PREF_BIGRAM_PREDICTIONS = true
     const val PREF_FOLLOW_CONVERSATION = true
     const val PREF_KEEP_LAST_TYPED = true
+    const val PREF_TRANSLATE_TO = "es"
+    const val PREF_TRANSLATE_ALLOWED = false
     const val PREF_KEEP_DETAILS = true
     const val PREF_PRIORITIZE_PERSONAL_SUGGESTIONS = false
     const val PREF_SUGGESTION_BALANCE = 3

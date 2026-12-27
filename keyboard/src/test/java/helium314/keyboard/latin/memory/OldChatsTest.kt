@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin.memory
 
+import helium314.keyboard.latin.suggestions.CleanWords
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayOutputStream
@@ -113,6 +114,21 @@ class OldChatsTest {
         assertTrue(lesson.phrases.keys.containsAll(listOf(listOf("see", "you"), listOf("you", "with", "Zorblax"), listOf("", "see"), listOf("", "see", "you"))))
         assertFalse(lesson.phrases.keys.any { "kill" in it })
         assertTrue(lesson.words.values.all { it in 2..9 })
+    }
+
+    @Test fun `no bad word gets in, however often it was written`() {
+        for (known in listOf(true, false)) {
+            val counts = WordCounts().apply { CleanWords.all.forEach { word -> repeat(5) { add("$word. ${word.uppercase()}. see $word") } } }
+            val lesson = ChatLesson.plan(counts, CleanWords.all) { known }
+            assertEquals(emptyList(), (lesson.words.keys + lesson.phrases.keys.flatten()).filter { CleanWords.isBad(it) })
+            assertTrue(lesson.phrases.keys.none { CleanWords.isBad(it.joinToString(" ")) })
+        }
+    }
+
+    @Test fun `whole messages, passwords and codes are not kept`() {
+        val lesson = lesson(*Array(5) { "password: Tr0ub4dor&3 my code is 482913 and it's kd-7xq2" }, "password: correcthorse", "a long secret message nobody should keep")
+        assertEquals(setOf("password", "my", "code", "is", "and", "it's"), lesson.words.keys)
+        assertTrue(lesson.phrases.keys.all { it.size <= 3 })
     }
 
     @Test fun `words of another keyboard, without its typos`() {

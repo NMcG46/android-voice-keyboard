@@ -58,6 +58,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.settings.SpacingAndPunctuations
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
+import helium314.keyboard.latin.translate.Translate
 import helium314.keyboard.latin.utils.AsyncResultHolder
 import helium314.keyboard.latin.utils.FrameMeter
 import helium314.keyboard.latin.utils.DictionaryInfoUtils
@@ -788,6 +789,24 @@ class InputLogic(
                 Log.e(TAG, "Proofreading error: $errorMessage")
             }
         )
+    }
+
+    /** What Translate can work on: the selection or the whole text of the box. Null in password boxes. */
+    fun textToTranslate(): Translate.Source? {
+        if (isPasswordField() || !mConnection.isConnected()) return null
+        val selected = mConnection.hasSelection()
+        val text = readAiInput(selected)
+        return Translate.source(text.takeIf { selected }, text, null)
+    }
+
+    /** Puts a translation in place of [source], if that is still there. */
+    fun useTranslation(source: Translate.Source, translation: String): Boolean {
+        if (isPasswordField() || mConnection.hasSelection() != source.selection || readAiInput(source.selection) != source.text) return false
+        // a part of the text stays in the box, so the whole of it has to be kept
+        val whole = if (source.selection) readAiInput(false) else source.text
+        if (!whole.isNullOrBlank()) mLatinIME.lastTyped?.beforeReplacing(whole)
+        insertCustomAiResult(translation, false, source.selection)
+        return true
     }
 
     private fun handleTranslate() {

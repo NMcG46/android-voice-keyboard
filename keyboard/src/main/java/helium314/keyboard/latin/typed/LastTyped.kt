@@ -167,6 +167,11 @@ class LastTyped(private val ims: LatinIME) {
         worker.post { loaded().use(text); publish(); save() }
     }
 
+    /** The keyboard is about to replace the box's [text]. */
+    fun beforeReplacing(text: String) {
+        if (box != null) worker.post { loaded().replaced(text); publish(); save() }
+    }
+
     /** Something else has the place above the keys, and this isn't offered afterwards either. */
     fun standDown() {
         leftOff = null

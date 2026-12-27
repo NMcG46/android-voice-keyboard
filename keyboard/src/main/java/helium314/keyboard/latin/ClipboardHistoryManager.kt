@@ -699,6 +699,12 @@ class ClipboardHistoryManager(
     private fun isSensitiveForHistory(description: android.content.ClipDescription?, content: String): Boolean =
         ClipboardManagerCompat.getClipSensitivity(description) == true || isOneTimeCode(content)
 
+    /** The text that was copied last, null if it is marked as private or looks like a code. */
+    fun copiedText(): String? {
+        val text = try { retrieveClipboardContent().toString() } catch (_: RuntimeException) { return null }
+        return text.takeIf { it.isNotBlank() && !isClipSensitive(0) && it.any(Char::isLetter) }
+    }
+
     private fun isClipSensitive(inputType: Int): Boolean {
         ClipboardManagerCompat.getClipSensitivity(clipboardManager.primaryClip?.description)?.let { return it }
         return InputTypeUtils.isPasswordInputType(inputType)

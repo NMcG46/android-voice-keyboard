@@ -290,8 +290,8 @@ class WordCounts {
             }
             var end = at
             while (end < text.length && !text[end].isWhitespace()) end++
-            // everything up to the next space: a word with its signs, or an address or code
-            before = if (isAddress(text, at, end)) emptyList() else addPiece(text, at, end, before)
+            // everything up to the next space: a word with its signs, or an address, code or password
+            before = if (isAddress(text, at, end) || (at until end).any { text[it].isDigit() }) emptyList() else addPiece(text, at, end, before)
             at = end
         }
     }
@@ -309,7 +309,7 @@ class WordCounts {
             var stop = at + 1
             while (stop < end && (text[stop].isLetter() || Character.getType(text[stop]) == Character.NON_SPACING_MARK.toInt()
                     || text[stop] in "'\u2019-" && stop + 1 < end && text[stop + 1].isLetter())) stop++
-            // letters stuck to a number or a sign are part of a code or a name for something
+            // letters stuck to a sign are part of a code or a name for something
             val glued = at > from && isGlue(text[at - 1]) || stop < end && isGlue(text[stop])
             if (glued || stop - at > LONGEST_WORD) before = emptyList() else {
                 val word = text.substring(at, stop).replace('\u2019', '\'')
@@ -324,7 +324,7 @@ class WordCounts {
         return before
     }
 
-    private fun isGlue(c: Char) = c.isDigit() || c in "_@#/\\"
+    private fun isGlue(c: Char) = c in "_@#/\\&$%^*+=~|<>"
 
     /** Web and mail addresses. */
     private fun isAddress(text: String, from: Int, end: Int): Boolean {
