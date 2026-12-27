@@ -1,4 +1,5 @@
 1.35
+Size: 22.9 MB
 - Your email address is remembered. Type or dictate it once, and it's offered whole as soon as you tap an email box. In a message it shows up after two or three letters.
 - The same goes for phone numbers, street addresses and user names.
 - Type @ and the endings come up, like @gmail.com or @outlook.com. The one you use most sits in the middle.
