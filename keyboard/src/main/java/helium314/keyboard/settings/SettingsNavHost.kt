@@ -37,6 +37,7 @@ import helium314.keyboard.settings.screens.PersonalDictionariesScreen
 import helium314.keyboard.settings.screens.PersonalDictionaryScreen
 import helium314.keyboard.settings.screens.BlockedWordsScreen
 import helium314.keyboard.settings.screens.LearnedWordsScreen
+import helium314.keyboard.settings.screens.MyDetailsScreen
 import helium314.keyboard.settings.screens.PreferencesScreen
 import helium314.keyboard.settings.screens.SecondaryLayoutScreen
 import helium314.keyboard.settings.screens.SubtypeScreen
@@ -174,6 +175,9 @@ fun SettingsNavHost(
         composable(SettingsDestination.BlockedWords) {
             BlockedWordsScreen(onClickBack = ::goBack)
         }
+        composable(SettingsDestination.MyDetails) {
+            MyDetailsScreen(onClickBack = ::goBack)
+        }
         composable(SettingsDestination.LearnedWords) {
             LearnedWordsScreen(onClickBack = ::goBack)
         }
@@ -248,6 +252,7 @@ object SettingsDestination {
     const val PersonalDictionary = "personal_dictionary/"
     const val BlockedWords = "blocked_words"
     const val LearnedWords = "learned_words"
+    const val MyDetails = "my_details"
     const val Languages = "languages"
     const val LanguagesList = "languages_list"
     const val Subtype = "subtype/"

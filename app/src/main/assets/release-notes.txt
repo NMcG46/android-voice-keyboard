@@ -1,3 +1,11 @@
+1.35
+- Your email address is remembered. Type or dictate it once, and it's offered whole as soon as you tap an email box. In a message it shows up after two or three letters.
+- The same goes for phone numbers, street addresses and user names.
+- Type @ and the endings come up, like @gmail.com or @outlook.com. The one you use most sits in the middle.
+- Email addresses are never "corrected" while you type them.
+- See or remove what's remembered: keyboard settings > Suggestions > "My emails and numbers". You can also hold a suggestion and tap the bin.
+- All of it stays on your phone. Passwords, codes, card numbers and private boxes are never kept, and one switch turns it off and deletes everything.
+
 1.34
 Size: 22.9 MB
 - Good suggestions stay put. When the right word is showing and you type one more letter, it no longer disappears, and one wrong letter doesn't chase it away.

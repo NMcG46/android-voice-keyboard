@@ -404,6 +404,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         timeStampInSeconds: Long, blockPotentiallyOffensive: Boolean
     ) {
         if (isBlacklisted(suggestion) || CleanWords.isBad(suggestion)) return
+        if ('@' in suggestion) return // email addresses are kept whole, by MyDetails
         val preferredGroup = currentlyPreferredDictionaryGroup
         val lowerCasedSuggestion = suggestion.lowercase(preferredGroup.locale)
         val isMainDictWord = preferredGroup.getDict(Dictionary.TYPE_MAIN)?.isValidWord(lowerCasedSuggestion) == true

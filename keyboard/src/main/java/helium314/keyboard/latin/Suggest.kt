@@ -60,6 +60,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     @Volatile private var mLastScoreLimitUpdateTime = 0L
 
     // cache cleared whenever LatinIME.loadSettings is called, notably on changing layout and switching input fields
+    fun forgetShown() = mKeepShown.forget()
+
     fun clearNextWordSuggestionsCache() {
         nextWordSuggestionsCache.evictAll()
         // Also reset scoreLimit cache to force refresh on next use

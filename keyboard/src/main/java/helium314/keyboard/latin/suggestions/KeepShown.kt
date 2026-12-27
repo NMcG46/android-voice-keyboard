@@ -62,6 +62,9 @@ class KeepShown {
         last = Shown(typed, context, candidates.take(VISIBLE))
     }
 
+    /** When the keyboard closes: some of the words may come from a chat. */
+    fun forget() { last = null }
+
     private fun moveUp(info: SuggestedWordInfo, to: Int, candidates: MutableList<SuggestedWordInfo>) {
         val at = candidates.indexOfFirst { it.mWord == info.mWord }
         if (at in 0..to) return

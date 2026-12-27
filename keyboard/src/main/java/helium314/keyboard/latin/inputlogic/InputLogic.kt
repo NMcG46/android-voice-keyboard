@@ -51,6 +51,7 @@ import helium314.keyboard.latin.common.getTextWithSuggestionSpan
 import helium314.keyboard.latin.common.isEmoji
 import helium314.keyboard.latin.common.splitOnWhitespace
 import helium314.keyboard.latin.define.DebugFlags
+import helium314.keyboard.latin.details.Details
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.dictionary.DictionaryFactory
 import helium314.keyboard.latin.settings.Settings
@@ -1260,6 +1261,17 @@ class InputLogic(
         return true
     }
 
+    /** Puts [text] in the place of the [length] characters before the cursor, without correcting or learning anything. */
+    fun replaceBeforeCursor(length: Int, text: String, spaceBeforeNextWord: Boolean) {
+        mConnection.beginBatchEdit()
+        mConnection.finishComposingText()
+        resetComposingState(true)
+        mConnection.deleteTextBeforeCursor(length)
+        mConnection.commitText(text, 1)
+        mSpaceState = if (spaceBeforeNextWord) SpaceState.PHANTOM else SpaceState.NONE
+        mConnection.endBatchEdit()
+    }
+
     private fun handleNonSeparatorEvent(
         event: Event,
         settingsValues: SettingsValues,
@@ -1593,7 +1605,9 @@ class InputLogic(
             resetEntireInputState(mConnection.expectedSelectionStart, mConnection.expectedSelectionEnd, true)
         }
         if (mWordComposer.isComposingWord()) {
-            var shouldTriggerAutoCorrect = settingsValues.mAutoCorrectEnabled
+            // names and parts of addresses aren't words
+            var shouldTriggerAutoCorrect = settingsValues.mAutoCorrectEnabled && codePoint != '@'.code
+                && !Details.isInEmail(mConnection.getTextBeforeCursor(MAX_EMAIL_LENGTH, 0)?.toString() ?: "")
             if (shouldTriggerAutoCorrect) {
                 if ("space" == settingsValues.mAutoCorrectTrigger) {
                     shouldTriggerAutoCorrect = Character.isWhitespace(codePoint)
@@ -3807,6 +3821,7 @@ class InputLogic(
     }
 
     companion object {
+        private const val MAX_EMAIL_LENGTH = 80
         // a tap below this share of a number key's height (from its top) counts as a slip: the lower 30%
         private const val LOW_TAP_FROM_TOP = 0.7f
 

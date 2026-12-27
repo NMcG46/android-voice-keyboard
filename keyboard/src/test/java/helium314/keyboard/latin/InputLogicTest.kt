@@ -40,6 +40,7 @@ import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.Constants.Separators
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.common.StringUtils
+import helium314.keyboard.latin.details.MyDetails
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.inputlogic.SpaceState
@@ -2679,6 +2680,58 @@ class InputLogicTest {
         assertEquals(2, selectionStart)
         assertEquals("", composingText)
         assertFalse(composer.isComposingWord())
+    }
+
+    @Test fun `an email address is never corrected`() {
+        reset()
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        fun correctTo(typed: String, word: String) {
+            val typedInfo = SuggestedWordInfo(typed, "", 0, 0, Mockito.mock(Dictionary::class.java), 0, 0)
+            val info = SuggestedWordInfo(word, "", 0, 0, Mockito.mock(Dictionary::class.java), 0, 0)
+            latinIME.mInputLogic.setSuggestedWords(SuggestedWords(ArrayList(listOf(typedInfo, info)), null, typedInfo, false, true, false, 0, 0))
+        }
+        chainInput("jnae")
+        correctTo("jnae", "Jane")
+        input('@')
+        chainInput("exmaple")
+        correctTo("exmaple", "example")
+        input('.')
+        assertEquals("jnae@exmaple.", getText())
+        chainInput("com hte")
+        correctTo("hte", "the")
+        input(' ')
+        assertEquals("jnae@exmaple.com the ", getText(), "words after it still are")
+    }
+
+    @Test fun `a removed detail is gone from the phone too`() {
+        reset()
+        val file = java.io.File(latinIME.noBackupFilesDir, "my_details.json")
+        fun saved() = MyDetails.read(latinIME).map { it.text }
+        fun write() = file.writeText("""[{"text":"jane@example.com","kind":"EMAIL","uses":3,"last":5},{"text":"4155550132","kind":"PHONE","uses":1,"last":6}]""")
+        for (running in listOf(null, MyDetails(latinIME))) {
+            write()
+            assertEquals(listOf("jane@example.com", "4155550132"), saved())
+            MyDetails.remove(latinIME, running, "jane@example.com")
+            for (i in 1..100) if (saved().size == 2) Thread.sleep(20)
+            assertEquals(listOf("4155550132"), saved())
+            MyDetails.deleteAll(latinIME, running)
+            for (i in 1..100) if (file.exists()) Thread.sleep(20)
+            assertFalse(file.exists())
+        }
+    }
+
+    @Test fun `a detail takes the place of what was typed of it`() {
+        reset()
+        setInputType(InputType.TYPE_CLASS_TEXT)
+        chainInput("write jane@ou")
+        latinIME.mInputLogic.replaceBeforeCursor(7, "jane@outlook.com", spaceBeforeNextWord = true)
+        checkConnectionConsistency()
+        assertEquals("write jane@outlook.com", getText())
+        chainInput("ok")
+        assertEquals("write jane@outlook.com ok", getText())
+        setText("jan")
+        latinIME.mInputLogic.replaceBeforeCursor(3, "jane@outlook.com", spaceBeforeNextWord = false)
+        assertEquals("jane@outlook.com", getText())
     }
 
     @Test fun `an email address is recognized in a web editor`() {

@@ -33,6 +33,7 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.latin.permissions.PermissionsUtil
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.details.MyDetails
 import helium314.keyboard.latin.typed.LastTyped
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.ToolbarMode
@@ -87,6 +88,8 @@ fun SuggestionsScreen(
             if (bigramPredictionsEnabled) Settings.PREF_SUGGESTION_BALANCE else null,
             Settings.PREF_KEY_USE_PERSONALIZED_DICTS,
             Settings.PREF_LEARNED_WORDS,
+            Settings.PREF_KEEP_DETAILS,
+            Settings.PREF_MY_DETAILS,
             if (bigramPredictionsEnabled) Settings.PREF_PRIORITIZE_PERSONAL_SUGGESTIONS else null,
             if (bigramPredictionsEnabled) Settings.PREF_NEXT_WORD_STRICT_NGRAM else null,
             if (suggestionsEnabled && bigramPredictionsEnabled) Settings.PREF_DISABLE_MULTI_WORD_SUGGESTIONS else null,
@@ -174,6 +177,19 @@ fun createSuggestionsSettings(context: Context) = listOf(
             name = setting.title,
             description = setting.description,
             onClick = { SettingsDestination.navigateTo(SettingsDestination.LearnedWords) },
+            value = { NextScreenIcon() }
+        )
+    },
+    Setting(context, Settings.PREF_KEEP_DETAILS, R.string.keep_my_details, R.string.keep_my_details_summary) {
+        SwitchPreference(it, Defaults.PREF_KEEP_DETAILS) { on ->
+            if (!on) MyDetails.deleteAll(context, KeyboardSwitcher.getInstance().latinIME?.myDetails)
+        }
+    },
+    Setting(context, Settings.PREF_MY_DETAILS, R.string.my_details, R.string.my_details_summary) { setting ->
+        Preference(
+            name = setting.title,
+            description = setting.description,
+            onClick = { SettingsDestination.navigateTo(SettingsDestination.MyDetails) },
             value = { NextScreenIcon() }
         )
     },

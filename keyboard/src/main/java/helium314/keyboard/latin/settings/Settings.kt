@@ -434,6 +434,8 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         const val PREF_BIGRAM_PREDICTIONS = "next_word_prediction"
         const val PREF_FOLLOW_CONVERSATION = "follow_conversation"
         const val PREF_KEEP_LAST_TYPED = "keep_last_typed"
+        const val PREF_KEEP_DETAILS = "keep_my_details"
+        const val PREF_MY_DETAILS = "my_details"
         const val PREF_PRIORITIZE_PERSONAL_SUGGESTIONS = "prioritize_personal_suggestions"
         const val PREF_SUGGESTION_BALANCE = "suggestion_balance"
         const val SUGGESTION_BALANCE_DICTIONARY_FOCUSED = 1

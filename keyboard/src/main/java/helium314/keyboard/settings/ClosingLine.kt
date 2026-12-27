@@ -43,7 +43,7 @@ private fun lineOf(page: String?): Int = when (page) {
     SettingsDestination.Suggestions -> R.string.closing_suggestions
     SettingsDestination.TextExpander -> R.string.closing_text_expander
     SettingsDestination.Dictionaries, SettingsDestination.PersonalDictionaries, "personal_dictionary",
-    SettingsDestination.BlockedWords, SettingsDestination.LearnedWords -> R.string.closing_words
+    SettingsDestination.BlockedWords, SettingsDestination.LearnedWords, SettingsDestination.MyDetails -> R.string.closing_words
     SettingsDestination.Storage -> R.string.closing_storage
     SettingsDestination.Advanced -> R.string.closing_advanced
     SettingsDestination.About -> R.string.closing_about

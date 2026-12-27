@@ -126,6 +126,7 @@ import helium314.keyboard.latin.utils.mainLayoutName
 import helium314.keyboard.latin.translation.TranslationModelImporter
 import helium314.keyboard.latin.utils.ToolbarMode
 import helium314.keyboard.latin.voice.KeyboardDictation
+import helium314.keyboard.latin.details.MyDetails
 import helium314.keyboard.latin.typed.LastTyped
 import helium314.keyboard.latin.typed.LastTypedViews
 import helium314.keyboard.latin.voice.VoiceInputManager
@@ -214,6 +215,9 @@ class LatinIME : InputMethodService(),
 
     private var voiceInputManager: VoiceInputManager? = null
     var lastTyped: LastTyped? = null
+    var myDetails: MyDetails? = null
+    /** The password manager's suggestions are above the keys. */
+    private var isAutofillShown = false
         private set
     private var lastVoiceState = VoiceInputManager.VoiceState.IDLE
     private var lastVoiceKeepScreenOn: Boolean? = null
@@ -249,6 +253,7 @@ class LatinIME : InputMethodService(),
         floatingKeyboardManager = FloatingKeyboardManager(this, this)
         voiceInputManager = VoiceInputManager(this)
         lastTyped = LastTyped(this)
+        myDetails = MyDetails(this)
         
         setTheme(R.style.platformInputMethodTheme)
         super.onCreate()
@@ -448,6 +453,7 @@ class LatinIME : InputMethodService(),
         }
         voiceInputManager?.release(); voiceInputManager = null
         lastTyped?.close(); lastTyped = null
+        myDetails?.close(); myDetails = null
         handler.removeCallbacksAndMessages(null)
         floatingKeyboardManager?.destroy()
         clipboardHistoryManager.onDestroy()
@@ -967,6 +973,9 @@ class LatinIME : InputMethodService(),
             suggestionStripView?.updateVoiceKey()
         }
         lastTyped?.onBoxOpened(editorInfo, again = !isDifferentTextField && !keyChanged)
+        myDetails?.onBoxOpened(editorInfo, again = !isDifferentTextField && !keyChanged)
+        if (isDifferentTextField) isAutofillShown = false
+        mHandler.post(::refreshDetails)
         
         val needToCallLoadKeyboardLater: Boolean
         if (!isImeSuppressedByHardwareKeyboard() || currentSettingsValues.mHasHardwareKeyboard) {
@@ -1171,7 +1180,9 @@ class LatinIME : InputMethodService(),
         Log.i(TAG, "onFinishInputView")
         mInputView?.let { FrameMeter.noteScreen(it) }
         lastTyped?.onBoxLeft()
+        myDetails?.onBoxLeft()
         Conversation.forget()
+        inputLogic.suggest.forgetShown()
         keyboardSwitcher.hideGifPicker()
         if (keyboardSwitcher.isOcrShowing) {
             keyboardSwitcher.hideOcrPanels()
@@ -1235,6 +1246,9 @@ class LatinIME : InputMethodService(),
         inputLogic.connection.onEditsArrived(newSelStart)
         voiceInputManager?.onFieldChanged()
         lastTyped?.onChanged()
+        myDetails?.onChanged()
+        // after this update has reached the input logic
+        mHandler.post(::refreshDetails)
         // between words, so a new message counts from the next word on
         if (isInputViewShown && !inputLogic.isComposingWord) followConversation()
         // after this update has reached the input logic, so Cut and Copy read the new selection
@@ -1548,12 +1562,16 @@ class LatinIME : InputMethodService(),
         Log.d(TAG, "onInlineSuggestionsResponse called")
         if (Settings.getValues().mSuggestionStripHiddenPerUserSettings) return false
         val inlineSuggestions = response.inlineSuggestions
-        if (inlineSuggestions.isEmpty()) return false
+        if (inlineSuggestions.isEmpty()) {
+            isAutofillShown = false
+            return false
+        }
         
         val inlineSuggestionView = InlineAutofillUtils.createView(inlineSuggestions, displayContext ?: this)
         handler.cancelResumeSuggestions()
         suggestionStripView?.setToolbarVisibility(false)
         suggestionStripView?.setExternalSuggestionView(inlineSuggestionView, true)
+        isAutofillShown = true
         return true
     }
 
@@ -1730,7 +1748,10 @@ class LatinIME : InputMethodService(),
             return
         }
         
-        if (event.keyCode in DELETING_KEYS) lastTyped?.onDeleting()
+        if (event.keyCode in DELETING_KEYS) {
+            lastTyped?.onDeleting()
+            myDetails?.onDeleting()
+        }
         val completeInputTransaction = inputLogic.onCodeInput(settings.current, event, keyboardSwitcher.keyboardShiftMode, handler)
         updateStateAfterInputTransaction(completeInputTransaction)
         keyboardSwitcher.onEvent(event, currentAutoCapsState, currentRecapitalizeState)
@@ -1967,7 +1988,9 @@ class LatinIME : InputMethodService(),
         suggestionStripView != null && settings.current.mToolbarMode != ToolbarMode.HIDDEN
             && !CjkInputManager.getInstance(this).isComposing
 
-    private fun setSuggestedWords(suggestedWords: SuggestedWords) {
+    private fun setSuggestedWords(words: SuggestedWords) {
+        // nothing follows an email address in a box for one
+        val suggestedWords = if (words.isPrediction && myDetails?.isInBoxForOne == true) SuggestedWords.getEmptyInstance() else words
         // late dictionary results must not replace the choices, dismissing them requests new ones
         if (mShownKeyChoices != null) return
         if (CjkInputManager.getInstance(this).isCjkSubtypeActive(richImm.currentSubtype)) {
@@ -1979,6 +2002,8 @@ class LatinIME : InputMethodService(),
         if (!hasSuggestionStripView()) return
         if (!onEvaluateInputViewShown() && !currentSettingsValues.mHasHardwareKeyboard) return
         
+        if (showDetails(suggestedWords)) return
+
         val isEmptyApplicationSpecifiedCompletions = currentSettingsValues.isApplicationSpecifiedCompletionsOn() && suggestedWords.isEmpty
         val noSuggestionsFromDictionaries = suggestedWords.isEmpty || suggestedWords.isPunctuationSuggestions || isEmptyApplicationSpecifiedCompletions
         
@@ -1997,6 +2022,31 @@ class LatinIME : InputMethodService(),
                 }
             }
         }
+    }
+
+    private var areDetailsShown = false
+
+    /** Shows the user's own details, if any fit, among or instead of [words]. */
+    private fun showDetails(words: SuggestedWords): Boolean {
+        areDetailsShown = false
+        val strip = suggestionStripView ?: return false
+        val details = myDetails ?: return false
+        // the password manager knows best, except for how an address ends
+        if (isAutofillShown && strip.isExternalSuggestionVisible && !details.isInEmail) return false
+        if (lastTyped?.offer != null) return false
+        val shown = details.with(words) ?: return false
+        strip.setSuggestions(shown, richImm.currentSubtype.isRtlSubtype)
+        strip.setToolbarVisibility(false)
+        areDetailsShown = true
+        return true
+    }
+
+    /** Boxes for addresses and numbers ask for no words, so nothing else updates what is above the keys there. */
+    fun refreshDetails() {
+        if (!isInputViewShown || !hasSuggestionStripView() || mShownKeyChoices != null || keyboardSwitcher.isGifPickerShowing
+            || inputLogic.isComposingWord && settings.current.needsToLookupSuggestions()) return
+        val hadDetails = areDetailsShown
+        if (!showDetails(SuggestedWords.getEmptyInstance()) && hadDetails) setNeutralSuggestionStrip()
     }
 
     override fun setSuggestions(suggestedWords: SuggestedWords) {
@@ -2023,6 +2073,11 @@ class LatinIME : InputMethodService(),
     override fun pickSuggestionManually(suggestionInfo: SuggestedWordInfo?) {
         if (suggestionInfo != null && pickPhysicalKeyChoice(suggestionInfo)) return
         if (suggestionInfo == null) return
+        if (myDetails?.pick(suggestionInfo) == true) {
+            refreshDetails()
+            keyboardSwitcher.requestUpdatingShiftState(currentAutoCapsState, currentRecapitalizeState)
+            return
+        }
         val completeInputTransaction = inputLogic.onPickSuggestionManually(settings.current, suggestionInfo, keyboardSwitcher.keyboardShiftMode, handler)
         updateStateAfterInputTransaction(completeInputTransaction)
         if (keyboardSwitcher.isHandwritingShowing) keyboardSwitcher.clearHandwritingCanvas()
@@ -2088,6 +2143,7 @@ class LatinIME : InputMethodService(),
         
         val ngramContext = inputLogic.getNgramContextFromNthPreviousWordForSuggestion(currentSettings.mSpacingAndPunctuations, 1)
         val predictionEnabled = !inputLogic.isFirstWordOfText(ngramContext) && currentSettings.mBigramPredictionEnabled
+            && myDetails?.isInBoxForOne != true
         
         if (predictionEnabled) {
             inputLogic.getSuggestedWords(SuggestedWords.INPUT_STYLE_PREDICTION, 0, object : Suggest.OnGetSuggestedWordsCallback {
@@ -2156,6 +2212,10 @@ class LatinIME : InputMethodService(),
 
     override fun removeSuggestion(word: String?) {
         if (word == null) return
+        if (myDetails?.isShown(word) == true) {
+            myDetails?.remove(word)
+            return
+        }
         dictionaryFacilitator.removeWord(word)
         prepareBuiltInSwipe()
         inputLogic.suggest.clearNextWordSuggestionsCache()
