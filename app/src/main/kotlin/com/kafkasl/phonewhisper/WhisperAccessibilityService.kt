@@ -185,7 +185,7 @@ class WhisperAccessibilityService : AccessibilityService() {
 
     /** An update restarts this app, so it waits until nobody is typing, dictating or looking at it. */
     private fun installWhenQuiet() {
-        if (state != State.IDLE || PhoneBackup.downloading || !Updater.hasUpdate(this) || keyboardWindow() != null) return
+        if (state != State.IDLE || MicKeyDictation.running != null || Repair.isWorking() || PhoneBackup.downloading || !Updater.hasUpdate(this) || keyboardWindow() != null) return
         Updater.installQuietly(this)
     }
 

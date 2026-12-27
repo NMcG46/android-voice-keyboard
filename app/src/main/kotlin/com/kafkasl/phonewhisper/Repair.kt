@@ -3,6 +3,7 @@ package com.kafkasl.phonewhisper
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import okhttp3.Call
 import kotlin.concurrent.thread
 
@@ -26,10 +27,14 @@ class Repair(
     private var over = false
     private var stopWaiting: () -> Unit = {}
 
-    fun start() = main.post(::attempt)
+    fun start() {
+        synchronized(working) { working[this] = SystemClock.elapsedRealtime() }
+        main.post(::attempt)
+    }
 
     fun stop() {
         over = true
+        synchronized(working) { working.remove(this) }
         call?.cancel()
         stopWaiting()
         main.removeCallbacksAndMessages(null)
@@ -93,6 +98,8 @@ class Repair(
         val whole = Heard.whole(text, heard)
         log("found ${Heard.wordsOf(whole).size} words, had ${Heard.wordsOf(heard).size}, after $tries waits")
         done(whole)
+        // The words still have to find their way into the box.
+        main.postDelayed({ synchronized(working) { working.remove(this) } }, PUTTING_BACK_MS)
     }
 
     private fun log(what: String) = Diag.log(app, "repair: $what")
@@ -100,6 +107,13 @@ class Repair(
     companion object {
         internal var waits = listOf(2_000L, 6_000L, 15_000L, 45_000L, 120_000L)
         private const val SLOWEST_SPEECH = 0.8
+        private const val PUTTING_BACK_MS = 60_000L
+        /** Without a key, a repair can wait for a download for days. The recording is kept, so that holds nothing up. */
+        private const val LONGEST_MS = 10 * 60_000L
+        internal val working = mutableMapOf<Repair, Long>()
+
+        /** True while missing words are on their way. An update now would lose them. */
+        fun isWorking() = synchronized(working) { working.values.any { SystemClock.elapsedRealtime() - it < LONGEST_MS } }
 
         /** True when there are far fewer words than that much talking holds, so some are probably missing. */
         fun looksShort(text: String, voicedMs: Int) = voicedMs > 6000 && Heard.wordsOf(text).size < voicedMs / 1000 * SLOWEST_SPEECH

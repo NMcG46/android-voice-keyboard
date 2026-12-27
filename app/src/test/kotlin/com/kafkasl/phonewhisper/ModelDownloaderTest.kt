@@ -51,7 +51,7 @@ class ModelDownloaderTest {
 
     @Test fun `a download that was cut off goes on where it stopped`() {
         val ctx: android.content.Context = androidx.test.core.app.ApplicationProvider.getApplicationContext()
-        val model = PhoneBackup.MODEL
+        val model = PhoneBackup.MODEL.copy(sha256 = "")
         val packed = File(ctx.cacheDir, "source").also { writeTarBz2(it, mapOf("${model.archive}/tokens.txt" to "a b c", "${model.archive}/model.int8.onnx" to "x".repeat(500))) }.readBytes()
         val half = packed.size / 2
         val asked = mutableListOf<String?>()
@@ -82,6 +82,11 @@ class ModelDownloaderTest {
             File(ctx.cacheDir, "${model.archive}.tar.bz2").writeBytes(ByteArray(packed.size + 9))
             get()
             assertFalse(File(ctx.cacheDir, "${model.archive}.tar.bz2").exists())
+            // A whole file that isn't the one we know is refused, even though it could be unpacked.
+            val end = java.util.concurrent.LinkedBlockingQueue<DownloadState>()
+            ModelDownloader.download(ctx, model.copy(sha256 = "0")) { if (it is DownloadState.Done || it is DownloadState.Error) end.put(it) }
+            assertEquals(DownloadState.Error("The download was damaged"), end.poll(20, java.util.concurrent.TimeUnit.SECONDS))
+            assertFalse(ModelDownloader.isInstalled(ctx, model))
         } finally {
             ModelDownloader.baseUrl = real
             ModelDownloader.delete(ctx, model)

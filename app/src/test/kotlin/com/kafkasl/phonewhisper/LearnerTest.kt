@@ -52,7 +52,7 @@ class LearnerTest {
     }
 
     @Test fun `deleting the message teaches nothing, wherever it is caught`() {
-        val said = "Please call Amway now"
+        val said = "Please call Zentrova now"
         for (left in said.length - 1 downTo 0) assertEquals("", fixes(said, said.take(left)).joinToString())
         var box = said
         val found = mutableListOf<Learner.Fix>()

@@ -14,6 +14,7 @@ import android.view.inputmethod.InputConnection
 import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.suggestions.Conversation
 import helium314.keyboard.latin.utils.InputTypeUtils
+import helium314.keyboard.latin.utils.KeptFile
 import helium314.keyboard.latin.utils.Log
 import org.json.JSONArray
 import java.io.File
@@ -211,10 +212,7 @@ class LastTyped(private val ims: LatinIME) {
     } catch (_: RuntimeException) { null } // some apps throw from here
 
     private fun loaded(): TypedTexts = texts ?: run {
-        val saved = try {
-            val list = JSONArray(file().readText())
-            List(list.length()) { list.getString(it) }
-        } catch (_: Exception) { emptyList() }
+        val saved = KeptFile.read(file()) { text -> JSONArray(text).let { list -> List(list.length()) { list.getString(it) } } }.orEmpty()
         written = saved
         TypedTexts(saved).also { texts = it }
     }
@@ -229,12 +227,7 @@ class LastTyped(private val ims: LatinIME) {
         if (now == written) return
         try {
             val file = file()
-            if (now.isEmpty()) file.delete()
-            else {
-                val fresh = File(file.path + ".new")
-                fresh.writeText(JSONArray(now).toString())
-                fresh.renameTo(file)
-            }
+            if (now.isEmpty()) KeptFile.delete(file) else KeptFile.write(file, JSONArray(now).toString())
             written = now
         } catch (e: java.io.IOException) {
             Log.w("LastTyped", "could not save", e)
@@ -250,7 +243,7 @@ class LastTyped(private val ims: LatinIME) {
         /** Deletes what was kept, also while the keyboard isn't running. */
         fun deleteAll(context: Context, running: LastTyped?) {
             running?.clear()
-            fileOf(context).delete()
+            KeptFile.delete(fileOf(context))
         }
 
         /** Whether text typed in this app may be kept. The app that contains the keyboard decides. */

@@ -1,9 +1,17 @@
-1.38
+1.39
 - Lose your phone, keep your memory. Your phone's own Google backup now keeps what the app learned: your words, name fixes, writing style, settings, and your saved emails, phone numbers and addresses.
 - It's encrypted with your screen lock before it leaves your phone. Without a screen lock, nothing is sent.
 - Passwords, your Google key, recordings, clipboard history and your last typed texts are never in it.
 - On a new phone, restore your Google backup, then install Hold to Talk. Your words come back with it.
 - See when it last ran, or turn it off: Your words > "Back up to Google".
+
+1.38
+Size: 22.9 MB
+- Your settings and everything the app learned are safer. They're saved so that an update or a crash at a bad moment can't damage them, and every new version is now tested to keep them.
+- The app updates by itself even if you only use the keyboard and never turned on the bubble. It waits until your screen is off.
+- It looks for updates less often in the background, which saves battery and data. Opening the app still checks right away.
+- The speech download is checked for damage before it's used.
+- Setup says more clearly what the bubble can read.
 
 1.37
 Size: 22.9 MB

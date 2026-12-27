@@ -7,6 +7,7 @@ import android.provider.Settings
 import helium314.keyboard.latin.details.MyDetails
 import helium314.keyboard.latin.utils.DeviceProtectedUtils
 import helium314.keyboard.latin.utils.DictionaryInfoUtils
+import helium314.keyboard.latin.utils.KeptFile
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.PersonalDictionaryTransfer
 import helium314.keyboard.settings.preferences.BackupCategory
@@ -61,7 +62,7 @@ object MemoryBackup {
         try {
             for ((name, prefs) in ownPrefs(context)) File(folder, "$name.json").writeText(toJson(prefs.all.filterKeys(::mayLeave)))
             for ((name, prefs) in more) File(folder, "$name.json").writeText(toJson(prefs.all.filterKeys { mayLeave(it) && !skip(it) }))
-            MyDetails.fileOf(context).takeIf { it.exists() }?.copyTo(File(folder, DETAILS))
+            KeptFile.read(MyDetails.fileOf(context)) { it }?.let { File(folder, DETAILS).writeText(it) }
             addPersonalWords(context)
             var room = MOST_BYTES
             for (file in folder.listFiles().orEmpty().toList() + learned(context)) {
@@ -129,7 +130,7 @@ object MemoryBackup {
                     Log.w("MemoryBackup", "can't read $name", e) // the rest is still worth having
                 }
             }
-            File(folder, DETAILS).takeIf { it.exists() }?.copyTo(MyDetails.fileOf(context), overwrite = true)
+            File(folder, DETAILS).takeIf { it.exists() }?.let { KeptFile.write(MyDetails.fileOf(context), it.readText()) }
             val words = File(folder, waitingWords(context).name)
             if (words.exists()) words.copyTo(waitingWords(context), overwrite = true)
             return any

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Offers hold-to-talk.apk (built by release.sh) to installed apps: VERSION_CODE=3 scripts/publish-update.sh
+# PERCENT=10 offers it to 10 of every 100 phones first. scripts/rollout.sh changes that later, or stops it.
 # The `updates` branch always holds a single commit, so old downloads don't pile up in the repository.
 set -euo pipefail
 : "${VERSION_CODE:?}"
+percent=${PERCENT:-100}
+[[ "$percent" =~ ^[0-9]+$ && "$percent" -le 100 ]] || { echo "PERCENT must be 0 to 100" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 apk="$PWD/hold-to-talk.apk"
 remote=$(git remote get-url origin)
@@ -34,8 +37,8 @@ if [ -f hold-to-talk.dm ] && [ ! hold-to-talk.dm -ot hold-to-talk.apk ]; then
   cp hold-to-talk.dm "$out/hold-to-talk-$VERSION_CODE.dm"
   profile=$(printf ',"profileUrl":"%s/hold-to-talk-%d.dm"' "$raw" "$VERSION_CODE")
 fi
-printf '{"versionCode":%d,"apkUrl":"%s/hold-to-talk-%d.apk","sha256":"%s"%s%s}\n' \
-  "$VERSION_CODE" "$raw" "$VERSION_CODE" "$sha" "$patch" "$profile" > "$out/latest.json"
+printf '{"versionCode":%d,"apkUrl":"%s/hold-to-talk-%d.apk","sha256":"%s"%s%s,"percent":%d}\n' \
+  "$VERSION_CODE" "$raw" "$VERSION_CODE" "$sha" "$patch" "$profile" "$percent" > "$out/latest.json"
 
 git -C "$out" init -q -b updates
 git -C "$out" add .

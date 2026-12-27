@@ -445,7 +445,7 @@ class MainActivity : AppCompatActivity() {
         Health.Fix.UPDATE -> Updater.installNow(this)
         Health.Fix.CHECK, Health.Fix.NONE -> {
             Health.check(this, again = true) { refresh() }
-            Updater.check(this)
+            Updater.check(this, asked = true)
             refresh()
         }
     }

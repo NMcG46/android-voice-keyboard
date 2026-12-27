@@ -10,7 +10,7 @@ A mic bubble for Android that sits next to your keyboard. Hold it, talk, let go,
 - **Drag** it to move it. It never shows on password fields.
 - Cleanup removes filler words, applies spoken corrections, and spells the names on your word list correctly.
 - Works without any key: a free speech model on the phone writes your words, live and offline. With your own free Google Gemini key, Google does.
-- New versions install themselves in the background.
+- New versions install themselves in the background and keep your settings and everything the app learned.
 
 ## Install
 

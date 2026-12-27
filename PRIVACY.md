@@ -1,11 +1,36 @@
 # Privacy
 
-Hold to Talk has no server, accounts or analytics.
+Hold to Talk has no server, accounts, ads or analytics. The people who make it can't see what you say or type.
 
-- **Cloud speech:** audio goes straight from your phone to the provider you choose, using your own key. With cleanup on, the transcript, word list and style note go to the cleanup model too. On Gemini's free tier, Google may use this to improve its products.
-- **On-phone speech:** audio and cleanup stay on the phone.
-- **Accessibility access** is used to see whether the keyboard is open, skip password fields and blocked apps, and insert your text. Reading on-screen text to help cleanup is off unless you turn it on.
-- **Keyboard:** what you type, your clipboard history and the words it learns stay on the phone, apart from the encrypted backup below. When you use its mic key with cleanup on, the text just before the cursor and your last few dictations in that app go along to help with unclear words, never in password or private boxes. It downloads a dictionary only when you ask for one.
-- **Saved recordings:** the last 10 recordings stay in the app's private storage so a dropped connection doesn't lose your words. You can delete them in the app.
-- **Backup:** Android's own backup keeps what the app learned in your Google account: words, name fixes, writing style, settings, your personal dictionary, and the emails, phone numbers and addresses it remembers. It is only sent when your screen lock encrypts it first. Passwords, keys, recordings, clipboard history and last typed texts are never in it. Turn it off under Your words. A move from phone to phone copies the same things directly.
-- **Updates:** the app asks GitHub for the latest version every few hours while you use it.
+## What stays on your phone
+
+Except for the encrypted backup described below, this never leaves it.
+
+- **On-phone speech:** without a key, your voice and the cleanup of your words stay on the phone.
+- **What you type:** your clipboard history and the words the keyboard learns.
+- **Emails, phone numbers, street addresses and user names** you type, so the keyboard can offer them again. This includes private browser tabs. See, remove or turn this off under keyboard settings > Suggestions.
+- **Last typed:** the last 5 texts you typed, so you can bring one back. It can be turned off, and skips boxes that ask keyboards not to learn.
+- **Words on your screen:** if the bubble is on and you use our keyboard, it reads the text of the app you're typing in, to suggest better words. This is on from the start and can be turned off in keyboard settings. The text is only held in memory, never saved or sent.
+- **Saved recordings:** the last 10, so a dropped connection doesn't lose your words. You can delete them in the app.
+
+Passwords, codes and card numbers are never kept on purpose.
+
+## What leaves your phone, and when
+
+- **Online speech, only if you add your own key:** your voice goes straight from your phone to the service you chose. With cleanup on, the words, your word list and style note, the text just before the cursor, and your last few dictations in that app go along. Text from password boxes never does. On Gemini's free plan, Google may use what it receives to improve its products, and people may review it.
+- **Messages on your screen** go along with online speech only if you turn on "Use the chat for context". It's off at first.
+- **Backup:** if Google backup is on, Android's own backup keeps what the app learned in your Google account: words, name fixes, writing style, settings, blocked words, text shortcuts, your personal dictionary, keyboard pictures, and the emails, phone numbers, addresses and user names it remembers. It only goes there when your screen lock encrypts it first. It never includes keys, recordings, clipboard history or your last typed texts. Turn it off in the app under Your words. Moving straight from an old phone to a new one copies the same things.
+- **GIF search:** the words you search for, your country, and your internet address go to KLIPY when you open or search GIFs.
+- **Updates:** the app asks GitHub for the newest version when you open it, and every few hours in the background.
+- **Speech download:** about 104 MB from GitHub, one time.
+- **Dictionaries:** only when you ask for one.
+
+These services see your internet address, like every website you visit.
+
+## Accessibility access
+
+The bubble needs it to see whether a keyboard is open, skip password fields and apps you blocked, put your words in the box, and read the screen as described above. The keyboard with its own mic key works without it.
+
+## Deleting it all
+
+Uninstalling the app deletes everything it kept on your phone. To empty the backup too, turn off "Back up to Google" and let one more backup run before you uninstall, or delete the backup in your Google account.
