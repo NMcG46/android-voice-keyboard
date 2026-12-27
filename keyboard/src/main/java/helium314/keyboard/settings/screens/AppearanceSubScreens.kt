@@ -103,6 +103,7 @@ fun EmojiSettingsScreen(onClickBack: () -> Unit) {
         Settings.PREF_EMOJI_FONT_SCALE,
         if (emojiScaled) Settings.PREF_EMOJI_KEY_FIT else null,
         Settings.PREF_SHOW_EMOJI_DESCRIPTIONS,
+        Settings.PREF_EMOJI_MAX_SDK,
     )
     SearchSettingsScreen(
         onClickBack = onClickBack,

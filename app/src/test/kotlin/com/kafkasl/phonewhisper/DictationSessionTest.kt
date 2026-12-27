@@ -115,6 +115,38 @@ class DictationSessionTest {
         assertTrue(released)
     }
 
+    private var askedForChat = 0
+
+    private fun sayWithChat(app: String) {
+        val s = DictationSession(ctx, listener, "", app, { _, done -> askedForChat++; done("Mom\nIs Priyanka coming?") }) { mic(8000) }
+        s.start()
+        waitFor("partial") { it == "partial um see" }
+        s.stop()
+        waitFor("final") { it.startsWith("final") }
+    }
+
+    private fun sentForCleanup() = generateSequence { server.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        .filter { "chat/completions" in it.path!! }.joinToString { it.body.readUtf8() }
+
+    @Test fun `the chat on screen stays on the phone unless the person turned it on`() {
+        sayWithChat("some.chat")
+        assertEquals(0, askedForChat)
+        assertFalse("Priyanka" in sentForCleanup())
+    }
+
+    @Test fun `the chat on screen helps when the person turned it on`() {
+        prefs.edit().putBoolean(DictationPrefs.KEY_READ_CHAT, true).commit()
+        sayWithChat("some.chat")
+        assertTrue("Priyanka" in sentForCleanup())
+    }
+
+    @Test fun `the chat is never read for a private box`() {
+        prefs.edit().putBoolean(DictationPrefs.KEY_READ_CHAT, true).commit()
+        sayWithChat("")
+        assertEquals(0, askedForChat)
+        assertFalse("Priyanka" in sentForCleanup())
+    }
+
     @Test fun `a dropped live connection falls back to the recording`() {
         liveRejects = true
         val s = session()

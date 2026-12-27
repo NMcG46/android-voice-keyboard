@@ -67,7 +67,8 @@ fun MainSettingsScreen(
     onClickPreferences: () -> Unit,
     onClickToolbar: () -> Unit,
     onClickGestureTyping: () -> Unit,
-    onClickAdvanced: () -> Unit,
+    onClickPrivacy: () -> Unit,
+    onClickPhysicalKeyboard: () -> Unit,
     onClickAppearance: () -> Unit,
     onClickLanguage: () -> Unit,
     onClickBack: () -> Unit,
@@ -216,7 +217,7 @@ fun MainSettingsScreen(
                     }
                 }
 
-                // Group 4: Other (Advanced, Updates, About)
+                // Group 4: Other (Privacy and backup, Physical keyboard, About)
                 PreferenceCategory(stringResource(R.string.settings_group_system))
                 Card(
                     modifier = Modifier
@@ -228,9 +229,14 @@ fun MainSettingsScreen(
                 ) {
                     Column {
                         Preference(
-                            name = stringResource(R.string.settings_screen_advanced),
-                            onClick = onClickAdvanced,
-                            icon = R.drawable.ic_settings_advanced
+                            name = stringResource(R.string.settings_screen_privacy),
+                            onClick = onClickPrivacy,
+                            icon = R.drawable.ic_settings_privacy
+                        ) { NextScreenIcon() }
+                        Preference(
+                            name = stringResource(R.string.settings_screen_physical_keyboard),
+                            onClick = onClickPhysicalKeyboard,
+                            icon = R.drawable.ic_ime_switcher
                         ) { NextScreenIcon() }
                         Preference(
                             name = stringResource(R.string.settings_screen_about),
@@ -251,7 +257,7 @@ private fun PreviewScreen() {
     initPreview(LocalContext.current)
     Theme(previewDark) {
         Surface {
-            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
     }
 }

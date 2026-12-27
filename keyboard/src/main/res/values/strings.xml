@@ -39,8 +39,10 @@
     <string name="settings_screen_correction">Text correction</string>
     <!-- Settings screen title for suggestions options -->
     <string name="settings_screen_suggestions">Suggestions</string>
-    <!-- Settings screen title for advanced settings -->
-    <string name="settings_screen_advanced">Advanced</string>
+    <!-- Settings screen title: incognito, what other apps may do, and backup -->
+    <string name="settings_screen_privacy">Privacy and backup</string>
+    <!-- Settings screen title for keyboards connected by cable or Bluetooth -->
+    <string name="settings_screen_physical_keyboard">Physical keyboard</string>
     <!-- Settings screen title for keyboard theme settings -->
     <string name="settings_screen_theme">Theme</string>
     <!-- Settings category for key press behaviour, keypress sound and vibration -->
@@ -67,7 +69,7 @@
     <string name="settings_group_typing">Typing</string>
     <!-- Main settings group header for optional features: AI integration and plugins (meaning "additional features") -->
     <string name="settings_group_extras">Extras</string>
-    <!-- Main settings group header: advanced settings, app updates, about the app -->
+    <!-- Main settings group header: privacy and backup, physical keyboard, about the app -->
     <string name="settings_group_system">System</string>
     <!-- Settings category title for Gesture Typing/Configuration -->
     <string name="settings_category_configuration">Configuration</string>
@@ -75,7 +77,7 @@
     <string name="settings_category_visuals">Visuals &amp; Preview</string>
     <!-- Settings category title for Gesture Typing/Behavior -->
     <!-- Settings category title for Gesture Typing/Advanced -->
-    <string name="settings_category_gestures_advanced">Advanced Gestures</string>
+    <string name="settings_category_gestures_advanced">More gestures</string>
     <!-- Settings category title for Touchpad options -->
     <!--  Option for enabling or disabling the split keyboard layout in portrait mode.-->
     <string name="enable_split_keyboard">Enable split keyboard</string>
@@ -244,7 +246,6 @@
     <string name="fine_tune_toolbar_title">Toolbar behavior</string>
     <string name="fine_tune_gesture_title">Gesture typing</string>
     <string name="fine_tune_swipes_title">Swipe gestures and touchpad</string>
-    <string name="fine_tune_advanced_title">Physical keyboards and experimental</string>
     <!-- Option to show the text to be entered as the middle middle suggestion -->
     <string name="center_suggestion_text_to_enter">Always use middle suggestion</string>
     <!-- Description for the center text to enter setting -->
@@ -2469,7 +2470,7 @@ New dictionary:
     <string name="closing_text_expander">Type less, say more.</string>
     <string name="closing_words">Your words, your way.</string>
     <string name="closing_storage">A little tidying goes a long way.</string>
-    <string name="closing_advanced">Curious? Have a look around.</string>
+    <string name="closing_privacy">What you type is yours.</string>
     <string name="closing_about">Thank you for typing with us.</string>
     <string name="closing_other">Made with care for your thumbs.</string>
 

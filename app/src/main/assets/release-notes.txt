@@ -1,3 +1,7 @@
+1.41
+- The keyboard's mic can now use the chat on your screen to get names and unclear words right, like the bubble can. It's off until you turn on "Use the chat for context" in Hold to Talk, because it sends the messages on screen to Google. It needs the bubble switched on.
+- "Advanced" is gone from the keyboard's settings. Everything in it now has a proper place, such as "Privacy and backup" and "Physical keyboard".
+
 1.38
 Size: 22.9 MB
 - Your settings and everything the app learned are safer. They're saved so that an update or a crash at a bad moment can't damage them, and every new version is now tested to keep them.

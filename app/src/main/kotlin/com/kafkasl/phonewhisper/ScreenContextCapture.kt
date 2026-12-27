@@ -20,7 +20,7 @@ object ScreenContextCapture {
     private const val MAX_CHAT_NODES = 400
     private const val MAX_READ_MS = 400L
     private const val MAX_BEFORE_CURSOR_CHARS = 500
-    private const val MAX_SCREEN_CHARS = 1400
+    internal const val MAX_SCREEN_CHARS = 1400
     private val NOISE_TIME_RE = Regex("^\\d{1,2}:\\d{2}(\\s?[AP]M)?$", RegexOption.IGNORE_CASE)
 
     fun capture(

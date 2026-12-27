@@ -37,9 +37,9 @@ class SettingsContainerTest {
     @Test
     fun searchJumpOpensTheScreenThatShowsTheSetting() {
         val expected = mapOf(
-            SettingsWithoutKey.APP_QUIRKS to SettingsDestination.Advanced,
+            SettingsWithoutKey.APP_QUIRKS to SettingsDestination.Privacy,
             helium314.keyboard.latin.settings.Settings.PREF_SOUND_ON to SettingsDestination.SoundVibration,
-            SettingsWithoutKey.BACKUP_RESTORE to SettingsDestination.Advanced,
+            SettingsWithoutKey.BACKUP_RESTORE to SettingsDestination.Privacy,
             helium314.keyboard.latin.settings.Settings.PREF_SAVE_SUBTYPE_PER_APP to SettingsDestination.Languages,
             helium314.keyboard.latin.settings.Settings.PREF_LANGUAGE_SWIPE_DISTANCE to SettingsDestination.GestureTyping,
             helium314.keyboard.latin.settings.Settings.PREF_CUSTOM_CURRENCY_KEY to SettingsDestination.Preferences,
