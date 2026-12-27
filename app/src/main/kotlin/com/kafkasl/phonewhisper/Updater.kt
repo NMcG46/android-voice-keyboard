@@ -59,6 +59,7 @@ object Updater {
         val percent: Int = 100)
 
     @Volatile private var busy = false
+    private val main = Handler(Looper.getMainLooper())
     private val waiting = mutableListOf<(Boolean) -> Unit>()
     /** Replaced in tests. */
     internal var updateUrl = BuildConfig.UPDATE_URL
@@ -83,7 +84,7 @@ object Updater {
             Stage.CHECKING -> "Looking for something new..."
             Stage.DOWNLOADING -> "Getting version $versionName for you: $percent%"
             Stage.READY -> "Version $versionName is here. It goes in by itself when you leave the app, or tap to get it now."
-            Stage.INSTALLING -> "Putting in version $versionName. The app closes for a moment, and then you're all set."
+            Stage.INSTALLING -> "Installing version $versionName. The app closes by itself when it's done."
             Stage.CONFIRM -> "Version $versionName is ready. Your phone just wants your OK."
             Stage.FAILED -> message
             Stage.CURRENT -> "You're all set with the newest version"
@@ -95,6 +96,10 @@ object Updater {
     /** Android's own "update this app?" screen, when it wants a tap first. */
     @Volatile var confirmIntent: Intent? = null
     @Volatile var onChange: (() -> Unit)? = null
+    /** Someone tapped Install, and the install hasn't started yet. */
+    @Volatile private var asked = false
+    /** Whether a tap on Install is being carried out right now. */
+    val isInstalling get() = asked || state.stage == Stage.INSTALLING
     /** Hears when an update is downloaded and can go in. */
     @Volatile var onReady: (() -> Unit)? = null
     /** The app screen in view, if any. Android only lets a visible screen open the installer. */
@@ -314,25 +319,48 @@ object Updater {
         }
     }
 
-    /** What the Install button does: open Android's confirmation if one is waiting, else get the newest version and install it. */
+    /**
+     * What the Install button does: get the newest version and install it. This also starts over when Android wanted
+     * a tap earlier, because it often allows the next try without showing its own window.
+     */
     fun installNow(screen: Activity) {
-        val confirm = confirmIntent
-        when {
-            !screen.packageManager.canRequestPackageInstalls() ->
-                SetupLinks.open(screen, SetupLinks.allowUpdates(screen))
-            confirm != null -> openConfirmation(screen, confirm)
-            else -> check(screen, asked = true) { ready -> if (ready) install(screen) }
+        if (isInstalling) return
+        if (!screen.packageManager.canRequestPackageInstalls()) {
+            SetupLinks.open(screen, SetupLinks.allowUpdates(screen))
+            return
+        }
+        asked = true
+        onChange?.invoke()
+        check(screen, asked = true) { ready ->
+            if (ready) install(screen)
+            asked = false
+            onChange?.invoke()
         }
     }
 
+    /** Android's own window, for the times it insists on one. The card behind it goes on showing the install. */
     private fun openConfirmation(screen: Activity, confirm: Intent) {
         try {
             // Android draws this one itself, so at least it fades in like the rest of the app.
             screen.startActivity(confirm, ActivityOptions.makeCustomAnimation(screen, R.anim.screen_in, R.anim.screen_still).toBundle())
+            confirmIntent = null
+            installing(screen, state.version)
         } catch (e: Exception) {
             confirmIntent = null
             set(screen, State(Stage.FAILED, state.version, message = "Your phone wouldn't open the installer. Tap to try again."))
         }
+    }
+
+    /** Says that the install is running, and stops waiting when Android never answers. */
+    private fun installing(ctx: Context, version: Int) {
+        val app = ctx.applicationContext
+        set(app, State(Stage.INSTALLING, version))
+        main.removeCallbacksAndMessages(null)
+        main.postDelayed({
+            if (state == State(Stage.INSTALLING, version)) {
+                set(app, State(Stage.FAILED, version, message = "Your phone hasn't answered about the update. Tap to try again."))
+            }
+        }, INSTALL_TIMEOUT_MS)
     }
 
     /**
@@ -359,12 +387,7 @@ object Updater {
             set(app, State(Stage.FAILED, version, message = "Your phone needs you to allow updates from this app. Tap to allow."))
             return
         }
-        set(app, State(Stage.INSTALLING, version))
-        Handler(Looper.getMainLooper()).postDelayed({
-            if (state == State(Stage.INSTALLING, version)) {
-                set(app, State(Stage.FAILED, version, message = "Your phone hasn't answered about the update. Tap to try again."))
-            }
-        }, INSTALL_TIMEOUT_MS)
+        installing(app, version)
         thread(name = "update-install") {
             try {
                 val installer = app.packageManager.packageInstaller
