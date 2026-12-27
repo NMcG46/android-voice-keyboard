@@ -75,14 +75,13 @@ class DetailsTest {
         assertEquals("jane.doe@outlook.com", offered("", box).first())
     }
 
-    @Test fun `an account name is one word that was typed`() {
-        fun name(opened: String, text: String, typed: String = text, box: BoxKind = chat) =
-            DetailsInBox().run { open(opened, box); see(text, typed, false); accountName(typed) }
-        assertEquals("janedoe88", name("", "janedoe88"))
-        assertEquals("janedoe88", name("", "janedoe", "janedoe88"))
-        assertEquals(null, name("janedoe88", "janedoe88"), "it was there before")
-        for (text in listOf("two words", "482913", "")) assertEquals(null, name("", text), text)
-        assertEquals(null, name("", "janedoe88", box = emailBox))
+    @Test fun `a password that is shown on the screen is not taken for a name`() {
+        // "show password" turns a box on a web page into an ordinary one, and often nothing else tells what is in it
+        val shown = kind(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_WEB_EDIT_TEXT)
+        val box = DetailsInBox()
+        box.open("", shown)
+        box.see("Tr0ub4dor", "Tr0ub4dor", false)
+        assertEquals(emptyList(), box.leave("Tr0ub4dor"))
     }
 
     @Test fun `offered whole, right away where asked for, after two letters elsewhere`() {

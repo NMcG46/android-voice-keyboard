@@ -15,7 +15,6 @@ import helium314.keyboard.latin.SuggestedWords
 import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.typed.LastTyped
-import helium314.keyboard.latin.utils.InputTypeUtils
 import helium314.keyboard.latin.utils.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,13 +33,11 @@ class MyDetails(private val ims: LatinIME) {
     // worker thread only
     private var loaded = false
     private val inBox = DetailsInBox()
-    private var leftBehind: LeftBehind? = null
 
     // main thread only
     private var connection: InputConnection? = null
     private var kind = BoxKind(emptySet(), false)
     private var typed = ""
-    private var appOfBox: String? = null
     private var deletedAt = 0L
     private var shown: List<Pair<SuggestedWordInfo, Offer>> = emptyList()
 
@@ -58,29 +55,16 @@ class MyDetails(private val ims: LatinIME) {
         }
         onBoxLeft()
         if (info == null || !mayUse(info)) return
-        if (InputTypeUtils.isAnyPasswordInputType(info.inputType)) return keepAccountName(info.packageName)
         val opened = ims.currentInputConnection ?: return
         val box = BoxKind.of(info)
         if (box.asked.isEmpty() && !box.free) return
         connection = opened
-        appOfBox = info.packageName
         kind = box
         worker.post {
             val first = !loaded
             load()
             inBox.open(textOf(opened) ?: "", box)
             if (first && known.isNotEmpty()) main.post { if (connection != null) ims.refreshDetails() } // the app may have started the box anew by now
-        }
-    }
-
-    private class LeftBehind(val name: String, val app: String?, val at: Long)
-
-    /** Few boxes say that they want a user name, but the one right before a password holds it. */
-    private fun keepAccountName(app: String?) {
-        worker.post {
-            val left = leftBehind ?: return@post
-            leftBehind = null
-            if (left.app == app && SystemClock.uptimeMillis() - left.at < SIGN_IN_MS) use(listOf(left.name to Detail.Kind.USERNAME))
         }
     }
 
@@ -104,11 +88,7 @@ class MyDetails(private val ims: LatinIME) {
         kind = BoxKind(emptySet(), false)
         val last = typed
         typed = ""
-        val app = appOfBox
-        worker.post {
-            leftBehind = inBox.accountName(last)?.let { LeftBehind(it, app, SystemClock.uptimeMillis()) }
-            use(inBox.leave(last))
-        }
+        worker.post { use(inBox.leave(last)) }
     }
 
     private fun read() {
@@ -230,7 +210,6 @@ class MyDetails(private val ims: LatinIME) {
     companion object {
         private const val READ_MS = 400L
         private const val BY_HAND_MS = 3000L
-        private const val SIGN_IN_MS = 60_000L
         private const val BEFORE = 200
         private const val LONGEST = 2000
         private const val MOST_ALONE = 3

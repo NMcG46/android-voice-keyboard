@@ -1,9 +1,9 @@
 1.37
 - No more incognito by itself. Some sign-in pages ask keyboards to go incognito, and then your saved email or user name didn't show up. Now it does.
-- User names are remembered when you type one right before a password.
 - Your saved email shows the moment you tap an email box. Before, the tools could cover it.
 - Suggestions from your password manager still come first.
 - Passwords, codes and card numbers are still never kept, and new words aren't learned where an app asks for that.
+- Private browser tabs use the same request, so an email, phone number or address typed there is remembered too. Remove any of it in keyboard settings > Suggestions > "My emails and numbers".
 - If you had incognito switched on, it's off now. You can turn it back on in the keyboard's menu.
 
 1.36

@@ -95,9 +95,6 @@ object Details {
         return found.toList()
     }
 
-    /** [text] if it can be the name of an account, for a box that was followed by one for a password. */
-    fun accountName(text: String): String? = text.trim().takeIf { USERNAME.matches(it) && it.any { char -> char.isLetter() } }
-
     /** Ten digits or with a country code, and nothing that could be a card number. */
     private fun isPhone(text: String): Boolean {
         val digits = text.filter { it.isDigit() }
@@ -194,13 +191,11 @@ class DetailsInBox {
     private var box = BoxKind(emptySet(), false)
     private var before = emptySet<String>()
     private var latest = ""
-    private var opened = ""
 
     /** What is already in the box wasn't typed now. */
     fun open(text: String, box: BoxKind) {
         this.box = box
         latest = text
-        opened = text
         before = Details.find(text, box).map { it.first }.toSet()
     }
 
@@ -216,12 +211,6 @@ class DetailsInBox {
         val found = if (byHand) emptyList() else found(typed)
         open("", box)
         return found
-    }
-
-    /** What was typed, if it is only an account name. Asked before [leave]. */
-    fun accountName(typed: String): String? {
-        if (!box.free || latest == opened) return null
-        return Details.accountName(if (typed.startsWith(latest)) typed else latest)
     }
 
     fun leave(typed: String): List<Pair<String, Detail.Kind>> = found(typed).also { open("", BoxKind(emptySet(), false)) }
