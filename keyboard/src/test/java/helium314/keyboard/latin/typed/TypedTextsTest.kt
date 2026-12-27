@@ -87,6 +87,18 @@ class TypedTextsTest {
         assertEquals(listOf("See you soon, bring the cake"), typed.texts)
     }
 
+    @Test fun `only a text that was still in the box is left behind, not one that was sent`() {
+        typed.open("")
+        type(long)
+        assertEquals(long, typed.leave())
+        typed.open("")
+        type("Sent already")
+        typed.see("")
+        assertEquals(null, typed.leave())
+        typed.open("Nobody touched this")
+        assertEquals(null, typed.leave())
+    }
+
     @Test fun `only the last five stay`() {
         for (i in 1..7) {
             typed.open("")

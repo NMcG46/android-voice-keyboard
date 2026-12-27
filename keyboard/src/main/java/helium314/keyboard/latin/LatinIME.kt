@@ -2116,7 +2116,13 @@ class LatinIME : InputMethodService(),
     }
 
     fun tryShowExternalSuggestion(): Boolean {
-        return tryShowMathSuggestion() || tryShowLastTyped() || tryShowClipboardSuggestion()
+        if (tryShowMathSuggestion()) return true
+        if (tryShowClipboardSuggestion()) {
+            // whoever copied something wants to paste that. The lost text stays in "Last typed", and doesn't take over later
+            lastTyped?.standDown()
+            return true
+        }
+        return tryShowLastTyped()
     }
 
     override val isExternalSuggestionVisible: Boolean

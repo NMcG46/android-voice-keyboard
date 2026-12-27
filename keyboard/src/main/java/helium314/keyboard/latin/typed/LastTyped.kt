@@ -93,10 +93,11 @@ class LastTyped(private val ims: LatinIME) {
         box = null
         readPending = false
         worker.post {
-            loaded().leave()
+            // only what was still in the box: a sent message left it empty, and must not come up in the next chat
+            val unsent = loaded().leave()
             publish()
             save()
-            loaded().texts.firstOrNull()?.let { main.post { leftOff = LeftOff(it, app, SystemClock.uptimeMillis()) } }
+            main.post { leftOff = unsent?.let { LeftOff(it, app, SystemClock.uptimeMillis()) } }
         }
     }
 
@@ -163,6 +164,12 @@ class LastTyped(private val ims: LatinIME) {
         dismissOffer()
         ims.onTextInput(text)
         worker.post { loaded().use(text); publish(); save() }
+    }
+
+    /** Something else has the place above the keys, and this isn't offered afterwards either. */
+    fun standDown() {
+        leftOff = null
+        offer = null
     }
 
     fun dismissOffer() {

@@ -36,10 +36,12 @@ class TypedTexts(saved: List<String> = emptyList()) {
         return kept?.takeIf { text.isBlank() }
     }
 
-    /** The box is left with its text. Text that nobody changed here is not kept. */
-    fun leave() {
+    /** The box is left with its text. Text that nobody changed here is not kept. Returns the kept text if it was still there. */
+    fun leave(): String? {
         if (changed) keep(if (keptOfBox == longest) longest else latest)
+        val left = keptOfBox?.takeIf { latest.isNotBlank() }
         startOver("")
+        return left
     }
 
     /** Text that was only taken away from the end was whole before that, otherwise the last version counts. */

@@ -400,6 +400,8 @@ class ClipboardHistoryManager(
                 lastPrimaryClipTimestamp = currentTimestamp
                 dontShowCurrentSuggestion = false
                 lastDismissedClipText = null
+                // "Bring back" may be standing where the copied text belongs
+                if (latinIME.mSettings.current.mSuggestClipboardContent) mainHandler.post { latinIME.lastTyped?.dismissOffer() }
 
                 // Immediately update suggestion strip on UI thread without waiting for background DB I/O
                 mainHandler.post {
