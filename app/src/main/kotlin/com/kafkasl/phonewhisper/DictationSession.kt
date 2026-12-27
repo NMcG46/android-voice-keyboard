@@ -476,6 +476,7 @@ class DictationSession internal constructor(
         thread(name = "dictation-discard") {
             diskClosed.await(5, TimeUnit.SECONDS)
             onDisk?.abortAndDelete()
+            RecordingStore.createWavFile(app, clipId).delete() // also what's left of one the phone had no room for
         }
     }
 

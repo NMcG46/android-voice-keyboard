@@ -216,9 +216,10 @@ object RecordingStore {
         val known = listClips(baseDir).map { File(it.wavPath).name }.toSet()
         recordingsDir(baseDir).listFiles { f -> f.name.endsWith(".wav") && f.name !in known && now - f.lastModified() > STRAY_AFTER_MS }
             .orEmpty().sortedByDescending { it.lastModified() }.take(MAX_CLIPS).forEach { f ->
+                val spokenAt = f.lastModified() // repairing changes it
                 // One that was never closed has an empty header, which speech services would read as no sound.
                 PcmWavFileRecorder.repairHeader(f)
-                upsertClip(baseDir, SavedClip(f.nameWithoutExtension, f.absolutePath, f.lastModified(), ((f.length() - 44) / 32000).toInt().coerceAtLeast(0),
+                upsertClip(baseDir, SavedClip(f.nameWithoutExtension, f.absolutePath, spokenAt, ((f.length() - 44) / 32000).toInt().coerceAtLeast(0),
                     "default", "EN", "en", "", null, STATUS_FAILED))
             }
     }

@@ -747,9 +747,11 @@ class BubbleTest {
 
     @Test fun `recordings that were never listed are found`() {
         val dir = RecordingStore.recordingsDir(ctx.filesDir)
-        File(dir, "stray.wav").writeBytes(ByteArray(44 + 64000))
-        RecordingStore.adoptStrays(ctx.filesDir, System.currentTimeMillis() + 3_600_000)
+        val spokenAt = 1_700_000_000_000
+        File(dir, "stray.wav").apply { writeBytes(ByteArray(44 + 64000)); setLastModified(spokenAt) }
+        RecordingStore.adoptStrays(ctx.filesDir)
         val clip = RecordingStore.listClips(ctx).single { it.id == "stray" }
+        assertEquals(spokenAt, clip.createdAtMs)
         assertEquals(2, clip.durationSec)
         assertEquals("RIFF", String(File(clip.wavPath).readBytes(), 0, 4))
     }
