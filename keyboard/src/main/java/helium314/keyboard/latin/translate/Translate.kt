@@ -28,6 +28,8 @@ object Translate {
     /** What to translate. Text that was typed goes back into its box, copied text is only for reading. */
     class Source(val text: String, val copied: Boolean, val selection: Boolean = false)
 
+    class Undo(val before: String, val after: String)
+
     /** The selection, else what is in the box, else what was copied. */
     fun source(selected: String?, typed: String?, copied: String?): Source? = when {
         !selected.isNullOrBlank() -> Source(selected, copied = false, selection = true)

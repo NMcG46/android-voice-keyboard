@@ -2109,6 +2109,13 @@ class LatinIME : InputMethodService(),
         return false
     }
 
+    private fun tryShowUndoTranslation(): Boolean {
+        val strip = suggestionStripView ?: return false
+        if (!inputLogic.canUndoTranslation()) return false
+        strip.setExternalSuggestionView(LastTypedViews.undoTranslation(this, strip), false)
+        return true
+    }
+
     /** Offers the text of a box that was just cleared. */
     private fun tryShowLastTyped(): Boolean {
         val strip = suggestionStripView ?: return false
@@ -2118,7 +2125,7 @@ class LatinIME : InputMethodService(),
     }
 
     fun tryShowExternalSuggestion(): Boolean {
-        if (tryShowMathSuggestion()) return true
+        if (tryShowUndoTranslation() || tryShowMathSuggestion()) return true
         if (tryShowClipboardSuggestion()) {
             // whoever copied something wants to paste that. The lost text stays in "Last typed", and doesn't take over later
             lastTyped?.standDown()
