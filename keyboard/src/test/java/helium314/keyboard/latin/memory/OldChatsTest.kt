@@ -87,6 +87,12 @@ class OldChatsTest {
         assertFalse(counts.phrases.keys.any { "code now" in it || "see or" in it })
     }
 
+    @Test fun `phrases stop at the end of a sentence and at what is not a word`() {
+        val counts = WordCounts().apply { add("Hi there. (so good), yes!no 5pm ok\nbye") }
+        assertEquals(setOf(" Hi", " Hi there", "Hi there", " so", " so good", "so good", " no", " bye"), counts.phrases.keys)
+        assertEquals(setOf("Hi", "so", "no", "bye"), counts.firsts.keys)
+    }
+
     private val known = setOf("the", "hello", "Monday", "don't", "I'm", "meet", "with", "see", "you", "I", "kill")
     private fun lesson(vararg texts: String, elsewhere: Set<String> = emptySet()) =
         ChatLesson.plan(WordCounts().apply { texts.forEach(::add) }, elsewhere) { it in known }

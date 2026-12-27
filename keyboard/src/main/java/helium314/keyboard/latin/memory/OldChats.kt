@@ -79,11 +79,21 @@ class OldChats {
 
     private fun add(who: String, text: String) {
         val name = who.trim().ifEmpty { return }
-        if (text.isBlank() || NOT_WRITTEN.containsMatchIn(text)) return
+        if (text.isBlank() || isByTheApp(text)) return
         val person = people.getOrPut(name) { if (people.size >= MOST_PEOPLE) return else Person() }
         if (inThisChat.add(name)) person.chats++
         person.messages++
         person.words.add(text.take(LONGEST_MESSAGE))
+    }
+
+    /** "Media omitted" and the like. Called for every message, and patterns are slow on Android, so it uses none. */
+    private fun isByTheApp(message: String): Boolean {
+        if (message.length > 150) return false
+        val text = message.trim()
+        return text.startsWith('<') && text.endsWith('>') || text == "null" || text == "Liked a message" || text.endsWith(" omitted")
+            || text.startsWith("This message was deleted") || text.startsWith("You deleted this message") || text.startsWith("You unsent a message")
+            || text.startsWith("Missed voice call") || text.startsWith("Missed video call")
+            || text.startsWith("Reacted ") && text.endsWith("to your message") || text.endsWith('.') && (" sent a " in text || " sent an " in text)
     }
 
     // --- WhatsApp ---
@@ -93,7 +103,7 @@ class OldChats {
         val text = StringBuilder()
         while (true) {
             val line = tidy(reader.readLine() ?: break)
-            val start = WHATSAPP.find(line)
+            val start = if (line.startsWith('[') || line.firstOrNull()?.isDigit() == true) WHATSAPP.find(line) else null
             if (start == null) {
                 if (text.length < LONGEST_MESSAGE) text.append('\n').append(line)
                 continue
@@ -110,7 +120,7 @@ class OldChats {
     }
 
     /** WhatsApp puts invisible marks and narrow spaces around dates and names. */
-    private fun tidy(line: String) = line.filter { it != '\u200E' && it != '\u200F' && it != '\uFEFF' }.replace('\u202F', ' ').replace('\u00A0', ' ')
+    private fun tidy(line: String) = if (line.none { it in "\u200E\u200F\uFEFF\u202F\u00A0" }) line else line.filter { it != '\u200E' && it != '\u200F' && it != '\uFEFF' }.replace('\u202F', ' ').replace('\u00A0', ' ')
 
     // --- Messenger and Instagram ---
 
@@ -254,9 +264,6 @@ class OldChats {
         private val READABLE = listOf(".txt", ".json", ".xml", ".html")
         /** "[1/15/24, 10:30:45 AM] ", "26.10.2025, 20:40 - " */
         private val WHATSAPP = Regex("^\\[?\\d{1,4}[./-]\\d{1,2}[./-]\\d{1,4},? +\\d{1,2}[:.]\\d{2}(?:[:.]\\d{2})?(?: ?[AaPp]\\.? ?[Mm]\\.?)?(?:\\] | - )")
-        /** Put there by the app. */
-        private val NOT_WRITTEN = Regex("^\\s*(?:<[^>]*>\\s*$|null\\s*$|(?:image|video|audio|sticker|GIF|document|Contact card) omitted|This message was deleted|You deleted this message" +
-            "|You unsent a message|Missed (?:voice|video) call|Reacted .{1,20} to your message|Liked a message\\s*$|.{1,60} sent an? (?:attachment|photo|video|sticker|link|GIF|voice message)\\.)")
         private val ESCAPED = Regex("&(#x[0-9a-fA-F]{1,6}|#\\d{1,7}|amp|lt|gt|quot|apos);")
         private val NAMED = mapOf("amp" to '&', "lt" to '<', "gt" to '>', "quot" to '"', "apos" to '\'')
     }
@@ -270,24 +277,63 @@ class WordCounts {
     /** How often a word began a sentence, where a capital says nothing about it. */
     val firsts = HashMap<String, Int>()
 
+    /** Goes letter by letter, as patterns are slow on Android and there can be years of chats. */
     fun add(text: String) {
-        for (sentence in SENTENCE_END.split(NOT_WORDS.replace(text, " \n "))) {
-            var before = listOf("") // up to two words, or the start of the sentence
-            var end = -1
-            for (match in WORD.findAll(sentence)) {
-                val word = match.value.replace('\u2019', '\'')
-                // letters stuck to a number or a sign are part of a code or a name for something
-                val glued = listOf(sentence.getOrNull(match.range.first - 1), sentence.getOrNull(match.range.last + 1)).any { it != null && (it.isDigit() || it in "_@#/\\") }
-                if (glued || word.length > LONGEST_WORD) { before = emptyList(); end = match.range.last; continue }
-                val follows = end < 0 || sentence.substring(end + 1, match.range.first).all { it == ' ' || it == ',' }
-                if (end < 0) count(firsts, word)
-                if (!follows) before = emptyList()
-                count(words, word)
-                for (i in before.indices) count(phrases, (before.drop(i) + word).joinToString(" "))
-                before = (before + word).takeLast(2)
-                end = match.range.last
+        var before = SENTENCE_START // up to two words, or the start of the sentence
+        var at = 0
+        while (at < text.length) {
+            val c = text[at]
+            if (c.isWhitespace()) {
+                if (c == '\n') before = SENTENCE_START
+                at++
+                continue
             }
+            var end = at
+            while (end < text.length && !text[end].isWhitespace()) end++
+            // everything up to the next space: a word with its signs, or an address or code
+            before = if (isAddress(text, at, end)) emptyList() else addPiece(text, at, end, before)
+            at = end
         }
+    }
+
+    private fun addPiece(text: String, from: Int, end: Int, wordsBefore: List<String>): List<String> {
+        var before = wordsBefore
+        var at = from
+        while (at < end) {
+            val c = text[at]
+            if (!c.isLetter()) {
+                if (c in ".!?:;") before = SENTENCE_START else if (c != ',') before = if (before === SENTENCE_START) before else emptyList()
+                at++
+                continue
+            }
+            var stop = at + 1
+            while (stop < end && (text[stop].isLetter() || Character.getType(text[stop]) == Character.NON_SPACING_MARK.toInt()
+                    || text[stop] in "'\u2019-" && stop + 1 < end && text[stop + 1].isLetter())) stop++
+            // letters stuck to a number or a sign are part of a code or a name for something
+            val glued = at > from && isGlue(text[at - 1]) || stop < end && isGlue(text[stop])
+            if (glued || stop - at > LONGEST_WORD) before = emptyList() else {
+                val word = text.substring(at, stop).replace('\u2019', '\'')
+                if (before === SENTENCE_START) count(firsts, word)
+                count(words, word)
+                if (before.size == 2) count(phrases, "${before[0]} ${before[1]} $word")
+                if (before.isNotEmpty()) count(phrases, "${before.last()} $word")
+                before = if (before.isEmpty()) listOf(word) else listOf(before.last(), word)
+            }
+            at = stop
+        }
+        return before
+    }
+
+    private fun isGlue(c: Char) = c.isDigit() || c in "_@#/\\"
+
+    /** Web and mail addresses. */
+    private fun isAddress(text: String, from: Int, end: Int): Boolean {
+        if (text.startsWith("www.", from, true)) return true
+        for (i in from + 1 until end - 1) {
+            if (text[i] == '@' || text[i] == ':' && text.startsWith("://", i)) return true
+            if (text[i] == '.' && ENDINGS.any { text.startsWith(it, i + 1, true) && text.getOrNull(i + 1 + it.length)?.isLetter() != true }) return true
+        }
+        return false
     }
 
     private fun count(counts: HashMap<String, Int>, key: String) {
@@ -302,9 +348,8 @@ class WordCounts {
         }
 
         val WORD = Regex("\\p{L}+(?:['\u2019-]\\p{L}+)*")
-        private val SENTENCE_END = Regex("[.!?:;\\n]+")
-        /** Web and mail addresses. */
-        private val NOT_WORDS = Regex("(?i)\\b(?:https?://|www\\.)\\S+|\\S+@\\S+|\\b[a-z0-9-]+\\.(?:com|net|org|io|co|gov|edu)\\b\\S*")
+        private val SENTENCE_START = listOf("")
+        private val ENDINGS = listOf("com", "net", "org", "io", "co", "gov", "edu")
         private const val LONGEST_WORD = 30
         private const val MOST = 150_000
     }

@@ -64,7 +64,7 @@ class MainActivity : AppCompatActivity() {
     /** How far down each page was, for coming back to it. */
     private val scrolls = mutableMapOf<Page, Int>()
     private val parts by lazy { Parts(this) }
-    private val headStart = HeadStart(this, ::say)
+    private val headStart = HeadStart(this, ::refresh)
     private var page = Page.HOME
     /** Brings what the page in view says up to date. */
     private var refreshers = mutableListOf<() -> Unit>()
@@ -543,7 +543,7 @@ class MainActivity : AppCompatActivity() {
         }
         column.add(parts.card(*rows.toTypedArray()))
         column.add(parts.label("A head start"), 4)
-        column.add(parts.card(parts.row(Icon.CHAT, "Learn from old chats", "WhatsApp, Messenger, text messages or SwiftKey") { headStart.offer() }))
+        column.add(parts.card(row(Icon.CHAT, "Learn from old chats", { headStart.status.ifEmpty { "WhatsApp, Messenger, text messages or SwiftKey" } }) { headStart.offer() }))
         column.add(parts.label("If your phone is lost or replaced"), 4)
         column.add(parts.card(
             live(parts.switchRow(Icon.PHONE, "Back up to Google", " ", Memory.isOn(prefs())) {

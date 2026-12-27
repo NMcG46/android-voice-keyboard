@@ -16,7 +16,7 @@ import kotlin.concurrent.thread
  * The files are read here on the phone, only the person's own messages count, and nothing but words is kept.
  * Create it together with the [screen], as Android requires for picking files.
  */
-class HeadStart(private val screen: AppCompatActivity, private val say: (String) -> Unit) {
+class HeadStart(private val screen: AppCompatActivity, private val changed: () -> Unit) {
     enum class Source(val title: String, val steps: String, val link: String? = null) {
         WHATSAPP("WhatsApp", "1. Open a chat you write in a lot, then tap the three dots, More, Export chat.\n" +
             "2. Pick Without media, and save the file to My Files or Google Drive.\n" +
@@ -33,10 +33,19 @@ class HeadStart(private val screen: AppCompatActivity, private val say: (String)
             "3. Come back here and choose the file.", "https://onedrive.live.com"),
     }
 
+    /** What it's doing or did last, as years of chats can take a minute. Empty before the first time. */
+    var status = ""
+        private set
     private var busy = false
     private val picker = screen.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) read(it) }
 
+    private fun say(words: String) {
+        status = words
+        changed()
+    }
+
     fun offer() {
+        if (busy) return
         val all = Source.entries
         Sheet(screen, "Learn from old chats")
             .text("Gives the keyboard a head start with how you already write. Only your own messages count, they're read on your phone, and it keeps just your words. They're not sent anywhere, except in your encrypted backup if that's on.")
@@ -67,9 +76,9 @@ class HeadStart(private val screen: AppCompatActivity, private val say: (String)
     }
 
     private fun read(files: List<Uri>) {
-        if (busy) return say("Still reading the last one")
+        if (busy) return
         busy = true
-        say("Reading...")
+        say("Reading your messages. You can keep using your phone.")
         thread {
             val chats = OldChats()
             var broken = 0
@@ -97,7 +106,7 @@ class HeadStart(private val screen: AppCompatActivity, private val say: (String)
                 Sheet(screen, "Which one is you?").text("Only your own messages are used.").choices(names, -1) {
                     picked = true
                     learn(listOfNotNull(mine, chats.people[names[it]]).map { p -> p.words }, chats.learnedWords)
-                }.onClose { if (!picked) busy = false }.show()
+                }.onClose { if (!picked) { busy = false; say("") } }.show()
             }
             mine != null || chats.learnedWords.isNotEmpty() -> learn(listOfNotNull(mine?.words), chats.learnedWords)
             else -> {
@@ -112,7 +121,7 @@ class HeadStart(private val screen: AppCompatActivity, private val say: (String)
     }
 
     private fun learn(counts: List<WordCounts>, learnedElsewhere: Set<String>) {
-        say("Learning...")
+        say("Learning your words. You can keep using your phone.")
         val app = screen.applicationContext
         thread {
             val words = try {
@@ -126,8 +135,8 @@ class HeadStart(private val screen: AppCompatActivity, private val say: (String)
                 say(when (words) {
                     -1 -> "That didn't work. Try again."
                     0 -> "Nothing new to learn here"
-                    1 -> "Learned 1 word"
-                    else -> "Learned from $words of your words"
+                    1 -> "Done. Learned 1 word."
+                    else -> "Done. Learned from $words of your words."
                 })
             }
         }
