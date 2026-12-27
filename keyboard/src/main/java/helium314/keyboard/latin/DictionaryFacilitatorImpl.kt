@@ -898,7 +898,8 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                 // ==========================================
                 var effectiveHistoryWeight = historyWeight
                 if (dictType == Dictionary.TYPE_USER_HISTORY && ngramContext.isValid && composedData.mTypedWord.isEmpty()
-                    && (sessionWordBoost?.getCount(word) ?: 0) < 2) {
+                    && (sessionWordBoost?.getCount(word) ?: 0) < 2 // only knows the last weeks, and nothing from old chats
+                    && dictionary.getFrequency(word) <= WRITTEN_ONCE) {
                     val maxMainScore = suggestions
                         .filter { it.mSourceDict?.mDictType == Dictionary.TYPE_MAIN }
                         .maxOfOrNull { it.mScore } ?: 0
@@ -1220,6 +1221,8 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
         // HACK: This threshold is being used when adding a capitalized entry in the User History dictionary.
         private const val CAPITALIZED_FORM_MAX_PROBABILITY_FOR_INSERT = 140
+        // What the engine gives a word of the history after its first use. More uses give more, and time takes it away again.
+        private const val WRITTEN_ONCE = 111
         // reading a large learning history word by word takes longer than the usual 100 ms
         private const val LEARNED_WORDS_TIMEOUT_MS = 3000L
 

@@ -8,6 +8,7 @@ Except for the encrypted backup described below, this never leaves it.
 
 - **On-phone speech:** without a key, your voice and the cleanup of your words stay on the phone.
 - **What you type:** your clipboard history and the words the keyboard learns.
+- **Old chats:** if you pick a chat file to learn from, it is read on your phone and only your own words are kept with the ones the keyboard learns. The file itself and what other people wrote are not.
 - **Emails, phone numbers, street addresses and user names** you type, so the keyboard can offer them again. This includes private browser tabs. See, remove or turn this off under keyboard settings > Suggestions.
 - **Last typed:** the last 5 texts you typed, so you can bring one back. It can be turned off, and skips boxes that ask keyboards not to learn.
 - **Words on your screen:** if the bubble is on and you use our keyboard, it reads the text of the app you're typing in, to suggest better words. This is on from the start and can be turned off in keyboard settings. The text is only held in memory, never saved or sent.

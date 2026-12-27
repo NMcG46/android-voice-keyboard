@@ -10,6 +10,8 @@ import helium314.keyboard.keyboard.KeyboardId
 import helium314.keyboard.keyboard.KeyboardLayoutSet
 import helium314.keyboard.latin.common.StringUtils
 import helium314.keyboard.latin.inputlogic.InputLogic
+import helium314.keyboard.latin.memory.ChatLesson
+import helium314.keyboard.latin.memory.WordCounts
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.suggestions.CleanWords
@@ -113,6 +115,22 @@ class SuggestQualityTest {
         for (typed in listOf("nut", "dog", "mat", "cat", "gonna", "del", "bus", "hell", "damn", "bot", "dame"))
             assertEquals(typed, corrected("", typed))
         assertFalse(offers("", "definately").any { ' ' in it })
+    }
+
+    @Test fun `old chats give it a head start`() {
+        assertFalse("Kelvorin" in offers("", "kelv"))
+        val chat = WordCounts()
+        repeat(6) { chat.add("I will call Kelvorin tomorrow") }
+        repeat(6) { chat.add("see you at the wibblehouse") }
+        ChatLesson.teach(ime, chat, setOf("Quabbert"))
+        facilitator.forEachWord("history") { _, _ -> }
+        suggest.clearNextWordSuggestionsCache()
+        assertTrue("Kelvorin" in offers("I will call", "kelv").take(3), "${offers("I will call", "kelv")}")
+        assertTrue("Kelvorin" in offers("I will call").take(3), "${offers("I will call")}")
+        assertTrue("wibblehouse" in offers("at the", "wib").take(3), "${offers("at the", "wib")}")
+        assertTrue("Quabbert" in offers("", "quab").take(3), "${offers("", "quab")}")
+        assertEquals("the", corrected("", "teh"))
+        assertEquals("you", offers("how are").first())
     }
 
     @Test fun `it learns new words and phrases by the third time`() {
