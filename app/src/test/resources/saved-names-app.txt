@@ -31,3 +31,6 @@ Learner.KEY=learned_words
 Learner.KEY_ON=learn_from_fixes
 Look.KEY_MODE=look_mode
 SetupActivity.KEY_DONE=setup_done
+Memory.KEY_BACK=memory_backup_back
+Memory.KEY_ON=memory_backup
+Memory.KEY_SENT=memory_backup_sent

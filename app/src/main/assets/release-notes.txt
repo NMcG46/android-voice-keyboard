@@ -1,9 +1,9 @@
 1.39
-- Lose your phone, keep your memory. Your phone's own Google backup now keeps what the app learned: your words, name fixes, writing style, settings, and your saved emails, phone numbers and addresses.
+- Lose your phone, keep your memory. Your phone's own Google backup now keeps what the app learned: your words, name fixes, writing style, settings, and your saved emails, user names, phone numbers and addresses, also those typed in private browser tabs.
 - It's encrypted with your screen lock before it leaves your phone. Without a screen lock, nothing is sent.
 - Passwords, your Google key, recordings, clipboard history and your last typed texts are never in it.
 - On a new phone, restore your Google backup, then install Hold to Talk. Your words come back with it.
-- See when it last ran, or turn it off: Your words > "Back up to Google".
+- It's on from the start. See when it last ran, or turn it off: Your words > "Back up to Google". Copying straight from phone to phone brings everything along even when it's off.
 
 1.38
 Size: 22.9 MB

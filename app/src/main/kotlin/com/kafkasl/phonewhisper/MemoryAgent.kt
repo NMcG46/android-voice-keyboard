@@ -8,6 +8,7 @@ import android.app.backup.FullBackupDataOutput
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.text.format.DateUtils
 import helium314.keyboard.latin.memory.MemoryBackup
 import java.io.File
@@ -22,6 +23,8 @@ class MemoryAgent : BackupAgent() {
     override fun onRestore(data: BackupDataInput?, appVersionCode: Int, newState: ParcelFileDescriptor?) {}
 
     override fun onFullBackup(data: FullBackupDataOutput) {
+        // Android ends the app after a backup, which must not cost anyone a word.
+        Memory.waitWhile(Memory::isBusy)
         val toPhone = data.transportFlags and FLAG_DEVICE_TO_DEVICE_TRANSFER != 0
         val encrypted = data.transportFlags and FLAG_CLIENT_SIDE_ENCRYPTION_ENABLED != 0
         val prefs = Memory.prefs(this)
@@ -53,6 +56,19 @@ object Memory {
     const val KEY_ON = "memory_backup"
     const val KEY_SENT = "memory_backup_sent"
     const val KEY_BACK = "memory_backup_back"
+
+    /** Android gives up on a backup after 5 minutes. The recording is on the phone by then, whatever happens. */
+    private const val LONGEST_WAIT_MS = 4 * 60_000L
+
+    /** Someone is dictating, words are still on their way, or an update is going in. */
+    fun isBusy() = WhisperAccessibilityService.instance?.isDictating == true || MicKeyDictation.running != null ||
+        Repair.isWorking() || Updater.state.stage == Updater.Stage.INSTALLING
+
+    /** Holds up the thread Android backs up on, never the main one. */
+    internal fun waitWhile(busy: () -> Boolean, longest: Long = LONGEST_WAIT_MS, step: Long = 500) {
+        val end = SystemClock.elapsedRealtime() + longest
+        while (busy() && SystemClock.elapsedRealtime() < end) Thread.sleep(step)
+    }
 
     enum class Plan { NOTHING, EMPTY, ALL }
 

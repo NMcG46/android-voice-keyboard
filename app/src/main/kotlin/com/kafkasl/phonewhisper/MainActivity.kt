@@ -554,11 +554,11 @@ class MainActivity : AppCompatActivity() {
     private fun explainMemory() {
         val samsung = Build.MANUFACTURER.equals("samsung", true)
         Sheet(this, "How the backup works")
-            .text("Your phone's own Google backup keeps what the app learned: words, name fixes, writing style, settings, and your saved emails, phone numbers and addresses. " +
+            .text("Your phone's own Google backup keeps what the app learned: words, name fixes, writing style, settings, and your saved emails, user names, phone numbers and addresses, also those typed in private browser tabs. " +
                 "Your screen lock encrypts it before it leaves the phone.\n\n" +
                 "Never included: passwords, your Google key, recordings, clipboard history and your last typed texts.\n\n" +
                 "To run it now, open Settings, then ${if (samsung) "Accounts and backup, then Back up data under Google Drive" else "search for Backup"}, and tap Back up now.\n\n" +
-                "On a new phone, set it up with the same Google account and restore your backup, then install Hold to Talk. Your words come back with it.")
+                "On a new phone, set it up with the same Google account and restore your backup, then install Hold to Talk. Your words come back with it. Copying straight from phone to phone brings them along too, even when this is off.")
             .button("Done", Kind.SOFT)
             .button("Settings") { SetupLinks.open(this, Intent(android.provider.Settings.ACTION_SETTINGS)) }
             .show()

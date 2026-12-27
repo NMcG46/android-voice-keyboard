@@ -69,6 +69,7 @@ class MemoryBackupTest {
     @Test fun `keys, recordings, clipboard and typed texts never leave`() {
         val keys = listOf(AppPrefs.KEY_GEMINI_API_KEY, AppPrefs.KEY_ELEVENLABS_API_KEY, AppPrefs.KEY_CLEANUP_API_KEY)
         app.edit().apply { keys.forEach { putString(it, "SECRET") } }.commit()
+        app.edit().putString(AppPrefs.KEY_CLEANUP_BASE_URL, "https://me:SECRET@example.com/v1").putString("other_url", "https://example.com/v1?key=SECRET").commit()
         keyboard.edit().putString("pinned_clips", "SECRET").putString("groq_token", "SECRET").commit()
         file("recordings/a.wav", "SECRET")
         file("clipboard_images/img_1.jpg", "SECRET")
@@ -103,6 +104,22 @@ class MemoryBackupTest {
         assertTrue(sent.keys.any { it.endsWith("en.body") })
         assertTrue(sent.values.sumOf { it.size.toLong() } <= MemoryBackup.MOST_BYTES)
         assertTrue(sent.keys.none { it.endsWith("custom_background_image") })
+    }
+
+    @Test fun `an ordinary service address goes along`() {
+        app.edit().putString(AppPrefs.KEY_CLEANUP_BASE_URL, AppPrefs.DEFAULT_CLEANUP_BASE_URL).commit()
+        send()
+        newPhone()
+        assertEquals(AppPrefs.DEFAULT_CLEANUP_BASE_URL, app.getString(AppPrefs.KEY_CLEANUP_BASE_URL, null))
+    }
+
+    @Test fun `a backup waits for a dictation, but not for ever`() {
+        var asked = 0
+        Memory.waitWhile({ ++asked < 5 }, longest = 60_000, step = 1)
+        assertEquals(5, asked)
+        val real = java.util.concurrent.CompletableFuture.runAsync { Memory.waitWhile({ true }, longest = 0, step = 1) }
+        real.get(5, java.util.concurrent.TimeUnit.SECONDS)
+        assertFalse(Memory.isBusy())
     }
 
     @Test fun `only an encrypted copy goes to the cloud`() {

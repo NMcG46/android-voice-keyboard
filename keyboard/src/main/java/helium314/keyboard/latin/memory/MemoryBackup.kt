@@ -51,6 +51,10 @@ object MemoryBackup {
         && !key.startsWith("pref_extracted_asset") && key != "pref_gesture_lib_just_installed" // about files that are not in the backup
         && listOf("api_key", "apikey", "secret", "password").none { it in key.lowercase() } && !key.lowercase().endsWith("token")
 
+    /** A web address with a login or a key inside it. */
+    private val login = Regex("(?i)^\\s*[a-z]+://([^/]*@|\\S*\\?\\S*=)\\S*\\s*$")
+    internal fun mayHoldLogin(value: String) = login.matches(value)
+
     /**
      * Hands every file that belongs in the backup to [send]. [more] are settings kept outside the keyboard, and [skip]
      * says which of them stay here.
@@ -158,6 +162,7 @@ object MemoryBackup {
     internal fun toJson(settings: Map<String, *>): String {
         val all = JSONObject()
         for ((key, value) in settings) {
+            if (value is String && mayHoldLogin(value)) continue
             val (type, plain) = when (value) {
                 is Boolean -> "boolean" to value
                 is Int -> "int" to value

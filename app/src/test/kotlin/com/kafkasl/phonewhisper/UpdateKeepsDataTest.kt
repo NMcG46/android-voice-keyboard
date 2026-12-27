@@ -15,7 +15,7 @@ import java.lang.reflect.Modifier
 class UpdateKeepsDataTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
 
-    private fun names() = listOf(AppPrefs, DictationPrefs, Learner, Look, SetupActivity).flatMap { owner ->
+    private fun names() = listOf(AppPrefs, DictationPrefs, Learner, Look, SetupActivity, Memory).flatMap { owner ->
         val type = if (owner is SetupActivity.Companion) SetupActivity::class.java else owner.javaClass
         type.declaredFields
             .filter { Modifier.isStatic(it.modifiers) && it.type == String::class.java && (it.name.startsWith("KEY") || it.name == "PREFS_NAME") }

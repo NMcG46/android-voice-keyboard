@@ -183,6 +183,8 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
     }
 
+    val isDictating get() = state == State.RECORDING || state == State.POLISHING
+
     /** An update restarts this app, so it waits until nobody is typing, dictating or looking at it. */
     private fun installWhenQuiet() {
         if (state != State.IDLE || MicKeyDictation.running != null || Repair.isWorking() || PhoneBackup.downloading || !Updater.hasUpdate(this) || keyboardWindow() != null) return
