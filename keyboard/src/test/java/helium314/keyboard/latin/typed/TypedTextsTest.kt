@@ -99,6 +99,15 @@ class TypedTextsTest {
         assertEquals(null, typed.leave())
     }
 
+    @Test fun `a text that is replaced by its translation stays`() {
+        typed.open("")
+        type(long)
+        typed.replaced(long)
+        typed.see("Nos vemos a las seis")
+        typed.leave()
+        assertEquals(listOf("Nos vemos a las seis", long), typed.texts)
+    }
+
     @Test fun `only the last five stay`() {
         for (i in 1..7) {
             typed.open("")

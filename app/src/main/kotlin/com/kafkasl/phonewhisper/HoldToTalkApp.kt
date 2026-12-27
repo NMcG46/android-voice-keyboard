@@ -11,6 +11,7 @@ import android.os.UserManager
 import helium314.keyboard.keyboard.KeyboardLook
 import helium314.keyboard.latin.App
 import helium314.keyboard.latin.suggestions.Conversation
+import helium314.keyboard.latin.translate.Translate
 import helium314.keyboard.latin.typed.LastTyped
 import helium314.keyboard.latin.voice.KeyboardDictation
 
@@ -43,6 +44,7 @@ class HoldToTalkApp : App() {
         super.onCreate()
         KeyboardDictation.factory = ::MicKeyDictation
         KeyboardDictation.corrections = ::followFixes
+        Translate.service = Translator
         KeyboardDictation.onKeyboardOpen = {
             if (users.isUserUnlocked) {
                 StartTone.ready(this)

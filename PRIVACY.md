@@ -17,6 +17,7 @@ Passwords, codes and card numbers are never kept on purpose.
 
 - **Online speech, only if you add your own key:** your voice goes straight from your phone to the service you chose. With cleanup on, the words, your word list and style note, the text just before the cursor, and your last few dictations in that app go along. Text from password boxes never does. On Gemini's free plan, Google may use what it receives to improve its products, and people may review it.
 - **Messages on your screen** go along with online speech only if you turn on "Use the chat for context". It's off at first.
+- **Translate**, only if you added your own key and only when you open it: the selected text, the message in the box, or the text you copied goes to the service that cleans up your words, which is Google unless you changed it. The names on your word list go along so they stay as they are. It asks you the first time, never works in password boxes, and the app saves neither the request nor the answer. The free plan note above counts here too.
 - **GIF search:** the words you search for, your country, and your internet address go to KLIPY when you open or search GIFs.
 - **Updates:** the app asks GitHub for the newest version when you open it, and every few hours in the background.
 - **Speech download:** about 104 MB from GitHub, one time.

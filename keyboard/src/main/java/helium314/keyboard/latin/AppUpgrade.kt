@@ -665,6 +665,8 @@ object AppUpgrade {
         if (oldVersion <= 4460 && !prefs.contains(Settings.PREF_AUTOMATION_BROADCASTS)) {
             prefs.edit { putBoolean(Settings.PREF_AUTOMATION_BROADCASTS, oldVersion > 0) }
         }
+        // Translate came with 1.42
+        if (oldVersion < 1_000_042) helium314.keyboard.keyboard.MenuTile.addNew(prefs, helium314.keyboard.keyboard.MenuTile.TRANSLATE)
         upgradeToolbarPrefs(prefs)
         LayoutUtilsCustom.onLayoutFileChanged() // just to be sure
         prefs.edit { putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE) }

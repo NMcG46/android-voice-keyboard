@@ -44,6 +44,12 @@ class TypedTexts(saved: List<String> = emptyList()) {
         return left
     }
 
+    /** Keeps the box's [text] as it is, because something other than typing is about to replace it. */
+    fun replaced(text: String) {
+        keep(text)
+        startOver(text)
+    }
+
     /** Text that was only taken away from the end was whole before that, otherwise the last version counts. */
     private fun whole() = if (longest.startsWith(latest)) longest else latest
 

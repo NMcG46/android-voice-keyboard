@@ -1599,8 +1599,8 @@ New dictionary:
 \n\t• The file is located in /data/user_de/0/package_id/shared_prefs/ though this may depend on the device and Android version. &lt;br&gt; &lt;br&gt;
 \n&lt;i&gt;&lt;b&gt;Debug mode / debug APK&lt;/b&gt;&lt;/i&gt; &lt;br&gt; &lt;br&gt;
 \n► Long-press a suggestion to show the source dictionary. &lt;br&gt; &lt;br&gt;
-\n► When using debug APK, you can find Debug Settings within the Advanced Preferences,though the usefulness is limited except for dumping dictionaries into the log. &lt;br&gt;
-\n\t• For a release APK, you need to tap the version in &lt;i&gt;About&lt;/i&gt; several times, then you can find debug settings in &lt;i&gt;Advanced Preferences&lt;/i&gt;. &lt;br&gt;
+\n► When using debug APK, you can find Debug Settings within &lt;i&gt;About&lt;/i&gt;, though the usefulness is limited except for dumping dictionaries into the log. &lt;br&gt;
+\n\t• For a release APK, you need to tap the version in &lt;i&gt;About&lt;/i&gt; several times, then the debug settings show up below it. &lt;br&gt;
 \n\t• When enabling &lt;i&gt;Show suggestion infos&lt;/i&gt;, suggestions will have some tiny numbers on top showing some internal score and source dictionary. &lt;br&gt; &lt;br&gt;
 \n► In the event of an application crash, you will be prompted whether you want the crash logs when you open the Settings. &lt;br&gt; &lt;br&gt;
 \n► When using multilingual typing, space bar will show an confidence value used for determining the currently used language. &lt;br&gt; &lt;br&gt;
@@ -2474,6 +2474,16 @@ New dictionary:
     <string name="closing_about">Thank you for typing with us.</string>
     <string name="closing_other">Made with care for your thumbs.</string>
 
+    <!-- Translate, in the keyboard's menu -->
+    <string name="translate_typed">Your message in another language</string>
+    <string name="translate_copied">What you copied, translated</string>
+    <string name="translate_empty">Type a message first, or copy one you got. Then open Translate again.</string>
+    <string name="translate_too_long">That\u2019s too long to translate at once. Select a part of it and try again.</string>
+    <string name="translate_ask">Translate sends this text to Google, with your own free Google key. On the free plan, Google may use it to improve its products. Nothing is sent until you open Translate.</string>
+    <string name="translate_allow">OK, translate</string>
+    <string name="translate_working">Translating\u2026</string>
+    <string name="translate_use">Use this</string>
+    <string name="translate_set_up">Set it up</string>
     <!-- GIFs -->
     <string name="gif">GIF</string>
     <string name="menu_gif">GIFs</string>

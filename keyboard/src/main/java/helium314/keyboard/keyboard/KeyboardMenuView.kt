@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -42,6 +43,7 @@ import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.gif.Klipy
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.translate.Translate
 import helium314.keyboard.latin.utils.ToolbarKey
 import helium314.keyboard.latin.utils.dpToPx
 import helium314.keyboard.latin.utils.prefs
@@ -52,6 +54,7 @@ enum class MenuTile(val key: ToolbarKey?, @StringRes val label: Int, @DrawableRe
     CLIPBOARD(ToolbarKey.CLIPBOARD, R.string.clipboard),
     LAST_TYPED(null, R.string.menu_last_typed, R.drawable.ic_keyboard_last_typed),
     GIF(ToolbarKey.GIF, R.string.menu_gif),
+    TRANSLATE(null, R.string.translate, R.drawable.ic_translate_rounded),
     SIZE(null, R.string.menu_size, R.drawable.ic_keyboard_size),
     COLORS(null, R.string.menu_colors, R.drawable.ic_keyboard_colors),
     SOUND(null, R.string.menu_sound, R.drawable.ic_keyboard_sound),
@@ -72,7 +75,13 @@ enum class MenuTile(val key: ToolbarKey?, @StringRes val label: Int, @DrawableRe
     val staysOpen get() = this == AUTOCORRECT || this == INCOGNITO || this == SOUND || this == VIBRATION
 
     companion object {
-        val available get() = if (Klipy.isAvailable) entries.toList() else entries - GIF
+        val available get() = entries.filter { it != GIF || Klipy.isAvailable }
+
+        /** Puts a [tile] that is new in this version into a menu that was rearranged before. */
+        fun addNew(prefs: SharedPreferences, tile: MenuTile) {
+            val saved = prefs.getString(Settings.PREF_MENU_TILES, null)?.split(",") ?: return
+            if (tile.name !in saved) prefs.edit { putString(Settings.PREF_MENU_TILES, (saved.take(4) + tile.name + saved.drop(4)).joinToString(",")) }
+        }
         private val shownByDefault get() = available - setOf(TOUCHPAD, SPLIT, REDO)
 
         fun shown(prefs: SharedPreferences): List<MenuTile> =
@@ -123,6 +132,8 @@ class KeyboardMenuView @JvmOverloads constructor(
 
     fun close() {
         removeCallbacks(buildKeys)
+        stopTranslating?.run()
+        stopTranslating = null
         if (isResizing && wantedScale > 0f) setScale(wantedScale)
         isResizing = false
         animate().cancel()
@@ -141,6 +152,8 @@ class KeyboardMenuView @JvmOverloads constructor(
     // ---- tiles ----
 
     private fun showTiles() {
+        stopTranslating?.run()
+        stopTranslating = null
         removeAllViews()
         setBackgroundColor(colors.get(ColorType.MAIN_BACKGROUND))
         val pages = MenuTile.shown(prefs).chunked(TILES_PER_PAGE)
@@ -244,6 +257,7 @@ class KeyboardMenuView @JvmOverloads constructor(
         when (tile) {
             MenuTile.SIZE -> showSize()
             MenuTile.LAST_TYPED -> showLastTyped()
+            MenuTile.TRANSLATE -> showTranslate()
             MenuTile.COLORS -> {
                 switcher.closeMenu()
                 switcher.latinIME?.launchSettings("make_it_yours")
@@ -396,6 +410,113 @@ class KeyboardMenuView @JvmOverloads constructor(
         gravity = Gravity.CENTER_HORIZONTAL
         topMargin = 10.dp
         bottomMargin = 10.dp
+    }
+
+    // ---- translate ----
+
+    private var stopTranslating: Runnable? = null
+
+    /** Translates what is in the box, or what was copied if the box is empty. */
+    private fun showTranslate() {
+        val ime = KeyboardSwitcher.getInstance().latinIME ?: return
+        val values = Settings.getValues()
+        val source = if (values.mInputAttributes.mIsPasswordField) null
+            else ime.inputLogic.textToTranslate() ?: Translate.source(null, null, ime.clipboardHistoryManager.copiedText())
+        when {
+            source == null -> translateNote(R.string.translate_empty)
+            source.text.length > Translate.MAX_CHARS -> translateNote(R.string.translate_too_long)
+            !prefs.getBoolean(Settings.PREF_TRANSLATE_ALLOWED, Defaults.PREF_TRANSLATE_ALLOWED) -> translateNote(R.string.translate_ask, R.string.translate_allow) {
+                prefs.edit { putBoolean(Settings.PREF_TRANSLATE_ALLOWED, true) }
+                showTranslate()
+            }
+            else -> translate(source, if (source.copied) Translate.ownLanguage() else Translate.lastLanguage(prefs))
+        }
+    }
+
+    /** A page that only says something, with a button if there is something to do. */
+    private fun translateNote(@StringRes text: Int, @StringRes button: Int = 0, action: () -> Unit = {}) {
+        removeAllViews()
+        val column = column()
+        column.addView(header(R.string.translate) { showTiles() })
+        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        list.addView(note(context.getString(text)))
+        if (button != 0) list.addView(smallButton(button, action), buttonPlace())
+        column.addView(ScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(column)
+    }
+
+    private fun note(text: String) = label(text, 15f, muted).apply {
+        gravity = Gravity.CENTER
+        maxLines = 8
+        setPadding(24.dp, 24.dp, 24.dp, 12.dp)
+    }
+
+    private fun translate(source: Translate.Source, language: String) {
+        stopTranslating?.run()
+        removeAllViews()
+        val column = column()
+        column.addView(header(if (source.copied) R.string.translate_copied else R.string.translate_typed) { showTiles() })
+
+        val chips = LinearLayout(context).apply { setPadding(5.dp, 0, 5.dp, 0) }
+        for (code in Translate.languages(context, language)) {
+            val on = code == language
+            chips.addView(label(Translate.nameOf(code), 14f, if (on) colors.get(ColorType.ACTION_KEY_ICON) else ink).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                isSelected = on
+                background = pressable(pill(colors.get(if (on) ColorType.ACTION_KEY_BACKGROUND else ColorType.KEY_BACKGROUND)))
+                setPadding(18.dp, 0, 18.dp, 0)
+                onTap {
+                    if (!source.copied) prefs.edit { putString(Settings.PREF_TRANSLATE_TO, code) }
+                    translate(source, code)
+                }
+            }, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, 38.dp).apply { marginEnd = 6.dp })
+        }
+        column.addView(HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chips)
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 38.dp).apply { topMargin = 8.dp; bottomMargin = 4.dp })
+
+        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        list.addView(note(context.getString(R.string.translate_working)))
+        column.addView(ScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        val buttons = LinearLayout(context).apply { gravity = Gravity.CENTER }
+        column.addView(buttons, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(column)
+
+        stopTranslating = Translate.service?.translate(context, source.text, Translate.nameOf(language, java.util.Locale.ENGLISH)) { answer ->
+            stopTranslating = null
+            list.removeAllViews()
+            when (answer) {
+                is Translate.Answer.Done -> {
+                    list.addView(label(answer.text, 17f, ink).apply {
+                        maxLines = Int.MAX_VALUE
+                        setPadding(18.dp, 10.dp, 18.dp, 10.dp)
+                    })
+                    buttons.addView(smallButton(R.string.last_typed_copy) {
+                        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, answer.text))
+                        KeyboardSwitcher.getInstance().closeMenu()
+                    }, buttonPlace().apply { marginEnd = 10.dp })
+                    if (!source.copied) buttons.addView(mainButton(R.string.translate_use) {
+                        KeyboardSwitcher.getInstance().closeMenu()
+                        KeyboardSwitcher.getInstance().latinIME?.inputLogic?.useTranslation(source, answer.text)
+                    }, buttonPlace())
+                }
+                is Translate.Answer.Failed -> {
+                    list.addView(note(answer.message))
+                    list.addView(if (answer.fix == null) smallButton(R.string.gif_retry) { translate(source, language) }
+                        else smallButton(R.string.translate_set_up) {
+                            KeyboardSwitcher.getInstance().closeMenu()
+                            answer.fix.run()
+                        }, buttonPlace())
+                }
+            }
+        }
+    }
+
+    private fun mainButton(@StringRes text: Int, action: () -> Unit) = smallButton(text, action).apply {
+        setTextColor(colors.get(ColorType.ACTION_KEY_ICON))
+        background = pressable(pill(colors.get(ColorType.ACTION_KEY_BACKGROUND)))
     }
 
     // ---- size ----

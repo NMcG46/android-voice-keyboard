@@ -434,6 +434,10 @@ class Settings private constructor() : SharedPreferences.OnSharedPreferenceChang
         const val PREF_BIGRAM_PREDICTIONS = "next_word_prediction"
         const val PREF_FOLLOW_CONVERSATION = "follow_conversation"
         const val PREF_KEEP_LAST_TYPED = "keep_last_typed"
+        /** the language that Translate used last, for typed text */
+        const val PREF_TRANSLATE_TO = "translate_to"
+        /** the person agreed that Translate sends the text to Google */
+        const val PREF_TRANSLATE_ALLOWED = "translate_allowed"
         const val PREF_KEEP_DETAILS = "keep_my_details"
         const val PREF_MY_DETAILS = "my_details"
         const val PREF_PRIORITIZE_PERSONAL_SUGGESTIONS = "prioritize_personal_suggestions"
