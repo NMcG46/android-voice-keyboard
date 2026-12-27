@@ -560,7 +560,7 @@ class MainActivity : AppCompatActivity() {
                 "To run it now, open Settings, then ${if (samsung) "Accounts and backup, then Back up data under Google Drive" else "search for Backup"}, and tap Back up now.\n\n" +
                 "On a new phone, set it up with the same Google account and restore your backup, then install Hold to Talk. Your words come back with it.")
             .button("Done", Kind.SOFT)
-            .button("Open settings") { SetupLinks.open(this, Intent(android.provider.Settings.ACTION_SETTINGS)) }
+            .button("Settings") { SetupLinks.open(this, Intent(android.provider.Settings.ACTION_SETTINGS)) }
             .show()
     }
 
