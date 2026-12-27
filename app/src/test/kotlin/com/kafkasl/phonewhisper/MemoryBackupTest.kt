@@ -115,10 +115,13 @@ class MemoryBackupTest {
 
     @Test fun `a backup waits for a dictation, but not for ever`() {
         var asked = 0
-        Memory.waitWhile({ ++asked < 5 }, longest = 60_000, step = 1)
-        assertEquals(5, asked)
-        val real = java.util.concurrent.CompletableFuture.runAsync { Memory.waitWhile({ true }, longest = 0, step = 1) }
-        real.get(5, java.util.concurrent.TimeUnit.SECONDS)
+        var stops = 0
+        fun now() = android.os.SystemClock.elapsedRealtime()
+        Memory.letWordsLand(now(), { ++asked < 5 }, { stops++ }, step = 1)
+        assertEquals(6, asked) // looks once more, as words land just after
+        assertEquals(0, stops)
+        java.util.concurrent.CompletableFuture.runAsync { Memory.letWordsLand(now(), { true }, { stops++ }, stopAfter = 0, longest = 0, step = 1) }
+            .get(5, java.util.concurrent.TimeUnit.SECONDS)
         // shared, so other tests may have left them in the middle of something
         Repair.working.clear()
         WhisperAccessibilityService.instance = null
@@ -127,6 +130,25 @@ class MemoryBackupTest {
         assertTrue(Memory.isBusy())
         state.set(Updater, Updater.State(Updater.Stage.IDLE))
         assertFalse(Memory.isBusy())
+    }
+
+    @Test fun `a long dictation is ended in time for its words to land`() {
+        var talking = true
+        var stops = 0
+        Memory.letWordsLand(android.os.SystemClock.elapsedRealtime(), { talking }, { stops++; talking = false }, stopAfter = 0, longest = 60_000, step = 1)
+        assertEquals(1, stops)
+        assertFalse(talking)
+    }
+
+    @Test fun `a dictation that starts while the backup is written is waited for`() {
+        val talking = java.util.concurrent.atomic.AtomicInteger(0)
+        var written = false
+        Memory.betweenDictations({ talking.getAndUpdate { maxOf(0, it - 1) } > 0 }, step = 1) {
+            written = true
+            talking.set(5)
+        }
+        assertTrue(written)
+        assertEquals(0, talking.get())
     }
 
     @Test fun `only an encrypted copy goes to the cloud`() {

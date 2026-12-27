@@ -7,6 +7,8 @@ import android.app.backup.BackupDataOutput
 import android.app.backup.FullBackupDataOutput
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.text.format.DateUtils
@@ -24,7 +26,10 @@ class MemoryAgent : BackupAgent() {
 
     override fun onFullBackup(data: FullBackupDataOutput) {
         // Android ends the app after a backup, which must not cost anyone a word.
-        Memory.waitWhile(Memory::isBusy)
+        Memory.betweenDictations { write(data) }
+    }
+
+    private fun write(data: FullBackupDataOutput) {
         val toPhone = data.transportFlags and FLAG_DEVICE_TO_DEVICE_TRANSFER != 0
         val encrypted = data.transportFlags and FLAG_CLIENT_SIDE_ENCRYPTION_ENABLED != 0
         val prefs = Memory.prefs(this)
@@ -57,17 +62,51 @@ object Memory {
     const val KEY_SENT = "memory_backup_sent"
     const val KEY_BACK = "memory_backup_back"
 
-    /** Android gives up on a backup after 5 minutes. The recording is on the phone by then, whatever happens. */
-    private const val LONGEST_WAIT_MS = 4 * 60_000L
+    /** Android gives up on a backup after 5 minutes. The last of them is for the words of a dictation that is still going. */
+    private const val STOP_TALKING_MS = 3 * 60_000L + 45_000
+    private const val LONGEST_WAIT_MS = 4 * 60_000L + 45_000
 
     /** Someone is dictating, words are still on their way, or an update is going in. */
     fun isBusy() = WhisperAccessibilityService.instance?.isDictating == true || MicKeyDictation.running != null ||
         Repair.isWorking() || Updater.state.stage == Updater.Stage.INSTALLING
 
-    /** Holds up the thread Android backs up on, never the main one. */
-    internal fun waitWhile(busy: () -> Boolean, longest: Long = LONGEST_WAIT_MS, step: Long = 500) {
-        val end = SystemClock.elapsedRealtime() + longest
-        while (busy() && SystemClock.elapsedRealtime() < end) Thread.sleep(step)
+    /**
+     * Holds up the thread Android backs up on, never the main one, until nobody needs the app. A dictation that goes on for
+     * too long is ended as if its time was up, because Android would otherwise close the app in the middle of it.
+     * [began] is when Android asked for the backup.
+     */
+    internal fun letWordsLand(began: Long, busy: () -> Boolean = ::isBusy, stopTalking: () -> Unit = ::stopTalking,
+        stopAfter: Long = STOP_TALKING_MS, longest: Long = LONGEST_WAIT_MS, step: Long = 500) {
+        fun passed() = SystemClock.elapsedRealtime() - began
+        var stopped = false
+        var quiet = !busy()
+        while (!quiet && passed() < longest) {
+            if (!stopped && passed() >= stopAfter) {
+                stopped = true
+                stopTalking()
+            }
+            Thread.sleep(step)
+            // the words go into the box just after a dictation counts as over
+            quiet = !busy() && run { Thread.sleep(step); !busy() }
+        }
+    }
+
+    /** Waits before [work], and again after it for anyone who started talking meanwhile. Both fit in the time Android gives. */
+    internal fun betweenDictations(busy: () -> Boolean = ::isBusy, step: Long = 500, work: () -> Unit) {
+        val began = SystemClock.elapsedRealtime()
+        letWordsLand(began, busy, step = step)
+        try {
+            work()
+        } finally {
+            letWordsLand(began, busy, step = step)
+        }
+    }
+
+    private fun stopTalking() {
+        Handler(Looper.getMainLooper()).post {
+            WhisperAccessibilityService.instance?.finishDictation()
+            MicKeyDictation.running?.stop()
+        }
     }
 
     enum class Plan { NOTHING, EMPTY, ALL }

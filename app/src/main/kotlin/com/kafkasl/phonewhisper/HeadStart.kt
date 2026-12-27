@@ -48,7 +48,7 @@ class HeadStart(private val screen: AppCompatActivity, private val changed: () -
         if (busy) return
         val all = Source.entries
         Sheet(screen, "Learn from old chats")
-            .text("Gives the keyboard a head start with how you already write. Only your own messages count, they're read on your phone, and it keeps just your words. They're not sent anywhere, except in your encrypted backup if that's on.\n\nSee or delete them in keyboard settings > Suggestions > \"Learned words\".")
+            .text("Gives the keyboard a head start with how you already write. Only your own messages count, they're read on your phone, and it keeps just your words. They're not sent anywhere, except in your encrypted backup if that's on. Codes with numbers are skipped, but a password made only of letters could be learned if you wrote it several times.\n\nSee or delete them in keyboard settings > Suggestions > \"Learned words\".")
             .choices(all.map { it.title }, -1) { explain(all[it]) }
             .show()
     }

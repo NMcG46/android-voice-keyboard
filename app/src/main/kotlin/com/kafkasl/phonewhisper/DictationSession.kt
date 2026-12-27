@@ -12,6 +12,8 @@ import android.os.Process
 import helium314.keyboard.latin.voice.KeyboardDictation.Hearing
 import okhttp3.Call
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** Where a session gets its sound. Tests pass their own. */
@@ -90,6 +92,9 @@ class DictationSession internal constructor(
     @Volatile private var capturing = false
     @Volatile private var live: LiveStreamSession? = null
     private val audio = ByteArrayOutputStream()
+    /** The same sound on the phone while it comes in, in case Android ends the app. Written and closed by the capture thread. */
+    @Volatile private var onDisk: PcmWavFileRecorder? = null
+    private val diskClosed = CountDownLatch(1)
     private var peak = 0
     private val voice = VoiceFocus(DictationPrefs.focusVoice(prefs), VoiceFocus.lastVoiceDb)
     /** The messages on screen, if the person lets them go along. */
@@ -149,7 +154,7 @@ class DictationSession internal constructor(
     fun cancel() {
         if ((state == State.RECORDING || state == State.WORKING) && (heard.isNotBlank() || voice.voicedMs > 1000)) {
             save(heard, heard.ifBlank { null }, RecordingStore.STATUS_COMPLETED)
-        }
+        } else if (state == State.RECORDING || state == State.WORKING) discard()
         // After onFinal, a repair goes on, because its words belong to a message that is already in the box.
         if (state != State.OVER) repair?.stop()
         state = State.OVER
@@ -177,6 +182,7 @@ class DictationSession internal constructor(
             val sign = HearingSign()
             var hearing = Hearing.LISTENING
             val buffer = ByteArray(1024)
+            onDisk = try { PcmWavFileRecorder(RecordingStore.createWavFile(app, clipId)) } catch (_: java.io.IOException) { null } // full: go on without
             while (capturing) {
                 val n = mic.read(buffer)
                 if (n < 0) break
@@ -186,6 +192,7 @@ class DictationSession internal constructor(
                 val quiet = tone.over
                 if (quiet) focus.process(buffer, n)
                 synchronized(audio) { audio.write(buffer, 0, n) }
+                try { onDisk?.write(buffer, 0, n) } catch (_: java.io.IOException) { onDisk = null }
                 if (quiet) {
                     meter.feed(buffer, n)
                     listener.onLevel(WaveView.levelOf(buffer, 0, n))
@@ -201,6 +208,8 @@ class DictationSession internal constructor(
             }
         } finally {
             mic.release()
+            try { onDisk?.finish() } catch (_: java.io.IOException) {}
+            diskClosed.countDown()
         }
         main.post {
             captureEnded = true
@@ -406,6 +415,7 @@ class DictationSession internal constructor(
         live = null
         state = State.OVER
         Diag.log(app, "session heard nothing")
+        discard()
         listener.onNothing()
     }
 
@@ -451,11 +461,21 @@ class DictationSession internal constructor(
             preset.id, preset.badge, preset.languageCode, raw, text, status, liveDraftText = heard)
         thread(name = "dictation-save") {
             try {
-                PcmWavFileRecorder(java.io.File(clip.wavPath)).run { write(pcm); finish() }
+                val file = java.io.File(clip.wavPath)
+                diskClosed.await(5, TimeUnit.SECONDS)
+                if (file.length() != pcm.size + WAV_HEADER) PcmWavFileRecorder(file).run { write(pcm); finish() }
                 RecordingStore.upsertClip(app, clip)
             } catch (e: java.io.IOException) {
                 Diag.log(app, "couldn't save the recording: ${e.javaClass.simpleName}")
             }
+        }
+    }
+
+    /** Nobody said anything, so nothing is kept. */
+    private fun discard() {
+        thread(name = "dictation-discard") {
+            diskClosed.await(5, TimeUnit.SECONDS)
+            onDisk?.abortAndDelete()
         }
     }
 
@@ -465,6 +485,7 @@ class DictationSession internal constructor(
 
     internal companion object {
         private const val RATE = 16000
+        private const val WAV_HEADER = 44L
         private const val CLEANUP_WAIT_MS = 2000L
 
         @SuppressLint("MissingPermission")

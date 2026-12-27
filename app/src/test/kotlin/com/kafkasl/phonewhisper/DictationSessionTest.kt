@@ -104,6 +104,34 @@ class DictationSessionTest {
         server.shutdown()
     }
 
+    private fun wavs() = java.io.File(ctx.filesDir, "recordings").listFiles { f -> f.name.endsWith(".wav") }.orEmpty().toList()
+
+    @Test fun `the recording is on the phone while someone still talks`() {
+        val s = session()
+        assertTrue(s.start())
+        waitFor("partial") { it == "partial um see" }
+        assertTrue(wavs().single().length() > 1024)
+        s.stop()
+        waitFor("final") { it.startsWith("final") }
+        val end = System.nanoTime() + 5_000_000_000
+        while (RecordingStore.listClips(ctx).isEmpty() && System.nanoTime() < end) Thread.sleep(5)
+        val clip = java.io.File(RecordingStore.listClips(ctx).single().wavPath)
+        assertEquals(wavs().single().absolutePath, clip.absolutePath)
+        val header = java.nio.ByteBuffer.wrap(clip.readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals((clip.length() - 44).toInt(), header.getInt(40))
+    }
+
+    @Test fun `a recording of nothing is not left behind`() {
+        val s = session(1)
+        assertTrue(s.start())
+        waitFor("listening") { it == "listening" }
+        s.cancel()
+        val end = System.nanoTime() + 5_000_000_000
+        while ((!released || wavs().isNotEmpty()) && System.nanoTime() < end) Thread.sleep(5)
+        Thread.sleep(50)
+        assertEquals(emptyList<java.io.File>(), wavs())
+    }
+
     @Test fun `speech becomes cleaned text`() {
         val s = session()
         assertTrue(s.start())
