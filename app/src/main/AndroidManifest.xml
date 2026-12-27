@@ -18,7 +18,11 @@
 
     <application
         android:name=".HoldToTalkApp"
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:backupAgent=".MemoryAgent"
+        android:fullBackupOnly="true"
+        android:backupInForeground="true"
+        android:restoreAnyVersion="true"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"

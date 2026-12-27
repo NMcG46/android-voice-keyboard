@@ -25,6 +25,8 @@ object AppSearch {
         e(MainActivity.Page.WORDS, Icon.BOOK, "Words to recognize", "names dictionary spelling business vocabulary people"),
         e(MainActivity.Page.WORDS, Icon.PEN, "Writing style", "tone punctuation capitals emoji"),
         e(MainActivity.Page.WORDS, Icon.LEARN, "Learn from my fixes", "learned corrections mistakes forget wrong word"),
+        e(MainActivity.Page.WORDS, Icon.PHONE, "Back up to Google", "backup cloud save memory lost phone new phone transfer restore wiped"),
+        e(MainActivity.Page.WORDS, Icon.HELP, "How the backup works", "back up now restore new phone cloud"),
         e(MainActivity.Page.MESSAGES, Icon.TEXT, "Live words in the box", "messages see while talking preview typing"),
         e(MainActivity.Page.MESSAGES, Icon.PEN, "Language", "english spanish translate speak"),
         e(MainActivity.Page.MESSAGES, Icon.DONE, "Clean up my words", "um filler grammar punctuation tidy fix"),

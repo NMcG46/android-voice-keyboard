@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
@@ -532,7 +533,7 @@ class MainActivity : AppCompatActivity() {
         column.add(parts.label("Learned from you"), 4)
         val learned = Learner.all(prefs()).reversed()
         val rows = mutableListOf<View>(switch(Icon.LEARN, "Learn from my fixes",
-            "Fix a dictated name before you send, and it's spelled right next time. The words stay on this phone, and go to Google only as spelling hints.",
+            "Fix a dictated name before you send, and it's spelled right next time. The words go to Google only as spelling hints and in your encrypted backup.",
             Learner.KEY_ON, Learner.isOn(prefs())))
         for (w in learned) {
             val heard = w.heard.keys.filterNot { it.equals(w.word, true) }
@@ -540,6 +541,27 @@ class MainActivity : AppCompatActivity() {
                 parts.button("Forget", Kind.SOFT, small = true) { Learner.forget(prefs(), w.word); fadeTo(::redraw) })
         }
         column.add(parts.card(*rows.toTypedArray()))
+        column.add(parts.label("If your phone is lost or replaced"), 4)
+        column.add(parts.card(
+            live(parts.switchRow(Icon.PHONE, "Back up to Google", " ", Memory.isOn(prefs())) {
+                prefs().edit().putBoolean(Memory.KEY_ON, it).apply()
+                refresh()
+            }) { Memory.status(this) },
+            parts.row(Icon.HELP, "How the backup works", "What it keeps, and how to run it now") { explainMemory() },
+        ))
+    }
+
+    private fun explainMemory() {
+        val samsung = Build.MANUFACTURER.equals("samsung", true)
+        Sheet(this, "How the backup works")
+            .text("Your phone's own Google backup keeps what the app learned: words, name fixes, writing style, settings, and your saved emails, phone numbers and addresses. " +
+                "Your screen lock encrypts it before it leaves the phone.\n\n" +
+                "Never included: passwords, your Google key, recordings, clipboard history and your last typed texts.\n\n" +
+                "To run it now, open Settings, then ${if (samsung) "Accounts and backup, then Back up data under Google Drive" else "search for Backup"}, and tap Back up now.\n\n" +
+                "On a new phone, set it up with the same Google account and restore your backup, then install Hold to Talk. Your words come back with it.")
+            .button("Done", Kind.SOFT)
+            .button("Open settings") { SetupLinks.open(this, Intent(android.provider.Settings.ACTION_SETTINGS)) }
+            .show()
     }
 
     private fun messages(column: LinearLayout) {
@@ -1093,7 +1115,7 @@ class MainActivity : AppCompatActivity() {
     private fun prefs() = getSharedPreferences(AppPrefs.PREFS_NAME, MODE_PRIVATE)
 
     companion object {
-        private const val KEY_LAST_VERSION = "last_version_seen"
+        const val KEY_LAST_VERSION = "last_version_seen"
         private const val STATE_PAGE = "page"
         private const val PAGE_MS = 320L
         private const val MOST_FOUND = 12

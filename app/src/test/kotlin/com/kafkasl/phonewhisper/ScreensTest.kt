@@ -205,7 +205,7 @@ class ScreensTest {
                 }
                 page("Bubble", "Reset its place", "How it works")
                 page("Voice", "Start sound", "Start sound", "Longest dictation")
-                page("Your words", "Words to recognize", "Words to recognize")
+                page("Your words", "Back up to Google", "Words to recognize", "How the backup works")
                 page("Messages", "Language", "Language", "Use the chat for context")
                 page("Recent", "See you Thursday at six.")
                 page("Theme", "Dark")
@@ -256,6 +256,7 @@ class ScreensTest {
         assertEquals("Language", first("spanish"))
         assertEquals("Storage", first("storge"))
         assertEquals("Google key", first("api key"))
+        assertEquals("Back up to Google", first("lost phone"))
         assertNull(first("zebra"))
         assertNull(first("  "))
     }

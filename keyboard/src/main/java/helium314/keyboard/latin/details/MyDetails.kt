@@ -22,7 +22,7 @@ import java.io.File
 
 /**
  * Remembers the email addresses, user names, phone numbers and street addresses that are typed, and offers them whole
- * after a letter or two. They stay in one file on the phone. Passwords, codes, cards and blocked apps
+ * after a letter or two. They are in one file on the phone, and in its encrypted backup. Passwords, codes, cards and blocked apps
  * are left out. Boxes are read away from the main thread, and the file is only written when something was used.
  */
 class MyDetails(private val ims: LatinIME) {
@@ -214,8 +214,8 @@ class MyDetails(private val ims: LatinIME) {
         private const val LONGEST = 2000
         private const val MOST_ALONE = 3
 
-        // not part of backups
-        private fun fileOf(context: Context) = File(context.noBackupFilesDir, "my_details.json")
+        // not part of Android's backup by itself: MemoryBackup adds it, only when the backup is encrypted
+        internal fun fileOf(context: Context) = File(context.noBackupFilesDir, "my_details.json")
 
         /** What was kept, also while the keyboard isn't running. Reads the file. */
         fun read(context: Context): List<Detail> = try {

@@ -306,6 +306,7 @@ class LatinIME : InputMethodService(),
 
         StatsUtils.onCreate(settings.current, richImm)
         ExecutorUtils.getBackgroundExecutor(ExecutorUtils.KEYBOARD).execute {
+            helium314.keyboard.latin.memory.MemoryBackup.addWaitingWords(this)
             TranslationModelImporter.migrateLegacyModels(this)
             helium314.keyboard.latin.handwriting.HandwritingModelImporter.migrateLegacyModels(this)
             helium314.keyboard.latin.utils.TextExpanderImageUtils.cleanUpOrphanedImages(this)

@@ -572,7 +572,7 @@ private fun settingsToJsonStream(settings: Map<*, Any?>, out: OutputStream) {
  * itself is not in backups, so its checksum must not come from one either.
  */
 // a restore must not open the keyboard to other apps, or close it for someone who uses that
-private val neverRestoredKeys = setOf(Settings.PREF_LIBRARY_CHECKSUM, Settings.PREF_AUTOMATION_BROADCASTS)
+internal val neverRestoredKeys = setOf(Settings.PREF_LIBRARY_CHECKSUM, Settings.PREF_AUTOMATION_BROADCASTS)
 
 /** Whether the preference [key] is written to backups and replaced by a restore of [categories] */
 private fun isInBackup(key: String, categories: Set<BackupCategory>) =
