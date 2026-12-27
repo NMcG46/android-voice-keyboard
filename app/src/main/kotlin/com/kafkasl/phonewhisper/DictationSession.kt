@@ -34,14 +34,17 @@ class DictationSession internal constructor(
     private val listener: Listener,
     private val textBefore: String,
     private val appPackage: String,
+    private val readChat: ((app: String, done: (String) -> Unit) -> Unit)? = null,
     private val openMic: () -> AudioSource?
 ) {
     /**
      * [textBefore] is what the message box holds before the cursor, and [appPackage] the app it is in. Both only
-     * help with unclear words. Leave them empty for private boxes.
+     * help with unclear words. Leave them empty for private boxes. [readChat] reads what is on screen in that app. It is
+     * only asked when the person has turned "Use the chat for context" on, and may answer from any thread or not at all.
      */
-    constructor(context: Context, listener: Listener, textBefore: String = "", appPackage: String = "") :
-        this(context, listener, textBefore, appPackage, ::openMicrophone)
+    constructor(context: Context, listener: Listener, textBefore: String = "", appPackage: String = "",
+        readChat: ((app: String, done: (String) -> Unit) -> Unit)? = null) :
+        this(context, listener, textBefore, appPackage, readChat, ::openMicrophone)
 
     /** Every call arrives on the main thread, except onLevel. Nothing arrives after cancel. */
     interface Listener {
@@ -89,6 +92,8 @@ class DictationSession internal constructor(
     private val audio = ByteArrayOutputStream()
     private var peak = 0
     private val voice = VoiceFocus(DictationPrefs.focusVoice(prefs), VoiceFocus.lastVoiceDb)
+    /** The messages on screen, if the person lets them go along. */
+    @Volatile private var chat = ""
     /** Words have come back since the capture thread last looked. */
     @Volatile private var newWords = false
     /** The live sound, for WaveView.meter. */
@@ -121,7 +126,10 @@ class DictationSession internal constructor(
         capturing = true
         Diag.log(app, "session start")
         live = connect()
-        if (!onPhone && preset.postProcess) PostProcessor.warmUp(AppPrefs.cleanupBaseUrl(prefs))
+        if (!onPhone && preset.postProcess) {
+            PostProcessor.warmUp(AppPrefs.cleanupBaseUrl(prefs))
+            if (appPackage.isNotEmpty() && DictationPrefs.readChat(prefs)) readChat?.invoke(appPackage) { chat = it.takeLast(ScreenContextCapture.MAX_SCREEN_CHARS) }
+        }
         main.postDelayed(timeLimit, DictationPrefs.maxSeconds(prefs) * 1000L)
         thread(name = "dictation-capture") { capture(mic) }
         return true
@@ -340,7 +348,7 @@ class DictationSession internal constructor(
         val offline = quick(raw)
         val cleanupKey = AppPrefs.effectiveCleanupApiKey(prefs)
         val style = DictationPrefs.style(prefs)
-        val hints = ScreenContext(textBeforeCursor = textBefore.takeLast(500), recentDictations = RecentWords.of(appPackage))
+        val hints = ScreenContext(screenText = chat, textBeforeCursor = textBefore.takeLast(500), recentDictations = RecentWords.of(appPackage))
         if (onPhone || cleanupKey.isBlank() || hints.isEmpty() && Cleanup.isAlreadyClean(raw, offline, style, preset.languageCode)) {
             return finish(offline, raw)
         }

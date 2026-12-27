@@ -116,7 +116,10 @@ internal class MicKeyDictation(
             listener.onError("Unlock your phone first", false, null)
             return false
         }
-        val started = DictationSession(context, this, field.textBefore, field.appPackage)
+        val started = DictationSession(context, this, field.textBefore, field.appPackage) { app, done ->
+            // Android lets only the bubble's service see the screen
+            WhisperAccessibilityService.instance?.readChat(app, done)
+        }
         session = started
         running = this
         return started.start().also { if (it) showPill() else running = null }

@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.keyboard.emoji.SupportedEmojis
 import helium314.keyboard.keyboard.KeyboardTheme
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet
 import helium314.keyboard.latin.R
@@ -458,6 +459,39 @@ fun createSizeLayoutSettings(context: Context) = listOf(
 )
 
 fun createEmojiSettings(context: Context) = listOf(
+    Setting(context, Settings.PREF_EMOJI_MAX_SDK, R.string.prefs_key_emoji_max_sdk) { setting ->
+        val ctx = LocalContext.current
+        SliderPreference(
+            name = setting.title,
+            key = setting.key,
+            default = 0,
+            range = 21f..35f,
+            description = {
+                "Android " + when(it) {
+                    21 -> "5.0"
+                    22 -> "5.1"
+                    23 -> "6"
+                    24 -> "7.0"
+                    25 -> "7.1"
+                    26 -> "8.0"
+                    27 -> "8.1"
+                    28 -> "9"
+                    29 -> "10"
+                    30 -> "11"
+                    31 -> "12"
+                    32 -> "12L"
+                    33 -> "13"
+                    34 -> "14"
+                    35 -> "15"
+                    else -> "version unknown"
+                }
+            },
+            onConfirmed = {
+                SupportedEmojis.load(ctx)
+                KeyboardSwitcher.getInstance().setThemeNeedsReload()
+            }
+        )
+    },
     Setting(context, SettingsWithoutKey.CUSTOM_EMOJI_FONT, R.string.custom_emoji_font) {
         CustomFontPreference(it, Settings.getCustomEmojiFontFile(LocalContext.current), R.string.custom_emoji_font)
     },

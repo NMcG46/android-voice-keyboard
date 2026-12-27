@@ -10,7 +10,8 @@ import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.R
 import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.screens.createAboutSettings
-import helium314.keyboard.settings.screens.createAdvancedScreenSettings
+import helium314.keyboard.settings.screens.createPhysicalKeyboardSettings
+import helium314.keyboard.settings.screens.createPrivacySettings
 import helium314.keyboard.settings.screens.createAppearanceSettings
 import helium314.keyboard.settings.screens.createThemeSettings
 import helium314.keyboard.settings.screens.createKeyBorderSettings
@@ -196,7 +197,8 @@ private val modules = listOf(
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_TEXT_CORRECTION, SettingsDestination.TextCorrection, R.string.settings_screen_correction, iconRes = R.drawable.ic_settings_correction, provider = ::createCorrectionSettings),
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_SUGGESTIONS, SettingsDestination.Suggestions, R.string.settings_screen_suggestions, iconRes = R.drawable.ic_settings_suggestions, provider = ::createSuggestionsSettings),
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_TEXT_EXPANDER, SettingsDestination.TextExpander, titleString = "Text Expander", iconRes = R.drawable.ic_edit, provider = ::createTextExpanderSettings),
-    SettingsModule(SettingsWithoutKey.SCREEN_NAV_ADVANCED, SettingsDestination.Advanced, R.string.settings_screen_advanced, iconRes = R.drawable.ic_settings_advanced, provider = ::createAdvancedScreenSettings),
+    SettingsModule(SettingsWithoutKey.SCREEN_NAV_PRIVACY, SettingsDestination.Privacy, R.string.settings_screen_privacy, iconRes = R.drawable.ic_settings_privacy, provider = ::createPrivacySettings),
+    SettingsModule(SettingsWithoutKey.SCREEN_NAV_PHYSICAL_KEYBOARD, SettingsDestination.PhysicalKeyboard, R.string.settings_screen_physical_keyboard, iconRes = R.drawable.ic_ime_switcher, provider = ::createPhysicalKeyboardSettings),
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_ABOUT, SettingsDestination.About, R.string.settings_screen_about, iconRes = R.drawable.ic_settings_about, provider = ::createAboutSettings),
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_BACKGROUND_SERVICES, SettingsDestination.BackgroundServices, titleString = "Background Services", provider = ::createBackgroundServicesSettings),
     SettingsModule(SettingsWithoutKey.SCREEN_NAV_DICTIONARIES, SettingsDestination.Dictionaries, R.string.dictionary_settings_category, iconRes = R.drawable.ic_dictionary),
@@ -289,7 +291,8 @@ object SettingsWithoutKey {
     const val SCREEN_NAV_SUGGESTIONS = "screen_nav_suggestions"
     const val SCREEN_NAV_AI_INTEGRATION = "screen_nav_ai_integration"
     const val SCREEN_NAV_TEXT_EXPANDER = "screen_nav_text_expander"
-    const val SCREEN_NAV_ADVANCED = "screen_nav_advanced"
+    const val SCREEN_NAV_PRIVACY = "screen_nav_privacy"
+    const val SCREEN_NAV_PHYSICAL_KEYBOARD = "screen_nav_physical_keyboard"
     const val SCREEN_NAV_ABOUT = "screen_nav_about"
     const val SCREEN_NAV_LIBRARIES = "screen_nav_libraries"
     const val SCREEN_NAV_OCR = "screen_nav_ocr"

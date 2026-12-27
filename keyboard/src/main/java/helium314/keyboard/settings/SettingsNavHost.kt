@@ -18,7 +18,8 @@ import androidx.navigation.compose.rememberNavController
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.SettingsSubtype.Companion.toSettingsSubtype
 import helium314.keyboard.settings.screens.AboutScreen
-import helium314.keyboard.settings.screens.AdvancedSettingsScreen
+import helium314.keyboard.settings.screens.PhysicalKeyboardScreen
+import helium314.keyboard.settings.screens.PrivacyScreen
 import helium314.keyboard.settings.screens.AppearanceScreen
 import helium314.keyboard.settings.screens.ThemeScreen
 import helium314.keyboard.settings.screens.SizeLayoutScreen
@@ -102,7 +103,8 @@ fun SettingsNavHost(
                 onClickPreferences = { navController.navigate(SettingsDestination.Preferences) },
                 onClickToolbar = { navController.navigate(SettingsDestination.Toolbar) },
                 onClickGestureTyping = { navController.navigate(SettingsDestination.GestureTyping) },
-                onClickAdvanced = { navController.navigate(SettingsDestination.Advanced) },
+                onClickPrivacy = { navController.navigate(SettingsDestination.Privacy) },
+                onClickPhysicalKeyboard = { navController.navigate(SettingsDestination.PhysicalKeyboard) },
                 onClickAppearance = { navController.navigate(SettingsDestination.Appearance) },
                 onClickLanguage = { navController.navigate(SettingsDestination.Languages) },
                 onClickBack = ::goBack,
@@ -132,8 +134,11 @@ fun SettingsNavHost(
         composable(SettingsDestination.GestureTyping) {
             GestureTypingScreen(onClickBack = ::goBack)
         }
-        composable(SettingsDestination.Advanced) {
-            AdvancedSettingsScreen(onClickBack = ::goBack)
+        composable(SettingsDestination.Privacy) {
+            PrivacyScreen(onClickBack = ::goBack)
+        }
+        composable(SettingsDestination.PhysicalKeyboard) {
+            PhysicalKeyboardScreen(onClickBack = ::goBack)
         }
         composable(SettingsDestination.Debug) {
             DebugScreen(onClickBack = ::goBack)
@@ -233,7 +238,8 @@ object SettingsDestination {
     const val ClickSpeed = "click_speed"
     const val Toolbar = "toolbar"
     const val GestureTyping = "gesture_typing"
-    const val Advanced = "advanced"
+    const val Privacy = "privacy"
+    const val PhysicalKeyboard = "physical_keyboard"
     const val Libraries = "libraries_hub"
     const val AIIntegration = "ai_integration"
     const val Debug = "debug"

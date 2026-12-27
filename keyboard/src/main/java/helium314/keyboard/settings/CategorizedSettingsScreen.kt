@@ -50,7 +50,6 @@ private val categoryIcons = mapOf(
     R.string.fine_tune_swipes_title to R.drawable.ic_touchpad,
     R.string.fine_tune_toolbar_title to R.drawable.ic_settings_toolbar,
     R.string.keyboard_layout_set to R.drawable.ic_settings_appearance,
-    R.string.fine_tune_advanced_title to R.drawable.ic_settings_advanced,
 )
 
 /** The rows before the first category title (title null), then the rows of each category that has any */
@@ -147,7 +146,7 @@ private fun CategoryList(
                         else Preference(
                             name = stringResource(header),
                             onClick = { open(header) },
-                            // no icons next to rows that have none, as on the Advanced screen
+                            // no icons next to rows that have none
                             icon = if (categories.any { it.first == null }) null else categoryIcons[header]
                         ) { NextScreenIcon() }
                     }

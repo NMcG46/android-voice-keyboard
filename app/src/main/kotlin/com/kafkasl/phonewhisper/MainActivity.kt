@@ -580,7 +580,7 @@ class MainActivity : AppCompatActivity() {
             parts.switchRow(Icon.DONE, "Clean up my words", "Takes out ums and fixes punctuation and changes of mind", ShortcutStore.defaultPreset(prefs()).postProcess) { on ->
                 savePreset { it.copy(postProcess = on) }
             },
-            parts.switchRow(Icon.CHAT, "Use the chat for context", "Sends the messages on screen to Google to get unclear words right",
+            parts.switchRow(Icon.CHAT, "Use the chat for context", "Sends the messages on screen to Google to get unclear words right, with the bubble and the keyboard's mic",
                 DictationPrefs.readChat(prefs()), ::setReadChat),
         ), 14)
     }
@@ -595,7 +595,8 @@ class MainActivity : AppCompatActivity() {
         Sheet(this, "Send the chat along?")
             .text("Each time you dictate, the messages on your screen go to Google with your words, including what " +
                 "other people wrote. On the free plan, Google may use what it receives to improve its products, and people may review it.\n\n" +
-                "It helps with names and unclear words. It never runs in password boxes or apps you've blocked.")
+                "It helps with names and unclear words. It works with the bubble, and with the keyboard's mic while the bubble is switched on. " +
+                "It never runs in password boxes or apps you've blocked.")
             .button("Keep off", Kind.SOFT)
             .button("Turn on") { prefs().edit().putBoolean(DictationPrefs.KEY_READ_CHAT, true).apply() }
             .onClose { if (!DictationPrefs.readChat(prefs())) redraw() }

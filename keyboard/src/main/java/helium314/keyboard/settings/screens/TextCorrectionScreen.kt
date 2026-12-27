@@ -62,6 +62,7 @@ fun TextCorrectionScreen(
             if (autocorrectEnabled) Settings.PREF_AUTO_CORRECT_THRESHOLD else null,
             if (autocorrectEnabled) Settings.PREF_MORE_AUTO_CORRECTION else null,
             if (autocorrectEnabled) Settings.PREF_AUTOCORRECT_SHORTCUTS else null,
+            Settings.PREF_URL_DETECTION,
 
             // Capitalization
             R.string.auto_cap,
@@ -98,6 +99,9 @@ fun TextCorrectionScreen(
 }
 
 fun createCorrectionSettings(context: Context) = listOf(
+    Setting(context, Settings.PREF_URL_DETECTION, R.string.url_detection_title, R.string.url_detection_summary) {
+        SwitchPreference(it, Defaults.PREF_URL_DETECTION)
+    },
 
     Setting(context, Settings.PREF_AUTO_CORRECTION,
         R.string.autocorrect, R.string.auto_correction_summary
