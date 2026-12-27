@@ -521,7 +521,7 @@
     <!-- Description for "url_detection_title" option. -->
     <string name="url_detection_summary">Try to detect URLs and similar as a single word</string>
     <!-- Preferences item for disabling word learning -->
-    <string name="incognito">Force incognito mode</string>
+    <string name="incognito">Always incognito</string>
     <!-- The keyboard's menu of tiles -->
     <string name="menu_open">Menu</string>
     <string name="menu_close">Close menu</string>
@@ -631,7 +631,7 @@
     <string name="touchpad_fullscreen">Full-screen touchpad</string>
     <string name="touchpad_fullscreen_summary">Hide suggestion strip and toolbar when touchpad mode is active</string>
     <!-- Description for "prefs_force_incognito_mode" option. -->
-    <string name="prefs_force_incognito_mode_summary">Disable learning of new words</string>
+    <string name="prefs_force_incognito_mode_summary">The keyboard stops learning new words</string>
     <!-- Content description for "popup keys" suggestions view -->
     <string name="more_keys_strip_description">More keys</string>
     <!-- Title for input language & layout selection screen -->
