@@ -3,12 +3,15 @@ package helium314.keyboard.latin
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import com.android.inputmethod.latin.BinaryDictionary
 import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.keyboard.Keyboard
 import helium314.keyboard.keyboard.KeyboardId
 import helium314.keyboard.keyboard.KeyboardLayoutSet
+import helium314.keyboard.latin.common.ComposedData
 import helium314.keyboard.latin.common.StringUtils
+import helium314.keyboard.latin.dictionary.DictionaryFactory
 import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.memory.ChatLesson
 import helium314.keyboard.latin.memory.WordCounts
@@ -16,6 +19,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.suggestions.CleanWords
 import helium314.keyboard.latin.suggestions.Conversation
+import helium314.keyboard.latin.utils.DictionaryInfoUtils
 import helium314.keyboard.latin.utils.ScriptUtils
 import org.junit.Assume.assumeTrue
 import org.junit.runner.RunWith
@@ -158,6 +162,52 @@ class SuggestQualityTest {
         assertEquals("Quibblestone", offers("send it to").first())
         assertEquals("Quibblestone", offers("send it to", "Quib").first())
         assertFalse(offers("what a").any { CleanWords.isBad(it) })
+    }
+
+    @Test fun `some guys do not become hot guys`() {
+        for (before in listOf("I have", "I got", "we have", "there are", ""))
+            for (typed in listOf("some", "sone", "spme", "s", "so", "got", "gut", "not"))
+                assertFalse("hot" in offers(before, typed) || corrected(before, typed) == "hot", "$before $typed: ${offers(before, typed)}")
+        assertEquals("got", corrected("I", "hot"))
+        for ((before, typed) in listOf("have" to "hot", "so" to "hot", "the" to "hot", "is" to "hpt")) assertEquals("hot", corrected(before, typed), before)
+        repeat(4) { write("we have hot guys") }
+        assertFalse(offers("we have hot").any { it == "guys" } || "hot" in offers("we have"))
+        assertEquals("guys", corrected("hot", "guus"))
+    }
+
+    @Test fun `who someone is only comes from the person typing`() {
+        for (typed in listOf("tran", "trans", "lesb", "bise", "homos", "ga", "gay", "lgb"))
+            assertEquals(emptyList(), offers("I am", typed).filter { CleanWords.isPersonal(it) }, typed)
+        for (word in listOf("gay", "trans", "lesbian", "lgbtq")) assertEquals(word, corrected("they are", word))
+        assertTrue("transportation" in offers("", "transp"))
+    }
+
+    @Test fun `emojis are offered for whole words, never the rainbow or trans flag`() {
+        val rainbowFlag = "\uD83C\uDFF3\uFE0F\u200D\uD83C\uDF08"
+        val transFlag = "\uD83C\uDFF3\uFE0F\u200D\u26A7\uFE0F"
+        val car = "\uD83D\uDE97"
+        val bus = "\uD83D\uDE8C"
+        // like the emoji dictionary people download, only smaller
+        val file = File(DictionaryInfoUtils.getCacheDirectoryForLocale(Locale.US, ime)!!, "emoji_en.dict")
+        BinaryDictionary(file.absolutePath, true, Locale.ENGLISH, "emoji", 403L, mapOf("dictionary" to "emoji:en", "locale" to "en", "version" to "1")).run {
+            for ((word, emoji) in listOf("transgender" to rainbowFlag, "pride" to rainbowFlag, "trans" to transFlag, "transport" to bus, "car" to car))
+                assertTrue(addUnigramEntry(word, 100, emoji, 14, false, false, false, 0))
+            assertTrue(flush())
+            close()
+        }
+        facilitator.closeDictionaries()
+        facilitator = DictionaryFacilitatorImpl()
+        facilitator.resetDictionaries(ime, Locale.US, false, true, true, "", null)
+        facilitator.waitForLoadingMainDictionaries(30, TimeUnit.SECONDS)
+        suggest = Suggest(facilitator).apply { setAutoCorrectionThreshold(0.067f) }
+        assertTrue(car in offers("", "car") && car in offers("", "Car") && bus in offers("", "transport"), "${offers("", "car")}")
+        for (typed in listOf("ca", "tran", "trans", "transp", "transgender", "prid", "pride"))
+            assertEquals(emptyList(), offers("", typed).filter { helium314.keyboard.latin.common.isEmoji(it) }, typed)
+        // still found by whoever looks for them
+        val search = SingleDictionaryFacilitator(DictionaryFactory.getDictionary(file, Locale.US)!!)
+        assertTrue(search.getSuggestionResults(ComposedData.createForWord("pride"), context(""), keyboard,
+            SettingsValuesForSuggestion(false, false, "fallback"), 0, SuggestedWords.INPUT_STYLE_TYPING).any { it.mWord == rainbowFlag })
+        search.closeDictionaries()
     }
 
     @Test fun `bad words are not learned`() {

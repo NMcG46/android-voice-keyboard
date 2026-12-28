@@ -13,17 +13,23 @@ object CleanWords {
     /** Whether [text] must not come from the keyboard: any of its words, or its words run together. */
     fun isBad(text: String): Boolean {
         if (text.isEmpty()) return false
-        if (text.length <= 4 && EMOJIS.any { it in text }) return true
+        if (text.length <= 4 && EMOJIS.any { it in text } || FLAGS.any { it in text }) return true
         val simple = simplify(text)
-        if (isBadWord(simple)) return true
+        if (isBadWord(simple) || simple in UNASKED) return true
         if (simple.all { it in 'a'..'z' }) return false
         val parts = simple.split(SEPARATORS).filter { it.isNotEmpty() }
-        return parts.any { isBadWord(it) }
+        return parts.any { isBadWord(it) || it.removeSuffix("'s") in UNASKED }
             // "s h i t", "f-u-c-k"
             || parts.size > 1 && parts.all { it.length <= 2 } && isBadWord(parts.joinToString(""))
             || parts.zipWithNext().any { (a, b) -> isBadAfter(a, b) }
             || (simple.any { it in DISGUISES } && simple.any { it in 'a'..'z' } && isBadWord(undisguise(simple)))
     }
+
+    /**
+     * Whether [text] is a word about who someone loves or is. There is nothing wrong with these words, but a keyboard
+     * that comes up with them puts words in people's mouths. Typing them works like any other word.
+     */
+    fun isPersonal(text: String): Boolean = simplify(text).removeSuffix("'s") in UNASKED
 
     /** Harmless words that turn bad after the word before: "kill" and "yourself". */
     fun isBadAfter(before: String?, word: String): Boolean =
@@ -63,6 +69,14 @@ object CleanWords {
     private val SEPARATORS = Regex("[^a-z0-9'@$!]+")
 
     private val EMOJIS = listOf("\uD83D\uDD95", "\uD83C\uDF46", "\uD83C\uDF51", "\uD83D\uDCA6") // middle finger, eggplant, peach, drops
+
+    /** Rainbow and transgender flag, and the sign in the latter. Not offered by themselves, the emoji page and its search have them. */
+    private val FLAGS = listOf("\u200D\uD83C\uDF08", "\u26A7")
+
+    private val UNASKED = ("gay gays gayer gayest gayness lesbian lesbians lesbianism bisexual bisexuals bisexuality homosexual homosexuals homosexuality " +
+        "heterosexual heterosexuals heterosexuality homophobe homophobes homophobia homophobic trans transgender transgendered transgenders transgenderism " +
+        "transsexual transsexuals transphobia transphobic transvestism pansexual asexual polyamorous polyamory nonbinary genderqueer genderfluid " +
+        "intersex cisgender lgbt lgbtq lgbtqi lgbtqia glbt femboy femboys crossdresser crossdressers crossdressing hottie hotties hunk hunks").split(' ').toHashSet()
 
     private val PAIRS: Map<String, Set<String>> = mapOf(
         "kill" to "yourself myself himself herself themselves him her them me you",

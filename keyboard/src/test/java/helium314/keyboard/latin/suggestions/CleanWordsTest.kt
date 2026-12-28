@@ -24,6 +24,14 @@ class CleanWordsTest {
         assertFalse(CleanWords.isBadAfter("be", "yourself"))
     }
 
+    @Test fun `flags and words about who someone is are not brought up`() {
+        val rainbowFlag = "\uD83C\uDFF3\uFE0F\u200D\uD83C\uDF08"
+        val transFlag = "\uD83C\uDFF3\uFE0F\u200D\u26A7\uFE0F"
+        for (text in listOf(rainbowFlag, transFlag, "gay", "Trans", "lesbian", "LGBTQ", "gay guy", "gay's")) assertTrue(CleanWords.isBad(text), text)
+        for (text in listOf("\uD83C\uDFF3\uFE0F", "\uD83C\uDF08", "\uD83C\uDDFA\uD83C\uDDF8", "rainbow", "transport", "transfer", "Gayle", "guys", "pride", "partner"))
+            assertFalse(CleanWords.isBad(text), text)
+    }
+
     @Test fun `ordinary words are fine`() {
         val fine = ("class assess assistant pass grass embassy passion cassette hello shell he'll she'll analysis therapist title " +
             "document cucumber circumstance accumulate cocktail peacock Hancock Scunthorpe Essex Sussex Dickens predict shift shirt " +
@@ -38,7 +46,7 @@ class CleanWordsTest {
         val bytes = File("src/main/assets/words/next_en.bin").readBytes()
         val textSize = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(8)
         val words = String(bytes, 20, textSize).split('\n').filter { it.isNotEmpty() }
-        assertEquals(emptyList(), words.filter { CleanWords.isBad(it) && it.length > 1 })
+        assertEquals(emptyList(), words.filter { CleanWords.isBad(it) && !CleanWords.isPersonal(it) && it.length > 1 })
         val next = NextWords(bytes)
         var context = NgramContext.BEGINNING_OF_SENTENCE
         assertEquals("I", next.after(context).first().first)

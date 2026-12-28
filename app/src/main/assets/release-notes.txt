@@ -1,3 +1,8 @@
+1.47
+- Emojis only show up for a whole word now, not while you're halfway through typing one. "tran" on the way to "transportation" no longer brings up flags.
+- The rainbow and transgender flags are never offered by themselves, and neither are words about who someone is. You can still type the words, and find the flags on the emoji page.
+- The keyboard no longer offers "hot" when you typed "got", and it won't bring up "guys" after "hot". If your finger slips and you type "I hot", it becomes "I got".
+
 1.46
 Size: 22.9 MB
 - The mic sound is soft now. It has a set limit, so it stays quiet even with your phone at full volume.

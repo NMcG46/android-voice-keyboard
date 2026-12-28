@@ -41,6 +41,7 @@ import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.suggestions.CleanWords
+import helium314.keyboard.latin.suggestions.HotWord
 import helium314.keyboard.latin.suggestions.Conversation
 import helium314.keyboard.latin.suggestions.NextWords
 import helium314.keyboard.latin.utils.SuggestionResults
@@ -710,10 +711,11 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         }
 
         if (composedData.mTypedWord.isEmpty() && !composedData.mIsBatchMode) addNextWords(suggestionResults, ngramContext, dictGroups[0])
-        removeBadWords(suggestionResults, ngramContext)
+        val typedLetters = if (composedData.mIsBatchMode) Int.MAX_VALUE else composedData.mTypedWord.length
+        removeBadWords(suggestionResults, ngramContext, typedLetters)
         includeAtLeastTwoWordSuggestions(suggestionResults, suggestionsArray, composedData.mTypedWord)
         removeRareWords(suggestionResults, composedData)
-        removeBadWords(suggestionResults, ngramContext) // the step before may bring some back
+        removeBadWords(suggestionResults, ngramContext, typedLetters) // the step before may bring some back
 
         if (composedData.mTypedWord.isEmpty() && !composedData.mIsBatchMode) {
             pruneNextWordCandidates(suggestionResults)
@@ -747,9 +749,10 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         }
     }
 
-    private fun removeBadWords(results: SuggestionResults, context: NgramContext) {
+    private fun removeBadWords(results: SuggestionResults, context: NgramContext, typedLetters: Int) {
         val before = context.getNthPrevWord(1)?.toString()
-        val isBad = { it: SuggestedWordInfo -> CleanWords.isBad(it.mWord) || CleanWords.isBadAfter(before, it.mWord) }
+        val isBad = { it: SuggestedWordInfo -> CleanWords.isBad(it.mWord) || CleanWords.isBadAfter(before, it.mWord)
+            || typedLetters < 3 && HotWord.isBadNext(before, it.mWord) || typedLetters == 0 && HotWord.isWildGuess("", false, it.mWord) }
         results.removeAll(isBad)
         results.mRawSuggestions?.removeAll(isBad)
     }
@@ -860,6 +863,11 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
             for (info in dictionarySuggestions) {
                 val word = info.word
                 if ((composedData.mIsBatchMode || !Settings.getValues().mSuggestEmojis) && (info.isEmoji || info.mSourceDict?.mDictType == Dictionary.TYPE_EMOJI))
+                    continue
+                // an emoji belongs to a whole word: no flag for "tran" on the way to "transportation". What the user set up
+                // in the personal dictionary is their own choice
+                if (composedData.mTypedWord.isNotEmpty() && !info.isExactMatch && info.mSourceDict?.mDictType != Dictionary.TYPE_USER
+                    && (info.mSourceDict?.mDictType == Dictionary.TYPE_EMOJI || info.isKindOf(SuggestedWordInfo.KIND_SHORTCUT) && info.isEmoji))
                     continue
                 // don't add blacklisted words and unsupported emojis. A blocked main dictionary word is only hidden
                 // from next-word predictions: while typing or gesturing it is still suggested and an auto-correct

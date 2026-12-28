@@ -25,6 +25,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.suggestions.CleanWords
 import helium314.keyboard.latin.suggestions.Conversation
+import helium314.keyboard.latin.suggestions.HotWord
 import helium314.keyboard.latin.suggestions.KeepShown
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
@@ -143,11 +144,16 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         val ruleApplies = trailingSingleQuotesCount == 0
                 && promoteRuleCorrection(typedWordString, typedWordFirstOccurrenceWordInfo, suggestionsContainer)
         // corrections already checked against the dictionary, applied without the score checks
-        val sureCorrection = ruleApplies || typedWordFirstOccurrenceWordInfo == null && trailingSingleQuotesCount == 0
+        val sureCorrection = ruleApplies
+                || trailingSingleQuotesCount == 0 && promoteGot(typedWordString, ngramContext, suggestionsContainer)
+                || typedWordFirstOccurrenceWordInfo == null && trailingSingleQuotesCount == 0
                 && promoteNumberSlip(typedWordString, keyboard, suggestionsContainer)
 
         // whatever a step above made of the suggestions, nothing bad gets out
         suggestionsContainer.removeAll { CleanWords.isBad(it.mWord) }
+        if (typedWordString.isNotEmpty()) suggestionsContainer.removeAll {
+            HotWord.isWildGuess(typedWordString, typedWordFirstOccurrenceWordInfo != null, it.mWord)
+        }
 
         val (allowsToBeAutoCorrected, mayAutoCorrect) = shouldBeAutoCorrected(
             trailingSingleQuotesCount,
@@ -168,7 +174,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             sureCorrection
         ) { first, second -> ShortWordGuard.areNeighborKeys(keyboard, first, second) }
         // typed on purpose, so it stays: it is only never offered
-        val hasAutoCorrection = mayAutoCorrect && !(CleanWords.isBad(typedWordString) && mDictionaryFacilitator.isValidSpellingWord(typedWordString.lowercase()))
+        val hasAutoCorrection = mayAutoCorrect && !CleanWords.isPersonal(typedWordString)
+            && !(CleanWords.isBad(typedWordString) && mDictionaryFacilitator.isValidSpellingWord(typedWordString.lowercase()))
         if (typedWordString.isNotEmpty() && trailingSingleQuotesCount == 0 && !wordComposer.isResumed()) {
             val expected = getTransformedSuggestedWordInfoList(wordComposer,
                 getNextWordSuggestions(ngramContext, keyboard, inputStyleIfNotPrediction, settingsValuesForSuggestion),
@@ -303,6 +310,28 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         candidates.add(0, SuggestedWordInfo(word, "", SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_CORRECTION,
             Dictionary.DICTIONARY_HARDCODED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
         return true
+    }
+
+    /** Puts "got" first for a "hot" that makes no sense: "I hot some guys coming" */
+    private fun promoteGot(typed: String, context: NgramContext, candidates: MutableList<SuggestedWordInfo>): Boolean {
+        val got = HotWord.GOT
+        if (!HotWord.meansGot(context.getNthPrevWord(1)?.toString(), typed) || !mDictionaryFacilitator.isValidSpellingWord(got)
+            || mDictionaryFacilitator.isBlacklisted(got) || RevertedCorrectionHistory.isRecentlyReverted(typed, got)) return false
+        candidates.removeAll { it.mWord == got }
+        candidates.add(0, SuggestedWordInfo(got, "", SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_CORRECTION,
+            Dictionary.DICTIONARY_HARDCODED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
+        return true
+    }
+
+    /** The same for a swipe, where "hot" and "got" look nearly alike */
+    private fun preferGot(results: SuggestionResults, context: NgramContext) {
+        val hot = results.firstOrNull() ?: return
+        if (!hot.mWord.equals("hot", true)) return
+        val got = results.firstOrNull { it.mWord.equals(HotWord.GOT, true) } ?: return
+        if (!HotWord.swipeMeansGot(context.getNthPrevWord(1)?.toString(), hot.mScore - got.mScore < CLOSE_SWIPE)) return
+        results.remove(got)
+        results.add(SuggestedWordInfo(got.mWord, got.mPrevWordsContext, hot.mScore + 1, got.mKindAndFlags, got.mSourceDict,
+            got.mIndexOfTouchPointOfSecondWord, got.mAutoCommitFirstWordConfidence))
     }
 
     /** Letters on the keys right below the number key of [digit], none without a number row */
@@ -591,6 +620,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         suggestionResults.removeAll { CleanWords.isBad(it.mWord) }
         replaceSingleLetterFirstSuggestion(suggestionResults)
         adjustToTooSuggestions(suggestionResults, pointers, keyboard)
+        preferGot(suggestionResults, ngramContext)
 
         // For transforming words that don't come from a dictionary, because it's our best bet
         val locale = mDictionaryFacilitator.mainLocale
@@ -755,6 +785,9 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     companion object {
         private val TAG: String = Suggest::class.java.simpleName
         private const val SCORE_LIMIT_CACHE_UPDATE_INTERVAL_MS = 100L
+
+        /** Two swiped words fit about as well: 2 nats, see [swipeScore] */
+        private const val CLOSE_SWIPE = 60_000
 
         // Session id for {@link #getSuggestedWords(WordComposer,String,ProximityInfo,boolean,int)}.
         // We are sharing the same ID between typing and gesture to save RAM footprint.
