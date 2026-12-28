@@ -463,7 +463,7 @@ class BubbleTest {
 
     @Test fun `a touch on the mic plays its sound once, and the dictation carries on with it`() {
         val audio = ctx.getSystemService(android.media.AudioManager::class.java)
-        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
+        audio.setStreamVolume(android.media.AudioManager.STREAM_SYSTEM, 5, 0)
         audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
         prefs.edit().remove(DictationPrefs.KEY_START_SOUND).commit()
         assertEquals(StartSound.KALIMBA, DictationPrefs.startSound(prefs))
@@ -477,18 +477,34 @@ class BubbleTest {
         assertTrue(first.over)
     }
 
-    @Test fun `the start sound follows the media volume and stays quiet on silent`() {
+    @Test fun `the start sound is a system sound, and stays quiet on silent, on vibrate and over Bluetooth`() {
         val audio = ctx.getSystemService(android.media.AudioManager::class.java)
-        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
+        audio.setStreamVolume(android.media.AudioManager.STREAM_SYSTEM, 5, 0)
         audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
-        assertTrue(StartTone.canPlay(ctx))
-        audio.ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE
-        assertTrue(StartTone.canPlay(ctx))
-        audio.ringerMode = android.media.AudioManager.RINGER_MODE_SILENT
-        assertFalse(StartTone.canPlay(ctx))
-        audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        // Music has nothing to do with it.
         audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
+        assertTrue(StartTone.canPlay(ctx))
+        for (mode in listOf(android.media.AudioManager.RINGER_MODE_VIBRATE, android.media.AudioManager.RINGER_MODE_SILENT)) {
+            audio.ringerMode = mode
+            assertFalse(StartTone.canPlay(ctx))
+        }
+        audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        val headset = org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder().setType(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP).build()
+        org.robolectric.Shadows.shadowOf(audio).setOutputDevices(listOf(headset))
         assertFalse(StartTone.canPlay(ctx))
+        assertTrue(StartTone.play(ctx).over)
+        org.robolectric.Shadows.shadowOf(audio).setOutputDevices(emptyList())
+        assertTrue(StartTone.canPlay(ctx))
+        audio.setStreamVolume(android.media.AudioManager.STREAM_SYSTEM, 0, 0)
+        assertFalse(StartTone.canPlay(ctx))
+    }
+
+    @Test fun `the start sound never gets loud`() {
+        // Phone volume plus what the sound is turned down by, in dB.
+        fun heard(volume: Float) = volume + 20 * kotlin.math.log10(StartTone.gainFor(volume))
+        for (volume in listOf(0f, -3f, -10f, -18f)) assertEquals(-18f, heard(volume), 0.01f)
+        assertEquals(-30f, heard(-30f), 0.01f)
+        assertTrue(StartTone.gainFor(Float.NaN) < 0.13f)
     }
 
     @Test fun `live words go to the box and become the final text`() {

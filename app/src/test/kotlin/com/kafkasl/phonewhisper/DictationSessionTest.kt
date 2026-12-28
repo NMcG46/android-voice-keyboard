@@ -269,7 +269,7 @@ class DictationSessionTest {
     private fun withStartSound() {
         val audio = ctx.getSystemService(android.media.AudioManager::class.java)
         audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
-        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
+        audio.setStreamVolume(android.media.AudioManager.STREAM_SYSTEM, 5, 0)
         prefs.edit().putString(DictationPrefs.KEY_START_SOUND, "PAIR").commit()
         assertTrue(StartTone.canPlay(ctx))
     }

@@ -8,7 +8,7 @@ class AlreadyCleanTest {
         Cleanup.isAlreadyClean(raw, Cleanup.offline(raw, emptyList()), style, language)
 
     @Test fun `only short tidy sentences skip cleanup`() {
-        for (s in listOf("See you Thursday at noon.", "Can you send me the invoice today?", "Thanks for coming by yesterday. The windows look great.")) {
+        for (s in listOf("See you Thursday at noon.", "Can you send me the invoice today?", "Thanks for coming by yesterday. The windows look great.", "Wow, nice job.")) {
             assertEquals(s, true, clean(s))
         }
         for (s in listOf("um see you Thursday", "See you Tuesday, no, Thursday.", "See you Tuesday, actually Thursday.", "See you you soon.",

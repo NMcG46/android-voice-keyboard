@@ -1297,10 +1297,10 @@ class WhisperAccessibilityService : AccessibilityService() {
         }
 
         val words = DictationPrefs.words(prefs())
-        val offlineText = Cleanup.offline(rawText, words, punctuate = onPhone)
+        val style = DictationPrefs.style(prefs())
+        val offlineText = Cleanup.offline(rawText, words, punctuate = onPhone, style = style)
         val cleanupKey = AppPrefs.effectiveCleanupApiKey(prefs())
         // On-phone mode keeps everything on the phone, cleanup included.
-        val style = DictationPrefs.style(prefs())
         if (cleanupKey.isBlank() || onPhone ||
             activeContext?.isEmpty() != false && Cleanup.isAlreadyClean(rawText, offlineText, style, preset.languageCode)) {
             saveClipRecord(wavPath, durationSec, preset, rawText, offlineText, RecordingStore.STATUS_COMPLETED)
@@ -1388,7 +1388,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         context = context,
         languageCode = preset.languageCode,
         names = words.map { it.canonical }
-    ) { result -> handler.post { then(result) } }
+    ) { result -> handler.post { then(result.copy(text = result.text?.let { Cleanup.lively(it, style) })) } }
 
     /** Finished words that are already in the box, while a better version may still come. */
     /** Dictations that are being completed in the background, by recording. */
@@ -1401,7 +1401,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         liveSession = null
         timings.mark(Timings.Step.WORDS)
         saveClipRecord(wavPath, wavRecorder?.durationSeconds() ?: 1, preset, raw, null, RecordingStore.STATUS_FAILED)
-        finishAndInject(Cleanup.offline(raw, DictationPrefs.words(prefs()), punctuate = onPhone), badge = preset.badge, polished = false)
+        finishAndInject(Cleanup.offline(raw, DictationPrefs.words(prefs()), punctuate = onPhone, style = DictationPrefs.style(prefs())), badge = preset.badge, polished = false)
         repair(typer, raw, preset, activeClipId, wavPath)
     }
 
@@ -1412,7 +1412,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         repairs[clipId] = Repair(this, preset, raw, { File(wavPath).takeIf { it.exists() }?.readBytes() }) { whole ->
             repairs.remove(clipId)
             if (failedClip?.id == clipId) { closeHint(); leaveFailedClip() }
-            var best = Cleanup.offline(whole, words, punctuate = AppPrefs.isOnPhone(prefs()))
+            var best = Cleanup.offline(whole, words, punctuate = AppPrefs.isOnPhone(prefs()), style = DictationPrefs.style(prefs()))
             fun use() {
                 RecordingStore.listClips(this).firstOrNull { it.id == clipId }?.let {
                     RecordingStore.upsertClip(this, it.copy(partialText = whole, finalText = best, status = RecordingStore.STATUS_COMPLETED))
@@ -1568,7 +1568,7 @@ class WhisperAccessibilityService : AccessibilityService() {
         failedClip = null
         wavRecorder = null
         state = State.IDLE
-        unseen?.let { injectText(Cleanup.offline(it, DictationPrefs.words(prefs()))) }
+        unseen?.let { injectText(Cleanup.offline(it, DictationPrefs.words(prefs()), style = DictationPrefs.style(prefs()))) }
         updateDockVisuals()
         scheduleDockRefresh()
     }

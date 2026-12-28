@@ -386,12 +386,12 @@ class DictationSession internal constructor(
             onMain {
                 call = null
                 if (result.error != null) Diag.log(app, "session cleanup used phone rules: ${result.error}")
-                finish(result.text?.takeIf { it.isNotBlank() } ?: offline, raw)
+                finish(result.text?.takeIf { it.isNotBlank() }?.let { Cleanup.lively(it, style) } ?: offline, raw)
             }
         }
     }
 
-    private fun quick(raw: String) = Cleanup.offline(raw, DictationPrefs.words(prefs), punctuate = onPhone)
+    private fun quick(raw: String) = Cleanup.offline(raw, DictationPrefs.words(prefs), punctuate = onPhone, style = DictationPrefs.style(prefs))
 
     private fun finish(text: String, raw: String) {
         state = State.OVER

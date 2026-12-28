@@ -2,6 +2,7 @@ package com.kafkasl.phonewhisper
 
 import android.content.SharedPreferences
 import com.voicerewriter.textproc.EndMark
+import com.voicerewriter.textproc.Excitement
 import com.voicerewriter.textproc.TextProcessor
 import com.voicerewriter.textproc.VocabCorrector
 import com.voicerewriter.textproc.VocabEntry
@@ -89,22 +90,27 @@ object Cleanup {
     fun isAlreadyClean(raw: String, offline: String, style: String, language: String): Boolean {
         val text = raw.trim()
         return style.isBlank() && language.lowercase().let { it.isEmpty() || it == "auto" || it.startsWith("en") } &&
-            text == offline.trim() && text.all { it.code < 128 || it in "\u2018\u2019\u201C\u201D" } &&
+            lively(text, style) == offline.trim() && text.all { it.code < 128 || it in "\u2018\u2019\u201C\u201D" } &&
             text.isNotEmpty() && !text.first().isLowerCase() && text.last() in ".?!" &&
             text.split(Regex("\\s+")).size <= SHORT_WORDS &&
             !cues.containsMatchIn(text) && !repeated.containsMatchIn(text)
     }
 
     /** Rule-based cleanup that never leaves the phone. [punctuate] is for the speech model on the phone, which often leaves the last mark out. */
-    fun offline(raw: String, words: List<VocabEntry>, punctuate: Boolean = false): String {
+    fun offline(raw: String, words: List<VocabEntry>, punctuate: Boolean = false, style: String = ""): String {
         val cleaned = TextProcessor.process(VocabCorrector.correct(raw, words))
         val fixed = VocabCorrector.correct(cleaned, words).ifBlank { raw }
-        return if (punctuate) EndMark.add(fixed) else fixed
+        return lively(if (punctuate) EndMark.add(fixed) else fixed, style)
     }
+
+    /** "Wow, nice job!" instead of a period. Someone who wrote about exclamation points in their style note has their own rule. */
+    fun lively(text: String, style: String) = if (style.contains("exclamation", ignoreCase = true)) text else Excitement.add(text)
 
     fun prompt(base: String, words: List<VocabEntry>, style: String): String = buildString {
         append(base)
         append("\nKeep the speaker's own words, tone and level of formality. Do not rewrite for style.")
+        append("\nEnd a sentence with an exclamation point when its words are clearly excited, praising or celebrating, as in \"Wow, nice job!\" ")
+        append("or \"That's awesome!\". Plain statements keep their period.")
         if (words.isNotEmpty()) {
             append("\n\nNames and terms the speaker sometimes uses. Only when the transcript contains something that sounds like one ")
             append("and it fits the sentence, use this exact spelling:")

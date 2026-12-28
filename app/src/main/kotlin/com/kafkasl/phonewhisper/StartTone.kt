@@ -2,13 +2,16 @@ package com.kafkasl.phonewhisper
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import helium314.keyboard.latin.sound.KeyClick
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
 /** Short, warm sounds, made in code, that say "go ahead and talk". The first is the one everybody starts with. */
@@ -126,10 +129,30 @@ private class Ring(val ratio: Double, val loudness: Double, val fade: Double)
 object StartTone {
     internal const val RATE = 48000
 
-    /** False on silent and with the media volume at zero. On vibrate it plays, as other media does. */
-    fun canPlay(ctx: Context): Boolean {
+    fun canPlay(ctx: Context) = whyQuiet(ctx) == null
+
+    /** Why the sound doesn't play now, or null if it does. It is a system sound, and never goes to a car, headphones or a Bluetooth speaker. */
+    fun whyQuiet(ctx: Context): String? {
         val audio = ctx.getSystemService(AudioManager::class.java)
-        return audio.ringerMode != AudioManager.RINGER_MODE_SILENT && audio.getStreamVolume(AudioManager.STREAM_MUSIC) > 0
+        return when {
+            audio.ringerMode == AudioManager.RINGER_MODE_SILENT -> "your phone is on silent"
+            audio.ringerMode == AudioManager.RINGER_MODE_VIBRATE -> "your phone is on vibrate"
+            audio.getStreamVolume(AudioManager.STREAM_SYSTEM) == 0 -> "your system volume is at zero"
+            KeyClick.headphonesConnected(ctx) -> "headphones or Bluetooth are connected"
+            else -> null
+        }
+    }
+
+    /** Turns the sound down by as much as the phone's volume, in dB below full, is over the limit. */
+    internal fun gainFor(volume: Float): Float =
+        10f.pow((LOUDEST_DB - (if (volume.isNaN()) 0f else volume)).coerceAtMost(0f) / 20)
+
+    private fun gain(ctx: Context): Float {
+        val audio = ctx.getSystemService(AudioManager::class.java)
+        val volume = try {
+            audio.getStreamVolumeDb(AudioManager.STREAM_SYSTEM, audio.getStreamVolume(AudioManager.STREAM_SYSTEM), AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        } catch (_: Exception) { 0f }
+        return gainFor(volume)
     }
 
     /** Whether the microphone can still hear the start sound. */
@@ -141,6 +164,7 @@ object StartTone {
     /** The chosen sound, loaded and waiting, so a touch only has to let it go. */
     private var track: AudioTrack? = null
     private var loaded: StartSound? = null
+    private var level = 0f
     /** Started by a finger on the mic, until the dictation that finger starts takes it over. */
     private var touch: Playing? = null
     private var touchedAt = 0L
@@ -167,7 +191,7 @@ object StartTone {
     fun hush() {
         thread(name = "start-tone-hush") {
             for (step in 7 downTo 0) {
-                synchronized(lock) { track?.setVolume(step / 8f) }
+                synchronized(lock) { track?.setVolume(level * step / 8) }
                 Thread.sleep(6)
             }
             synchronized(lock) {
@@ -216,13 +240,15 @@ object StartTone {
     private fun start(ctx: Context): Boolean {
         val sound = chosen(ctx)
         if (sound == StartSound.OFF || !canPlay(ctx)) return false
+        val gain = gain(ctx)
         synchronized(lock) {
             repeat(2) {
                 val ready = load(ctx, sound) ?: return false
                 try {
                     if (ready.playState != AudioTrack.PLAYSTATE_STOPPED) ready.stop()
                     ready.reloadStaticData()
-                    ready.setVolume(1f)
+                    level = gain
+                    ready.setVolume(gain)
                     ready.play()
                     return true
                 } catch (e: Exception) {
@@ -249,7 +275,7 @@ object StartTone {
         return try {
             AudioTrack.Builder()
                 .setAudioAttributes(AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -284,10 +310,12 @@ object StartTone {
         Thread.sleep(30)
         val audio = ctx.getSystemService(AudioManager::class.java)
         Diag.log(ctx, "start sound began after $first ms, took ${now() - began} ms, " +
-            "media volume ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)} of ${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}")
+            "system volume ${audio.getStreamVolume(AudioManager.STREAM_SYSTEM)} of ${audio.getStreamMaxVolume(AudioManager.STREAM_SYSTEM)}, played at ${(level * 100).toInt()}%")
     }
 
     /** A finger that rests on the mic longer than this isn't tapping it. */
     private const val TOUCH_MS = 1500L
     private const val MIC_DELAY_MS = 80L
+    /** It never gets louder than it is with the phone's volume this far below full, about an eighth. */
+    private const val LOUDEST_DB = -18f
 }

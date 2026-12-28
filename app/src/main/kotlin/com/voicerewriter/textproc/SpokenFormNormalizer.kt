@@ -74,8 +74,6 @@ object SpokenFormNormalizer {
     // ---- unambiguous patterns ----
 
     private val unambiguousPatterns: List<Pair<String, String>> = listOf(
-        "question mark" to "?",
-        "exclamation point" to "!", "exclamation mark" to "!",
         "open parenthesis" to "(", "close parenthesis" to ")", "closed parenthesis" to ")",
         "left parenthesis" to "(", "right parenthesis" to ")",
         "start parenthesis" to "(", "end parenthesis" to ")",
@@ -97,8 +95,18 @@ object SpokenFormNormalizer {
         "tilde sign" to "~", "caret sign" to "^",
     )
 
+    /** Speech services often write "Awesome. Exclamation point." The spoken mark takes the place of the ones around it. */
+    private fun normalizeLoudMarks(text: String): String {
+        if (!text.contains(" mark", ignoreCase = true) && !text.contains(" point", ignoreCase = true)) return text
+        return rx("(?:(\\w+)[.,]?)?\\s*\\b(question mark|exclamation (?:point|mark))\\b[.,!?]*", RegexOption.IGNORE_CASE).replace(text) { m ->
+            val before = m.groupValues[1]
+            if (before.lowercase() in determinerBeforeMark) m.value
+            else before + if (m.groupValues[2].startsWith("q", ignoreCase = true)) "?" else "!"
+        }
+    }
+
     private fun normalizeUnambiguous(text: String): String {
-        var r = text
+        var r = normalizeLoudMarks(text)
         for ((spoken, written) in unambiguousPatterns) {
             if (!r.contains(spoken, ignoreCase = true)) continue
             val regex = rx("\\b${Regex.escape(spoken)}\\b", RegexOption.IGNORE_CASE)

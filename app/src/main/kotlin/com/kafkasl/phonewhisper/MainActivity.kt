@@ -501,12 +501,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun voice(column: LinearLayout) {
         column.add(parts.card(
-            row(Icon.SOUND, "Start sound", { "${DictationPrefs.startSound(prefs()).label}. Never plays on silent." }) {
+            row(Icon.SOUND, "Start sound", { "${DictationPrefs.startSound(prefs()).label}. Always soft, never on Bluetooth." }) {
                 // Each choice plays as it's tapped, so the list doubles as a preview.
                 val all = StartSound.entries
                 Sheet(this, "Start sound").text("Tap to hear each one").choices(all.map { it.label }, DictationPrefs.startSound(prefs()).ordinal, stay = true) {
                     save(DictationPrefs.KEY_START_SOUND, all[it].name)
-                    if (all[it] != StartSound.OFF && !StartTone.canPlay(this)) say("Turn your ringer and media volume up to hear it")
+                    if (all[it] != StartSound.OFF) StartTone.whyQuiet(this)?.let { why -> say("Quiet, because $why") }
                     thread { StartTone.playAndWait(applicationContext) }
                 }.button("Done").show()
             },
@@ -992,7 +992,7 @@ class MainActivity : AppCompatActivity() {
                             context = null,
                             languageCode = clip.languageCode
                         ) { pp ->
-                            val finalOut = pp.text?.takeIf { it.isNotBlank() } ?: raw
+                            val finalOut = pp.text?.takeIf { it.isNotBlank() }?.let { Cleanup.lively(it, DictationPrefs.style(prefs())) } ?: raw
                             RecordingStore.upsertClip(
                                 this,
                                 clip.copy(finalText = finalOut, status = RecordingStore.STATUS_COMPLETED)
@@ -1004,7 +1004,7 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     } else {
-                        val finished = if (preset.postProcess) Cleanup.offline(raw, DictationPrefs.words(prefs()), punctuate = onPhone) else raw
+                        val finished = if (preset.postProcess) Cleanup.offline(raw, DictationPrefs.words(prefs()), punctuate = onPhone, style = DictationPrefs.style(prefs())) else raw
                         RecordingStore.upsertClip(
                             this,
                             clip.copy(finalText = finished, status = RecordingStore.STATUS_COMPLETED)
@@ -1085,7 +1085,7 @@ class MainActivity : AppCompatActivity() {
             Checkup.BATTERY -> stayOn()
             Checkup.UPDATES -> openSetup(SetupActivity.Step.UPDATES, only = true)
             Checkup.SOUND -> Sheet(this, "Start sound").text("${Checkup.SOUND.look(this).words}.\n\n" +
-                "It follows your media volume and never plays on silent. Pick another sound, or none, under Voice.")
+                "It's always soft, even at full volume. It never plays on silent or vibrate, or over headphones or Bluetooth. Pick another sound, or none, under Voice.")
                 .button("Voice", Kind.SOFT) { show(Page.VOICE) }
                 .button("Volume") { SetupLinks.open(this, *SetupLinks.volume()) }.show()
             Checkup.BACKUP -> offerBackup()

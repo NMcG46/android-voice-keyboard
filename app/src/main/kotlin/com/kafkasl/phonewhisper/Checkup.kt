@@ -46,12 +46,7 @@ enum class Checkup(val icon: Look.Icon, val title: String) {
                 Result(true, "Your phone won't put it to sleep") else Result(null, "Your phone may put it to sleep. Tap to stop that.")
             UPDATES -> if (ctx.packageManager.canRequestPackageInstalls()) Result(true, "They install by themselves") else Result(false, "Off. Tap to turn them on.")
             SOUND -> if (DictationPrefs.startSound(prefs) == StartSound.OFF) Result(true, "Turned off in the app") else {
-                val audio = ctx.getSystemService(AudioManager::class.java)
-                when {
-                    audio.ringerMode == AudioManager.RINGER_MODE_SILENT -> Result(true, "Quiet, because your phone is on silent")
-                    !StartTone.canPlay(ctx) -> Result(true, "Quiet, because your media volume is at zero")
-                    else -> Result(true, "Plays when you start talking")
-                }
+                Result(true, StartTone.whyQuiet(ctx)?.let { "Quiet, because $it" } ?: "Plays when you start talking")
             }
             BACKUP -> when {
                 PhoneBackup.isReady(ctx) -> Result(true, if (AppPrefs.isOnPhone(prefs)) "Works with and without internet" else "Ready for when you're offline")
