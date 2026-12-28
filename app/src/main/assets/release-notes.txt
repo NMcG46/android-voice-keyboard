@@ -1,4 +1,5 @@
 1.46
+Size: 22.9 MB
 - The mic sound is soft now. It has a set limit, so it stays quiet even with your phone at full volume.
 - It's a system sound. It follows your phone's system volume, and it's silent when your phone is on silent or vibrate.
 - It never plays over Bluetooth or headphones, so nothing beeps into your music.
